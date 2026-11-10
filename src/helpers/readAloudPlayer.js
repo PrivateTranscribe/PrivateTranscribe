@@ -91,6 +91,10 @@ export class ReadAloudPlayer {
     this.done = false;
     this.startedAt = 0;
     this.generation = 0;
+    // Counts reads asked for and stops. speak() uses it to notice that it was
+    // stopped or replaced while its text was still being split. The generation
+    // cannot say that: play, pause and seek on the previous text move it too.
+    this.readRequest = 0;
     /** Bumped whenever the cache is invalidated, so late synths cannot write into it. */
     this.epoch = 0;
 
@@ -619,6 +623,7 @@ export class ReadAloudPlayer {
     this.splitMs = null;
     this.lastEngineWaitMs = null;
     this.lastCtxWaitMs = null;
+    const request = ++this.readRequest;
     this.generation++;
     this.epoch++;
     this.stopSource();
@@ -633,15 +638,21 @@ export class ReadAloudPlayer {
     this.error = null;
 
     this.status = "splitting";
+    let sentences;
     try {
-      this.sentences = await this.api.readAloudSplit(text);
+      sentences = await this.api.readAloudSplit(text);
     } catch (err) {
+      if (request !== this.readRequest) return;
       // Surfaced through getState() rather than thrown: callers are hotkeys and
       // click handlers with nowhere to put a rejection.
       this.error = String(err?.message || err);
       this.status = "error";
       return;
     }
+    // A Stop or a newer read arrived while the text was being split. This
+    // read is over: starting it now would play what the user just stopped.
+    if (request !== this.readRequest) return;
+    this.sentences = sentences;
     this.index = 0;
     this.offset = 0;
     this.splitMs = Date.now() - this.ttfaMark;
@@ -701,6 +712,7 @@ export class ReadAloudPlayer {
 
   stop() {
     this.done = false;
+    this.readRequest++;
     this.generation++;
     this.stopSource();
     this.playing = false;
