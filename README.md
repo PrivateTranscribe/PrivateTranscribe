@@ -54,14 +54,12 @@ Free and open source, for Windows.
 
 **Beta**
 
-- **AI enhancement** cleans up a dictation with a model you choose. OpenAI, Anthropic, Gemini, Groq, a local model, your own endpoint, or the Claude Code CLI.
+- **AI enhancement** cleans up a dictation with a model you choose. OpenAI, Gemini, Groq, a local model or your own endpoint.
 - **Correction Memory** learns from the edits you make after a paste.
 - **Smart Context** tells AI enhancement which app, window and field you are dictating into.
 
 **Experimental**
 
-- **Converse** is a spoken conversation with Claude Code in a project folder.
-- **Agent mode** turns a dictation into a coding prompt.
 - **Action Engine** runs actions you set up when a dictation matches a trigger phrase.
 
 </details>

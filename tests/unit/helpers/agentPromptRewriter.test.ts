@@ -2,7 +2,7 @@ import { spawn as realSpawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const {
@@ -312,5 +312,48 @@ describe("agent prompt rewriter", () => {
       expect(result.message).toContain(missing);
       expect(fs.existsSync(logPath)).toBe(false);
     });
+  });
+});
+
+describe("Claude Code installed while the app is open", () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const nodeOs = require("node:os");
+  let home: string;
+  const saved = {
+    PATH: process.env.PATH,
+    APPDATA: process.env.APPDATA,
+    LOCALAPPDATA: process.env.LOCALAPPDATA,
+  };
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "pt-rewriter-home-"));
+    process.env.PATH = "";
+    process.env.APPDATA = path.join(home, "Roaming");
+    process.env.LOCALAPPDATA = path.join(home, "Local");
+    vi.spyOn(nodeOs, "homedir").mockReturnValue(home);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("is found by Check again without a restart", async () => {
+    const rewriter = new AgentPromptRewriter({ env: {} });
+    expect(await rewriter.getStatus(true)).toMatchObject({
+      available: false,
+      reason: "not-found",
+    });
+
+    const dir = path.join(home, ".local", "bin");
+    fs.mkdirSync(dir, { recursive: true });
+    const exe = path.join(dir, process.platform === "win32" ? "claude.exe" : "claude");
+    fs.writeFileSync(exe, "");
+
+    expect(await rewriter.getStatus(true)).toEqual({ available: true, bin: exe });
   });
 });

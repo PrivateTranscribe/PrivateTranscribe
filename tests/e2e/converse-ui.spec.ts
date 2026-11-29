@@ -358,7 +358,7 @@ test.describe("converse ui", () => {
       // The error must appear on this same screen, before the session UI
       // (transcript + input box) ever renders — the old bug let the input box
       // appear and only failed once something was typed into it.
-      await expect(controlPanel.getByText(/Claude Code CLI not found/)).toBeVisible({
+      await expect(controlPanel.getByText(/Claude Code was not found/)).toBeVisible({
         timeout: 15_000,
       });
       await expect(controlPanel.getByText(MISSING_BIN)).toBeVisible();

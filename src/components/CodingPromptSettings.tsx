@@ -16,7 +16,7 @@ interface AgentModeRewriteStatus {
 }
 
 interface AgentModeBridge {
-  agentModeRewriteStatus?: () => Promise<AgentModeRewriteStatus>;
+  agentModeRewriteStatus?: (refresh?: boolean) => Promise<AgentModeRewriteStatus>;
 }
 
 const agentModeBridge = (): AgentModeBridge =>
@@ -73,9 +73,10 @@ function AgentModeSettings() {
   // re-read whenever the window comes back to the front rather than only on mount.
   useEffect(() => {
     let cancelled = false;
+    // A fresh check is a few file lookups, so the cached answer is skipped.
     const refreshRewriteStatus = () => {
       void agentModeBridge()
-        .agentModeRewriteStatus?.()
+        .agentModeRewriteStatus?.(true)
         .then((status) => {
           if (!cancelled && status) setAgentModeRewriteStatus(status);
         })
@@ -102,7 +103,7 @@ function AgentModeSettings() {
       return "Turned off by a diagnostic flag for this run.";
     }
     if (!agentModeRewriteStatus.available) {
-      return "Claude Code was not found on this PC. Prompts are pasted as spoken, with paths in backticks.";
+      return "Claude Code was not found on this PC, so prompts are pasted as spoken. Install Claude Code and run claude once in a terminal to sign in; this updates when you come back.";
     }
     if (agentModeRewrite) {
       return "Rewrites prompts through your Claude Code login before pasting.";

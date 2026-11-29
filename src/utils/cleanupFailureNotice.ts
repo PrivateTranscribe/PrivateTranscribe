@@ -36,11 +36,11 @@ export function classifyCleanupFailure(error: unknown): CleanupFailureKind | nul
   ) {
     return null;
   }
-  if (/api key not configured/i.test(message)) return "not_set_up";
+  if (/api key not configured|claude code was not found/i.test(message)) return "not_set_up";
   if (
     status === 401 ||
     status === 403 ||
-    /\b40[13]\b|unauthori[sz]ed|invalid.{0,20}(api )?key|incorrect api key|api key.{0,20}(invalid|not valid)|permission denied/i.test(
+    /\b40[13]\b|unauthori[sz]ed|invalid.{0,20}(api )?key|incorrect api key|api key.{0,20}(invalid|not valid)|permission denied|not logged in|run \/login|authentication required/i.test(
       message
     )
   ) {
@@ -75,10 +75,19 @@ export function getCleanupFailureNotice(
         };
       }
       if (provider === "claude-code") {
-        return { title, description: "Claude Code is not available on this PC right now." };
+        return {
+          title,
+          description: "Claude Code was not found on this PC. Set it up in AI Enhancement.",
+        };
       }
       return { title, description: `${label} has no API key. Add one in AI Enhancement.` };
     case "auth":
+      if (provider === "claude-code") {
+        return {
+          title,
+          description: "Claude Code is not signed in. Run claude in a terminal and sign in.",
+        };
+      }
       return { title, description: `${label} refused the API key. Check it in AI Enhancement.` };
     case "rate_limit":
       return { title, description: `${label} is rate limiting you or is out of quota.` };

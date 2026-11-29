@@ -46,7 +46,7 @@ describe("Agent Mode settings wiring", () => {
 
     expect(page).toContain("agentModeRewriteStatus");
     expect(page).toContain(
-      "Claude Code was not found on this PC. Prompts are pasted as spoken, with paths in backticks."
+      "Claude Code was not found on this PC, so prompts are pasted as spoken. Install Claude Code and run claude once in a terminal to sign in; this updates when you come back."
     );
     expect(page).toContain("Rewrites prompts through your Claude Code login before pasting.");
     expect(page).toContain("Rewriting sends text through your Claude Code login.");
