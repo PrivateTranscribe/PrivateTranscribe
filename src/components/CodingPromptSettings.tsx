@@ -4,7 +4,6 @@ import { useEnhancementPreferences } from "../hooks/useEnhancementPreferences";
 import { isFeatureUnlocked } from "../utils/betaFeatures";
 import { useExperimentalFeatures } from "../utils/experimentalFeatures";
 import { formatHotkeyLabel } from "../utils/hotkeys";
-import { BetaAccessLink } from "./ui/BetaAccessLink";
 import { SettingsDisclosure } from "./ui/SettingsDisclosure";
 import { SettingsRow } from "./ui/SettingsSection";
 import { Toggle } from "./ui/toggle";
@@ -51,26 +50,7 @@ function SettingsPanelRow({
 
 export default function CodingPromptSettings() {
   const [experimentalFeaturesEnabled] = useExperimentalFeatures();
-  return experimentalFeaturesEnabled ? <AgentModeSettings /> : <ExperimentalClaudeHint />;
-}
-
-/**
- * Agent mode and Converse stay experimental, but a user looking for Claude
- * here should learn which switch shows them rather than find nothing.
- */
-function ExperimentalClaudeHint() {
-  return (
-    <SettingsPanel>
-      <SettingsPanelRow>
-        <p className="text-sm font-medium text-foreground">Agent mode and Converse</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Turn speech into a coding prompt, or talk a project through with Claude Code. Both are
-          turned on under Settings &gt; Beta features &gt; Experimental features.
-        </p>
-        <BetaAccessLink className="mt-2 text-xs" label="Open Beta features" />
-      </SettingsPanelRow>
-    </SettingsPanel>
-  );
+  return experimentalFeaturesEnabled ? <AgentModeSettings /> : null;
 }
 
 function AgentModeSettings() {

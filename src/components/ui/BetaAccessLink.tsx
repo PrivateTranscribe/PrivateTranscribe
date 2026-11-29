@@ -4,13 +4,7 @@ import { cn } from "../lib/utils";
  * The way out of a locked beta feature: it opens the Beta features tab in
  * Settings, where the one switch for every beta feature lives.
  */
-export function BetaAccessLink({
-  className,
-  label = "Turn on beta features",
-}: {
-  className?: string;
-  label?: string;
-}) {
+export function BetaAccessLink({ className }: { className?: string }) {
   return (
     <button
       type="button"
@@ -22,7 +16,7 @@ export function BetaAccessLink({
         className
       )}
     >
-      {label}
+      Turn on beta features
     </button>
   );
 }

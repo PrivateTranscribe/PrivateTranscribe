@@ -87,8 +87,7 @@ export default function AIEnhancementPage() {
             Dictation enhancement is in beta
           </h3>
           <p className="text-sm text-muted-foreground max-w-md mx-auto">
-            We are still building it, so it can change between updates. Claude Code and the
-            Anthropic API key are turned on under Settings &gt; Beta features.
+            We are still building it, so it can change between updates.
             {/* Agent mode only renders with experimental features on, so the
                 pointer to it must not show to anyone who cannot see it. */}
             {experimentalOn && " Coding prompt shortcuts below work without it."}

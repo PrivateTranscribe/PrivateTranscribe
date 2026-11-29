@@ -150,38 +150,11 @@ test.describe("Claude Code installed with npm while the app is open", () => {
   });
 });
 
-/**
- * A fresh user who came for Claude finds every Claude feature behind a switch.
- * The switches stay; AI Enhancement says which one turns on what.
- */
-test("a fresh user is told which switch turns on each Claude feature", async ({
+test("the beta notice points at coding prompt shortcuts only when they are on the page", async ({
   controlPanel: page,
 }) => {
   await page.getByRole("button", { name: "AI Enhancement", exact: true }).click();
   await expect(page.getByText("Dictation enhancement is in beta", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(
-      /Claude Code and the Anthropic API key are turned on under Settings > Beta features\./
-    )
-  ).toBeVisible();
-  // Agent mode is not on the page, so nothing may point at it as if it were.
   await expect(page.getByText(/Coding prompt shortcuts below/)).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "Agent mode" })).toHaveCount(0);
-  await expect(page.getByText("Agent mode and Converse", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(/turned on under Settings > Beta features > Experimental features\./)
-  ).toBeVisible();
-
-  await page.getByRole("button", { name: "Open Beta features", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Experimental features" })).toBeVisible();
-});
-
-test.describe("with experimental features on", () => {
-  test.use({ experimentalFeatures: true });
-
-  test("the hint gives way to the real Agent mode settings", async ({ controlPanel: page }) => {
-    await page.getByRole("button", { name: "AI Enhancement", exact: true }).click();
-    await expect(page.locator("summary").filter({ hasText: "Agent mode" })).toBeVisible();
-    await expect(page.getByText("Agent mode and Converse", { exact: true })).toHaveCount(0);
-  });
 });
