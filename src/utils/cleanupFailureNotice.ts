@@ -40,7 +40,7 @@ export function classifyCleanupFailure(error: unknown): CleanupFailureKind | nul
   if (
     status === 401 ||
     status === 403 ||
-    /\b40[13]\b|unauthori[sz]ed|invalid.{0,20}(api )?key|incorrect api key|api key.{0,20}(invalid|not valid)|permission denied|not logged in|run \/login/i.test(
+    /\b40[13]\b|unauthori[sz]ed|invalid.{0,20}(api )?key|incorrect api key|api key.{0,20}(invalid|not valid)|permission denied|not logged in|run \/login|authentication required/i.test(
       message
     )
   ) {

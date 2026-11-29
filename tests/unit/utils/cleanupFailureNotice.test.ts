@@ -52,7 +52,13 @@ describe("getCleanupFailureNotice", () => {
     );
 
     expect(classifyCleanupFailure(new Error("Not logged in · Please run /login"))).toBe("auth");
-    expect(classifyCleanupFailure(new Error("Invalid API key · Please run /login"))).toBe("auth");
+    // These three are the strings Claude Code 2.1.332 carries for a missing or lapsed login.
+    expect(
+      classifyCleanupFailure(new Error("Session expired. Please run /login to sign in again."))
+    ).toBe("auth");
+    expect(
+      classifyCleanupFailure(new Error("Authentication required · Sign in again to continue."))
+    ).toBe("auth");
     expect(getCleanupFailureNotice("auth", "claude-code").description).toBe(
       "Claude Code is not signed in. Run claude in a terminal and sign in."
     );

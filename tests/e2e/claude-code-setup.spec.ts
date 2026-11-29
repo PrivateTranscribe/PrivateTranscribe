@@ -70,6 +70,8 @@ function envFor(machine: Machine, pathValue: string): Record<string, string> {
     USERPROFILE: machine.home,
     HOME: machine.home,
     APPDATA: machine.appData,
+    // The WinGet link lives here, so a developer's own WinGet install stays out.
+    LOCALAPPDATA: path.join(machine.root, "AppData", "Local"),
     // Windows reads either spelling; set both so the developer's PATH cannot leak in.
     PATH: pathValue,
     Path: pathValue,
