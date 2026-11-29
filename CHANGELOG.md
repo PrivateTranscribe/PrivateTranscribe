@@ -16,7 +16,6 @@
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".
-- AI Enhancement says where each Claude feature is turned on. Claude Code and the Anthropic API key are under Settings > Beta features, and Agent mode and Converse under Experimental features there. Before, a new user saw no sign of them.
 
 ## 0.26.2 - 2026-11-13
 
