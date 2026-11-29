@@ -75,6 +75,17 @@ function dirKey(dir) {
  * cwd or `exclude`: Windows `where` and spawn() try the cwd first, so a planted
  * `claude.exe` in a cloned repo would run instead of the real one.
  */
+function findOnPath(name, { exclude = [] } = {}) {
+  const names = process.platform === "win32" && !path.extname(name) ? [`${name}.exe`] : [name];
+  for (const dir of pathDirs({ exclude })) {
+    for (const candidate of names) {
+      const full = path.join(dir, candidate);
+      if (isFile(full)) return full;
+    }
+  }
+  return null;
+}
+
 /** The fully qualified PATH directories, in order, minus `exclude`. */
 function pathDirs({ exclude = [] } = {}) {
   const pathVar = process.env.PATH || process.env.Path || "";
@@ -94,17 +105,6 @@ function isFile(file) {
   } catch {
     return false;
   }
-}
-
-function findOnPath(name, { exclude = [] } = {}) {
-  const names = process.platform === "win32" && !path.extname(name) ? [`${name}.exe`] : [name];
-  for (const dir of pathDirs({ exclude })) {
-    for (const candidate of names) {
-      const full = path.join(dir, candidate);
-      if (isFile(full)) return full;
-    }
-  }
-  return null;
 }
 
 const NPM_PACKAGE_PATH = ["node_modules", "@anthropic-ai", "claude-code"];
