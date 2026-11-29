@@ -82,9 +82,9 @@ describe("converse agent preflight", () => {
       const missing = path.join(os.tmpdir(), "pt-converse-preflight-definitely-missing-binary.exe");
       const agent = new ConverseAgent({ claudeBin: missing });
 
-      await expect(agent.start()).rejects.toThrow(/Claude Code CLI not found/);
+      await expect(agent.start()).rejects.toThrow(/Claude Code was not found/);
       expect(agent.ready).toBe(false);
-      expect(agent.lastError).toMatch(/Claude Code CLI not found/);
+      expect(agent.lastError).toMatch(/Claude Code was not found/);
       expect(agent.lastError).toContain(missing);
     });
 

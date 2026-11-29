@@ -75,29 +75,85 @@ function dirKey(dir) {
  * cwd or `exclude`: Windows `where` and spawn() try the cwd first, so a planted
  * `claude.exe` in a cloned repo would run instead of the real one.
  */
-function findOnPath(name, { exclude = [] } = {}) {
+/** The fully qualified PATH directories, in order, minus `exclude`. */
+function pathDirs({ exclude = [] } = {}) {
   const pathVar = process.env.PATH || process.env.Path || "";
-  const names = process.platform === "win32" && !path.extname(name) ? [`${name}.exe`] : [name];
   const excluded = new Set(exclude.filter(Boolean).map(dirKey));
+  const dirs = [];
   for (const raw of pathVar.split(path.delimiter)) {
     const dir = raw.trim().replace(/^"(.*)"$/, "$1");
     if (!dir || !isFullyQualifiedDir(dir) || excluded.has(dirKey(dir))) continue;
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+function isFile(file) {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(name, { exclude = [] } = {}) {
+  const names = process.platform === "win32" && !path.extname(name) ? [`${name}.exe`] : [name];
+  for (const dir of pathDirs({ exclude })) {
     for (const candidate of names) {
       const full = path.join(dir, candidate);
-      try {
-        if (fs.statSync(full).isFile()) return full;
-      } catch {
-        // Not in this directory.
-      }
+      if (isFile(full)) return full;
     }
   }
   return null;
 }
 
+const NPM_PACKAGE_PATH = ["node_modules", "@anthropic-ai", "claude-code"];
+
+/**
+ * The `claude.exe` an npm global install keeps under `prefix`, or null.
+ *
+ * On Windows `npm install -g @anthropic-ai/claude-code` puts only `claude.cmd`,
+ * `claude.ps1` and a shell script in the prefix, the folder on PATH. Node will
+ * not spawn a `.cmd` without a shell, so the exe the shim calls is used
+ * directly: the package's own `bin` entry, kept inside the package folder.
+ * Versions before the native binary point `bin` at `cli.js`, which needs Node;
+ * those return null rather than run through a shell.
+ */
+function npmClaudeExe(prefix) {
+  const pkgDir = path.join(prefix, ...NPM_PACKAGE_PATH);
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
+    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin && pkg.bin.claude;
+    if (typeof bin !== "string" || path.extname(bin).toLowerCase() !== ".exe") return null;
+    const exe = path.resolve(pkgDir, bin);
+    if (!exe.startsWith(pkgDir + path.sep)) return null;
+    return isFile(exe) ? exe : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where Claude Code's Windows installs put it, checked by name: an app that was
+ * open when the user installed it has a PATH from before the installer added
+ * its folder, and "Check again" must still find it.
+ */
+function windowsInstallFolders() {
+  const appData = process.env.APPDATA;
+  const localAppData = process.env.LOCALAPPDATA;
+  return {
+    winget: localAppData ? path.join(localAppData, "Microsoft", "WinGet", "Links") : null,
+    npm: appData ? path.join(appData, "npm") : null,
+  };
+}
+
 /**
  * The `claude` CLI as an absolute path: explicit option, PT_CONVERSE_CLAUDE_BIN
- * (test stubs), the per-user install, then PATH minus `opts.cwd`. Not found
- * returns the bare name, which start() refuses to spawn.
+ * (test stubs), the native per-user install, `claude.exe` on PATH minus
+ * `opts.cwd`, then on Windows the WinGet link and the exe behind an npm shim.
+ * Not found returns the bare name, which start() refuses to spawn. Resolved
+ * on every call, so a caller that re-resolves sees an install made after the
+ * app started.
  */
 function resolveClaudeBin(explicit, { cwd } = {}) {
   const exclude = cwd ? [cwd] : [];
@@ -108,13 +164,39 @@ function resolveClaudeBin(explicit, { cwd } = {}) {
   }
 
   const exe = process.platform === "win32" ? "claude.exe" : "claude";
-  const userInstall = path.join(os.homedir(), ".local", "bin", exe);
+  let userInstall = null;
   try {
-    if (fs.existsSync(userInstall)) return userInstall;
+    userInstall = path.join(os.homedir(), ".local", "bin", exe);
   } catch {
-    // Unreadable home directory — fall through to PATH.
+    // No home directory — fall through to PATH.
   }
-  return findOnPath(exe, { exclude }) || exe;
+  if (userInstall && isFile(userInstall)) return userInstall;
+
+  const onPath = findOnPath(exe, { exclude });
+  if (onPath) return onPath;
+  if (process.platform !== "win32") return exe;
+
+  const folders = windowsInstallFolders();
+  if (folders.winget && isFile(path.join(folders.winget, exe))) {
+    return path.join(folders.winget, exe);
+  }
+  for (const dir of [...pathDirs({ exclude }), folders.npm]) {
+    const npmExe = dir ? npmClaudeExe(dir) : null;
+    if (npmExe) return npmExe;
+  }
+  return exe;
+}
+
+/**
+ * What the user reads when Claude Code is missing. It names the three things
+ * that fix it, because "check that claude runs in a terminal" was no help to
+ * someone whose `claude` did run there.
+ */
+function claudeNotFoundMessage(bin) {
+  return (
+    `Claude Code was not found on this PC (looked for "${bin}"). ` +
+    "Install it from code.claude.com/docs/en/setup, run claude once in a terminal to sign in, then try again."
+  );
 }
 
 // ------------------------------------------------------------ folder trust
@@ -551,7 +633,7 @@ class ConverseAgent {
     // which is the user's project folder, before PATH.
     const found = hasPathComponents(this.claudeBin) && (await probeClaudeBin(this.claudeBin));
     if (!found) {
-      const message = `Claude Code CLI not found (tried "${this.claudeBin}"). Check that the claude command runs in a terminal.`;
+      const message = claudeNotFoundMessage(this.claudeBin);
       this.lastError = message;
       this.ready = false;
       throw Object.assign(new Error(message), { code: "claude-bin-not-found" });
@@ -951,6 +1033,7 @@ module.exports = {
   probeClaudeBin,
   hasPathComponents,
   findOnPath,
+  claudeNotFoundMessage,
   FOLDER_CONFIG_FILES,
   checkFolderTrust,
   trustFolder,

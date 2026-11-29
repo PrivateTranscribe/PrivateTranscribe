@@ -30,6 +30,7 @@ const {
   resolveClaudeArgPrefix,
   probeClaudeBin,
   withoutClaudeBillingEnv,
+  claudeNotFoundMessage,
 } = require("./converseAgent");
 
 const { systemPrompt: AGENT_REWRITE_SYSTEM_PROMPT } = require("../config/codingPrompt.json");
@@ -135,6 +136,9 @@ class AgentPromptRewriter {
    * @param {Function} [opts.spawn] child_process.spawn; a test overrides it
    */
   constructor({ claudeBin, model, timeoutMs, env, spawn } = {}) {
+    // Kept so every probe can resolve again: this object lives as long as the
+    // app, and a Claude Code installed after launch must not need a restart.
+    this.explicitClaudeBin = claudeBin;
     this.claudeBin = resolveClaudeBin(claudeBin);
     this.model = model || AGENT_REWRITE_MODEL;
     this.timeoutMs =
@@ -153,6 +157,7 @@ class AgentPromptRewriter {
     if (this.probeCache && now - this.probeCache.at < PROBE_CACHE_MS) {
       return this.probeCache.found;
     }
+    this.claudeBin = resolveClaudeBin(this.explicitClaudeBin);
     const found = await probeClaudeBin(this.claudeBin);
     this.probeCache = { at: now, found };
     return found;
@@ -181,10 +186,7 @@ class AgentPromptRewriter {
       return fail("empty-input", "Nothing was said.");
     }
     if (!(await this.probe())) {
-      return fail(
-        "not-found",
-        `Claude Code CLI not found (tried "${this.claudeBin}"). Check that the claude command runs in a terminal.`
-      );
+      return fail("not-found", claudeNotFoundMessage(this.claudeBin));
     }
 
     const args = [

@@ -82,7 +82,9 @@ describe("converse claude resolution", () => {
 
     const agent = new ConverseAgent({ cwd: project });
     expect(agent.claudeBin).toBe(EXE);
-    await expect(agent.start()).rejects.toThrow(`Claude Code CLI not found (tried "${EXE}")`);
+    await expect(agent.start()).rejects.toThrow(
+      `Claude Code was not found on this PC (looked for "${EXE}")`
+    );
     expect(agent.proc).toBeNull();
   });
 
@@ -129,5 +131,115 @@ describe("converse claude resolution", () => {
       agent.stop();
       await exited;
     }
+  });
+});
+
+/**
+ * Claude Code's setup page offers three Windows installs: the native installer
+ * (~/.local/bin), WinGet and npm. npm leaves only `claude.cmd`, `claude.ps1`
+ * and a shell script on PATH, with the real `claude.exe` under node_modules.
+ * Node will not spawn a `.cmd` without a shell, so the app has to find the exe
+ * behind it. And an app that was already open when Claude Code was installed
+ * has a PATH from before, so the default install folders are checked by name.
+ */
+describe.runIf(process.platform === "win32")("Claude Code installs on Windows", () => {
+  let root: string;
+  let emptyHome: string;
+  let roaming: string;
+  let local: string;
+  const saved = {
+    PATH: process.env.PATH,
+    APPDATA: process.env.APPDATA,
+    LOCALAPPDATA: process.env.LOCALAPPDATA,
+    bin: process.env.PT_CONVERSE_CLAUDE_BIN,
+  };
+
+  const restore = (key: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  };
+
+  const plantFile = (dir: string, name: string) => {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, "");
+    return file;
+  };
+
+  /** The layout `npm install -g @anthropic-ai/claude-code` writes into a prefix. */
+  const npmInstall = (prefix: string, bin: unknown = { claude: "bin/claude.exe" }) => {
+    const pkg = path.join(prefix, "node_modules", "@anthropic-ai", "claude-code");
+    fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+    fs.writeFileSync(
+      path.join(pkg, "package.json"),
+      JSON.stringify({ name: "@anthropic-ai/claude-code", bin })
+    );
+    const exe = plantFile(path.join(pkg, "bin"), "claude.exe");
+    for (const shim of ["claude.cmd", "claude.ps1", "claude"]) plantFile(prefix, shim);
+    return exe;
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "pt-claude-installs-"));
+    emptyHome = path.join(root, "home");
+    roaming = path.join(root, "Roaming");
+    local = path.join(root, "Local");
+    fs.mkdirSync(emptyHome);
+    process.env.APPDATA = roaming;
+    process.env.LOCALAPPDATA = local;
+    process.env.PATH = "";
+    delete process.env.PT_CONVERSE_CLAUDE_BIN;
+    vi.spyOn(nodeOs, "homedir").mockReturnValue(emptyHome);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    restore("PATH", saved.PATH);
+    restore("APPDATA", saved.APPDATA);
+    restore("LOCALAPPDATA", saved.LOCALAPPDATA);
+    restore("PT_CONVERSE_CLAUDE_BIN", saved.bin);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("finds the exe behind an npm shim on PATH", () => {
+    const prefix = path.join(root, "custom-npm-prefix");
+    const exe = npmInstall(prefix);
+    process.env.PATH = prefix;
+    expect(resolveClaudeBin()).toBe(exe);
+  });
+
+  it("finds an npm install in %APPDATA%\\npm that is not on this PATH yet", () => {
+    const exe = npmInstall(path.join(roaming, "npm"));
+    expect(resolveClaudeBin()).toBe(exe);
+  });
+
+  it("finds a WinGet install that is not on this PATH yet", () => {
+    const exe = plantFile(path.join(local, "Microsoft", "WinGet", "Links"), "claude.exe");
+    expect(resolveClaudeBin()).toBe(exe);
+  });
+
+  it("still prefers the native install over npm", () => {
+    npmInstall(path.join(roaming, "npm"));
+    const native = plantFile(path.join(emptyHome, ".local", "bin"), "claude.exe");
+    expect(resolveClaudeBin()).toBe(native);
+  });
+
+  it("refuses an npm package whose bin leaves the package folder", () => {
+    const prefix = path.join(roaming, "npm");
+    npmInstall(prefix, { claude: "../../../evil.exe" });
+    plantFile(prefix, "evil.exe");
+    expect(resolveClaudeBin()).toBe("claude.exe");
+  });
+
+  it("does not pick an old npm version that runs through node", () => {
+    npmInstall(path.join(roaming, "npm"), { claude: "cli.js" });
+    expect(resolveClaudeBin()).toBe("claude.exe");
+  });
+
+  it("skips an npm prefix inside the project folder", () => {
+    const project = path.join(root, "project");
+    npmInstall(project);
+    process.env.PATH = project;
+    expect(resolveClaudeBin(undefined, { cwd: project })).toBe("claude.exe");
   });
 });

@@ -40,4 +40,21 @@ describe("getCleanupFailureNotice", () => {
       "Could not reach your custom endpoint. Check your connection."
     );
   });
+
+  // Claude Code has no API key in the app: it runs on the user's own login.
+  // A missing CLI used to read "returned an error", and a signed-out one
+  // "refused the API key. Check it in AI Enhancement", where no key exists.
+  it("tells a Claude Code user to install it or sign in, never to check a key", () => {
+    const missing = new Error('Claude Code was not found on this PC (looked for "claude.exe").');
+    expect(classifyCleanupFailure(missing)).toBe("not_set_up");
+    expect(getCleanupFailureNotice("not_set_up", "claude-code").description).toBe(
+      "Claude Code was not found on this PC. Set it up in AI Enhancement."
+    );
+
+    expect(classifyCleanupFailure(new Error("Not logged in · Please run /login"))).toBe("auth");
+    expect(classifyCleanupFailure(new Error("Invalid API key · Please run /login"))).toBe("auth");
+    expect(getCleanupFailureNotice("auth", "claude-code").description).toBe(
+      "Claude Code is not signed in. Run claude in a terminal and sign in."
+    );
+  });
 });

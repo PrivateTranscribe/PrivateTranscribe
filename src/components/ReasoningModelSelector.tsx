@@ -2,7 +2,11 @@ import { SettingsDisclosure } from "./ui/SettingsDisclosure";
 import { Toggle } from "./ui/toggle";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
-import { useClaudeCodeStatus } from "../hooks/useClaudeCodeStatus";
+import {
+  CLAUDE_CODE_NOT_FOUND_HELP,
+  CLAUDE_CODE_SETUP_URL,
+  useClaudeCodeStatus,
+} from "../hooks/useClaudeCodeStatus";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import ApiKeyInput from "./ui/ApiKeyInput";
@@ -688,12 +692,21 @@ export default function ReasoningModelSelector({
                     ? "Checking for Claude Code…"
                     : claudeStatus.available
                       ? "Claude Code is installed. Uses your existing login and Claude plan limits."
-                      : "Claude Code was not found or is unavailable. Install it and sign in, then check again."}
+                      : CLAUDE_CODE_NOT_FOUND_HELP}
                 </p>
                 <Button size="sm" variant="outline" onClick={refreshClaudeStatus}>
                   Check again
                 </Button>
               </div>
+              {claudeStatus && !claudeStatus.available && (
+                <a
+                  href={CLAUDE_CODE_SETUP_URL}
+                  onClick={createExternalLinkHandler(CLAUDE_CODE_SETUP_URL)}
+                  className="text-xs text-primary underline"
+                >
+                  How to install Claude Code
+                </a>
+              )}
               <p className="text-xs text-muted-foreground">
                 Text is sent to Claude for enhancement. If it cannot answer, dictation is pasted as
                 spoken.

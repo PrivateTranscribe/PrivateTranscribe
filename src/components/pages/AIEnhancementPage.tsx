@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useAgentName } from "../../utils/agentName";
 import { isBetaFeature, useBetaFeaturesEnabled } from "../../utils/betaFeatures";
+import { useExperimentalFeatures } from "../../utils/experimentalFeatures";
 import { BetaAccessLink } from "../ui/BetaAccessLink";
 import { SettingsDisclosure } from "../ui/SettingsDisclosure";
 import { modelRegistry } from "../../models/ModelRegistry";
@@ -20,6 +21,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
 
 export default function AIEnhancementPage() {
   const [betaOn] = useBetaFeaturesEnabled();
+  const [experimentalOn] = useExperimentalFeatures();
   const isUnlocked = betaOn || !isBetaFeature("ai-enhancement");
   const { writingStyle, setWritingStyle, setUseSharedConnection } = useEnhancementPreferences();
   const {
@@ -85,8 +87,10 @@ export default function AIEnhancementPage() {
             Dictation enhancement is in beta
           </h3>
           <p className="text-sm text-muted-foreground max-w-md mx-auto">
-            We are still building it, so it can change between updates. Coding prompt shortcuts
-            below work without it.
+            We are still building it, so it can change between updates.
+            {/* Agent mode only renders with experimental features on, so the
+                pointer to it must not show to anyone who cannot see it. */}
+            {experimentalOn && " Coding prompt shortcuts below work without it."}
           </p>
           <BetaAccessLink className="text-sm" />
         </div>
