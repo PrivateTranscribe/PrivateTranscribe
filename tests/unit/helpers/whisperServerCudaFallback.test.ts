@@ -114,7 +114,7 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     await manager.start(newModelPath);
 
     expect(manager.stop).toHaveBeenCalledTimes(1);
-    expect(manager._doStart).toHaveBeenCalledWith(newModelPath, {});
+    expect(manager._doStart).toHaveBeenCalledWith(newModelPath, {}, expect.any(Function));
     expect(manager.loadedModelPath).toBe(newModelPath);
   });
 
@@ -153,8 +153,8 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     await expect(manager._doStart(modelPath)).resolves.toBeUndefined();
 
     expect(startWithBinary).toHaveBeenCalledTimes(2);
-    expect(startWithBinary).toHaveBeenNthCalledWith(1, cudaPath, modelPath, {});
-    expect(startWithBinary).toHaveBeenNthCalledWith(2, cpuPath, modelPath, {});
+    expect(startWithBinary).toHaveBeenNthCalledWith(1, cudaPath, modelPath, {}, expect.any(Function));
+    expect(startWithBinary).toHaveBeenNthCalledWith(2, cpuPath, modelPath, {}, expect.any(Function));
     expect(manager.cudaDisabledForSession).toBe(true);
     expect(manager.cachedServerBinaryPath).toBe(cpuPath);
   });
