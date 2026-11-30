@@ -219,6 +219,10 @@ class LlamaServerManager {
 
     let stderrBuffer = "";
     let exitCode = null;
+    // stop() gives up on a process that does not close within five seconds,
+    // so this one can still be alive when the next server has taken its place.
+    // Its late events must not touch state that describes that next server.
+    const child = this.process;
 
     this.process.stdout.on("data", (data) => {
       debugLogger.debug("llama-server stdout", { data: data.toString().trim() });
@@ -231,12 +235,13 @@ class LlamaServerManager {
 
     this.process.on("error", (error) => {
       debugLogger.error("llama-server process error", { error: error.message });
-      this.ready = false;
+      if (this.process === child) this.ready = false;
     });
 
     this.process.on("close", (code) => {
       exitCode = code;
       debugLogger.debug("llama-server process exited", { code });
+      if (this.process !== child) return;
       this.ready = false;
       this.process = null;
       this.stopHealthCheck();
