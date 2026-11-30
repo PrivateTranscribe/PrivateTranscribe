@@ -565,6 +565,31 @@ class WhisperServerManager {
     }
   }
 
+  /**
+   * The user asked to try the graphics card again, as setup's "Try the
+   * graphics card again" button does. The automatic retry waits out a backoff
+   * of up to 30 minutes, and until then every start reuses the CPU fallback,
+   * so the button failed at once. This makes the retry due now; the next
+   * start() then restarts a warm CPU-fallback server on the CUDA binary,
+   * still never under a transcription in flight.
+   *
+   * Kept apart from setForceCpu(false), which every settings sync calls and
+   * which must keep honouring the backoff.
+   *
+   * @returns {boolean} true when a CUDA retry was armed.
+   */
+  retryCudaNow() {
+    if (this.forceCpu || !this.cudaDisabledForSession) return false;
+    // A Windows block suppresses the schedule; the user may have lifted it.
+    this._cudaBlockedByPolicy = false;
+    this._cudaDisabledAt = Date.now() - this.getCudaRetryDelayMs();
+    this.cachedServerBinaryPath = null;
+    debugLogger.info("WhisperServer: CUDA retry requested by the user", {
+      failureCount: this._cudaFailureCount,
+    });
+    return true;
+  }
+
   getCudaRetryDelayMs() {
     const index = Math.min(Math.max(this._cudaFailureCount, 1), CUDA_RETRY_BACKOFF_MS.length) - 1;
     return CUDA_RETRY_BACKOFF_MS[index];

@@ -1261,6 +1261,16 @@ class IPCHandlers {
       }
     });
 
+    // Setup's "Try the graphics card again": skip the automatic retry backoff
+    // so the next whisper-server-start tries the CUDA engine.
+    ipcMain.handle("retry-whisper-cuda", async () => {
+      try {
+        return { success: true, armed: this.whisperManager.retryCudaNow() };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    });
+
     ipcMain.handle("set-whisper-threads", async (_event, value) => {
       try {
         if (this.whisperManager.isProcessing && this.whisperManager.isProcessing()) {

@@ -695,33 +695,39 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   }, [cudaDownloadState]);
 
   /** Load the model on the GPU once, and read back what Whisper actually ran on. */
-  const runGpuCheck = useCallback(async () => {
-    const model = whisperModel;
-    setGpuCheck({ state: "running", model });
-    try {
-      // Explicit, so a CPU setting still syncing from an earlier toggle cannot
-      // make the check start the processor engine.
-      await window.electronAPI?.setWhisperForceCpu?.(false);
-      const start = await window.electronAPI?.whisperServerStart?.(model);
-      const status = await window.electronAPI?.getCudaBinaryStatus?.();
-      const engine = (status as { engineStatus?: Parameters<typeof describeGpuCheckFailure>[1] })
-        ?.engineStatus;
-      if (start?.success && engine?.effectiveEngine === "cuda") {
-        setGpuCheck({ state: "passed", model });
-        return;
+  const runGpuCheck = useCallback(
+    async ({ retry = false }: { retry?: boolean } = {}) => {
+      const model = whisperModel;
+      setGpuCheck({ state: "running", model });
+      try {
+        // Explicit, so a CPU setting still syncing from an earlier toggle cannot
+        // make the check start the processor engine.
+        await window.electronAPI?.setWhisperForceCpu?.(false);
+        // The user's own retry skips the engine's retry backoff, which would
+        // otherwise keep the processor fallback running for up to 30 minutes.
+        if (retry) await window.electronAPI?.retryWhisperCuda?.();
+        const start = await window.electronAPI?.whisperServerStart?.(model);
+        const status = await window.electronAPI?.getCudaBinaryStatus?.();
+        const engine = (status as { engineStatus?: Parameters<typeof describeGpuCheckFailure>[1] })
+          ?.engineStatus;
+        if (start?.success && engine?.effectiveEngine === "cuda") {
+          setGpuCheck({ state: "passed", model });
+          return;
+        }
+        setGpuCheck({ state: "failed", model, message: describeGpuCheckFailure(start, engine) });
+      } catch (error) {
+        setGpuCheck({
+          state: "failed",
+          model,
+          message: describeGpuCheckFailure(
+            { success: false, reason: error instanceof Error ? error.message : String(error) },
+            null
+          ),
+        });
       }
-      setGpuCheck({ state: "failed", model, message: describeGpuCheckFailure(start, engine) });
-    } catch (error) {
-      setGpuCheck({
-        state: "failed",
-        model,
-        message: describeGpuCheckFailure(
-          { success: false, reason: error instanceof Error ? error.message : String(error) },
-          null
-        ),
-      });
-    }
-  }, [whisperModel]);
+    },
+    [whisperModel]
+  );
 
   useEffect(() => {
     if (currentStep !== 2 || !gpuWanted || !isModelDownloaded || !cudaBinaryReady) return;
@@ -1087,7 +1093,11 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                         </Button>
                       )}
                     {cudaBinaryReady && gpuCheck.state === "failed" && (
-                      <Button type="button" className="w-full" onClick={() => void runGpuCheck()}>
+                      <Button
+                        type="button"
+                        className="w-full"
+                        onClick={() => void runGpuCheck({ retry: true })}
+                      >
                         Try the graphics card again
                       </Button>
                     )}
