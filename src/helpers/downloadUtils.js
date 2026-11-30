@@ -131,7 +131,11 @@ function resolveRedirects(url, timeout) {
           follow(new URL(location, currentUrl).toString());
           return;
         }
-        resolve({ finalUrl: currentUrl, statusCode: res.statusCode });
+        // The size lets a resume tell a finished .tmp from a broken one when
+        // the host answers its range with 416 and no size of its own.
+        const contentLength =
+          res.statusCode === 200 ? parseInt(res.headers["content-length"], 10) || 0 : 0;
+        resolve({ finalUrl: currentUrl, statusCode: res.statusCode, contentLength });
       });
 
       req.on("error", reject);
@@ -151,7 +155,7 @@ function cancelledError() {
   return Object.assign(new Error("Download cancelled"), { isAbort: true });
 }
 
-function downloadAttempt(url, tempPath, { timeout, onProgress, signal, startOffset }) {
+function downloadAttempt(url, tempPath, { timeout, onProgress, signal, startOffset, knownSize }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(cancelledError());
@@ -227,6 +231,26 @@ function downloadAttempt(url, tempPath, { timeout, onProgress, signal, startOffs
         // A 200 to a Range request means the server ignored the range: restart from byte 0.
         downloadedSize = 0;
         totalSize = parseInt(response.headers["content-length"], 10) || 0;
+      } else if (statusCode === 416 && startOffset > 0) {
+        // The range starts at or past the end of the file. A .tmp exactly
+        // the file's size already holds every byte: a cancel or a quit while
+        // it was being checked kept it. Any other size is restarted from 0.
+        response.resume();
+        const match = String(response.headers["content-range"] || "").match(/\/(\d+)$/);
+        const fileSize = match ? parseInt(match[1], 10) : knownSize;
+        if (fileSize > 0 && fileSize === startOffset) {
+          if (onProgress) onProgress(startOffset, fileSize);
+          settle(null, { downloadedSize: startOffset, totalSize: fileSize });
+        } else {
+          settle(
+            Object.assign(new Error(`HTTP ${statusCode}`), {
+              isHttpError: true,
+              statusCode,
+              restartFromZero: true,
+            })
+          );
+        }
+        return;
       } else {
         settle(Object.assign(new Error(`HTTP ${statusCode}`), { isHttpError: true, statusCode }));
         return;
@@ -371,9 +395,10 @@ async function downloadFile(url, destPath, options = {}) {
     // No existing temp file
   }
 
-  const { finalUrl } = await resolveRedirects(url, timeout);
+  const { finalUrl, contentLength } = await resolveRedirects(url, timeout);
 
   let lastError = null;
+  let restartedFromZero = false;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (signal?.aborted) {
@@ -395,7 +420,13 @@ async function downloadFile(url, destPath, options = {}) {
     }
 
     try {
-      await downloadAttempt(finalUrl, tempPath, { timeout, onProgress, signal, startOffset });
+      await downloadAttempt(finalUrl, tempPath, {
+        timeout,
+        onProgress,
+        signal,
+        startOffset,
+        knownSize: contentLength,
+      });
 
       // Hash only the finished file (resumed parts included), and move it into
       // place only when it matches; a mismatch is fatal and deletes the .tmp.
@@ -424,6 +455,20 @@ async function downloadFile(url, destPath, options = {}) {
         // Preserve partial .tmp so the next attempt can resume from this offset
         debugLogger.info("Download cancelled — partial file preserved for resume", { tempPath });
         throw error;
+      }
+
+      if (error.restartFromZero && !restartedFromZero) {
+        // Once, and without spending a retry: the next attempt fetches the
+        // whole file into a fresh .tmp.
+        restartedFromZero = true;
+        debugLogger.warn("Partial download does not fit the file - starting over", {
+          tempPath,
+          startOffset,
+        });
+        await fsPromises.unlink(tempPath).catch(() => {});
+        startOffset = 0;
+        attempt -= 1;
+        continue;
       }
 
       if (!isRetryable(error)) {
