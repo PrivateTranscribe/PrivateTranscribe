@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- An idle shutdown of more than about 24 days no longer keeps the app busy. Before, the speech engine or local AI server checked whether it was idle every few milliseconds for as long as it stayed loaded. A settings import accepts any number for the local AI server's idle shutdown.
 - In setup, pressing "Skip for now" and then Back no longer leaves out the GPU engine. Before, a model you then downloaded came without the engine, and Next finished setup on the processor on a PC with an NVIDIA card.
 - In setup, when a new language switches the model after the graphics card test, the test waits until the new model has downloaded. Before, it ran at once on the missing model, said "Whisper did not start", and kept saying so after the download until you pressed "Try the graphics card again".
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.
