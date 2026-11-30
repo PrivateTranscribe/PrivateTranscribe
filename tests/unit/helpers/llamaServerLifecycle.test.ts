@@ -129,3 +129,37 @@ describe("llama-server asked for a new model by two callers at once", () => {
     expect(manager.modelPath).toBe(modelB);
   });
 });
+
+describe("llama-server that never answers its readiness check", () => {
+  // A start that timed out left the process running, not ready and with no
+  // idle timer, so it held its model in memory until the next cleanup or quit.
+  it("is killed when the start gives up", async () => {
+    const { manager, children } = managerWithFakeSpawn();
+    manager.checkHealth.mockResolvedValue(false);
+
+    vi.useFakeTimers();
+    const starting = manager.start(modelA);
+    const outcome = expect(starting).rejects.toThrow(/failed to start within/);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await outcome;
+
+    expect(children).toHaveLength(1);
+    expect(children[0].killed).toBe(true);
+    expect(manager.process).toBeNull();
+    expect(manager.ready).toBe(false);
+    expect(manager.apiKey).toBeNull();
+  });
+
+  it("still reports a process that died during startup", async () => {
+    const { manager, children } = managerWithFakeSpawn();
+    manager.checkHealth.mockResolvedValue(false);
+
+    const starting = manager.start(modelA);
+    const outcome = expect(starting).rejects.toThrow(/died during startup/);
+    await new Promise((resolve) => setImmediate(resolve));
+    children[0].emit("close", 3);
+    await outcome;
+
+    expect(manager.process).toBeNull();
+  });
+});
