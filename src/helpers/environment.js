@@ -275,7 +275,10 @@ class EnvironmentManager {
   _persistPlainEnvFile() {
     const header =
       "# PrivateTranscribe settings. The app rewrites its own keys and keeps every other line.";
-    const sanitizeEnvValue = (value) => String(value).replace(/[\r\n]+/g, "");
+    // dotenv's line pattern is a multiline regex, so U+2028 and U+2029 end a
+    // line for it just as CR and LF do. Left in, a value from a window could
+    // add a key of its choosing to the next start.
+    const sanitizeEnvValue = (value) => String(value).replace(/[\r\n\u2028\u2029]+/g, "");
     const lines = [header];
 
     for (const key of PLAIN_ENV_KEYS) {
