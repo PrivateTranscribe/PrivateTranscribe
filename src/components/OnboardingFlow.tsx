@@ -161,7 +161,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
 
   const [hotkey, setHotkey] = useState(dictationKey || getDefaultHotkey());
   const agentName = "PrivateTranscribe"; // Default agent name, editable in settings
-  const [isModelDownloaded, setIsModelDownloaded] = useState(false);
+  // Whether a model is on disk, kept with the model it answers for. A bare
+  // flag still held the previous model's answer for a render after the model
+  // changed, and the GPU test then ran on a model that was not downloaded.
+  const [modelStatus, setModelStatus] = useState<{ model: string; downloaded: boolean } | null>(
+    null
+  );
+  const modelStatusRequestRef = useRef<string | null>(null);
+  const isModelDownloaded =
+    !!modelStatus && modelStatus.model === whisperModel && modelStatus.downloaded;
   const [cudaStatus, setCudaStatus] = useState<{
     installed: boolean;
     path: string | null;
@@ -360,17 +368,25 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
 
   const checkModelStatus = useCallback(async () => {
     if (!useLocalWhisper || !whisperModel) {
-      setIsModelDownloaded(false);
+      modelStatusRequestRef.current = null;
+      setModelStatus(null);
       return;
     }
 
+    const model = whisperModel;
+    modelStatusRequestRef.current = model;
     beginStatusCheck();
     try {
-      const result = await window.electronAPI?.checkModelStatus(whisperModel);
-      setIsModelDownloaded(result?.downloaded ?? false);
+      const result = await window.electronAPI?.checkModelStatus(model);
+      // A late answer for a model the user has since left is dropped.
+      if (modelStatusRequestRef.current === model) {
+        setModelStatus({ model, downloaded: result?.downloaded ?? false });
+      }
     } catch (error) {
       console.error("Failed to check model status:", error);
-      setIsModelDownloaded(false);
+      if (modelStatusRequestRef.current === model) {
+        setModelStatus({ model, downloaded: false });
+      }
     } finally {
       endStatusCheck();
     }
