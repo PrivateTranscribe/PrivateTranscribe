@@ -35,6 +35,12 @@ describe("snapTranscript dictionary identifiers", () => {
     expect(snap("the is login errors list", ["isLoginError"])).toBe("the is login errors list");
   });
 
+  it("leaves a word that is part of an underscore identifier alone", () => {
+    expect(snap("read user id", ["user_id", "ID"])).toBe("read user_id");
+    expect(snap("the user_id and id_token", ["ID"])).toBe("the user_id and id_token");
+    expect(snap("my_is login error", ["isLoginError"])).toBe("my_is login error");
+  });
+
   it("leaves the transcript alone when the words are not adjacent", () => {
     expect(snap("is the login error", ["isLoginError"])).toBe("is the login error");
   });

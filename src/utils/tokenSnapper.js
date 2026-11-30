@@ -235,12 +235,14 @@ export function snapTranscript({
     if (!normalizedOutput.includes(c.spoken)) continue;
 
     // Replace phrase in original text (case-insensitive, flexible whitespace).
-    // The edges are letter and digit lookarounds, not \b: \b counts only ASCII
-    // as letters, so a word ending in æ, ø or å never matched, and a word
-    // followed by one matched inside a longer word ("kim" in "kimære").
+    // The edges are letter, digit and underscore lookarounds, not \b: \b counts
+    // only ASCII as letters, so a word ending in æ, ø or å never matched, and a
+    // word followed by one matched inside a longer word ("kim" in "kimære").
+    // The underscore stays a word character as it was under \b, so "id" inside
+    // an identifier such as "user_id" is left alone.
     const parts = c.spoken.split(" ").map(escapeRegExp);
     const phraseRe = new RegExp(
-      `(?<![\\p{L}\\p{N}])${parts.join("\\s+")}(?![\\p{L}\\p{N}])`,
+      `(?<![\\p{L}\\p{N}_])${parts.join("\\s+")}(?![\\p{L}\\p{N}_])`,
       "giu"
     );
     output = output.replace(phraseRe, () => c.word);
