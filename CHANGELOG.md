@@ -5,6 +5,7 @@
 ### Fixed
 
 - A finished transcript on the Transcribe page stays when a file is dragged over the page and away again, or when something that is not a file is dropped on it. Before, the transcript disappeared from the page for good, so with History off it was lost.
+- A value the app saves to its settings file can no longer add a setting of its own. Before, a Unicode line separator in a value, such as the local AI model name a window sends at startup, split it into two lines, and the next start read the second line as a setting.
 - In setup, pressing "Skip for now" and then Back no longer leaves out the GPU engine. Before, a model you then downloaded came without the engine, and Next finished setup on the processor on a PC with an NVIDIA card.
 - In setup, when a new language switches the model after the graphics card test, the test waits until the new model has downloaded. Before, it ran at once on the missing model, said "Whisper did not start", and kept saying so after the download until you pressed "Try the graphics card again".
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.
@@ -23,6 +24,7 @@
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".
+- The Dictionary page opens when the saved word list holds an entry that is not a word, such as one from an edited settings file. Before, the whole control panel showed "Something went wrong", and an import could save such an entry.
 
 ## 0.26.2 - 2026-11-13
 
