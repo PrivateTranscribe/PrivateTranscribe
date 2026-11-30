@@ -600,7 +600,6 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       "accessibilityPermissionGranted",
       permissionsHook.accessibilityPermissionGranted.toString()
     );
-    localStorage.setItem("onboardingCompleted", "true");
 
     try {
       const saveResult = await window.electronAPI?.saveAllKeysToEnv?.();
@@ -617,6 +616,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       return false;
     }
 
+    // Last, once the keys are saved: a failed save must leave setup open, or
+    // the next launch skips it with the keys never written.
+    localStorage.setItem("onboardingCompleted", "true");
     return true;
   }, [
     hotkey,
