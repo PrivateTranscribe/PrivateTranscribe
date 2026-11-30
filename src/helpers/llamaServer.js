@@ -146,12 +146,14 @@ class LlamaServerManager {
 
     if (this.ready && this.modelPath === modelPath) return;
 
-    // Stop existing server if running
-    if (this.process) {
-      await this.stop();
-    }
-
-    this.startupPromise = this._doStart(modelPath, options);
+    // The slot is taken before the stop is awaited, so a second caller that
+    // arrives meanwhile shares this start instead of launching its own server.
+    this.startupPromise = (async () => {
+      if (this.process) {
+        await this.stop();
+      }
+      await this._doStart(modelPath, options);
+    })();
     try {
       await this.startupPromise;
     } finally {

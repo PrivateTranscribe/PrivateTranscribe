@@ -5,12 +5,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The local AI cleanup server (llama-server) could end up running with
+ * Two ways the local AI cleanup server (llama-server) ended up running with
  * nothing pointing at it, so it kept its model in memory until the PC
- * restarted, quitting the app included. stop() waits five seconds for the
- * process to close and then moves on. A process that closed later still ran
- * its close handler, which cleared the manager's state, by then describing
- * the server started after it.
+ * restarted, quitting the app included:
+ *
+ * - stop() waits five seconds for the process to close and then moves on. A
+ *   process that closed later still ran its close handler, which cleared the
+ *   manager's state, by then describing the server started after it.
+ * - Two starts that arrived while another model's server was running both
+ *   waited for its stop, then both launched a server. Only the last one was
+ *   tracked.
  */
 
 const LlamaServerManager = require("../../../src/helpers/llamaServer");
@@ -109,5 +113,19 @@ describe("llama-server process that closes after it was replaced", () => {
 
     expect(manager.process).toBeNull();
     expect(manager.ready).toBe(false);
+  });
+});
+
+describe("llama-server asked for a new model by two callers at once", () => {
+  it("launches one server for both", async () => {
+    const { manager, children } = managerWithFakeSpawn();
+    await manager.start(modelA);
+
+    await Promise.all([manager.start(modelB), manager.start(modelB)]);
+
+    expect(children).toHaveLength(2);
+    expect(manager.process).toBe(children[1]);
+    expect(children[0].killed).toBe(true);
+    expect(manager.modelPath).toBe(modelB);
   });
 });
