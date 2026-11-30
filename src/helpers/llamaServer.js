@@ -249,7 +249,14 @@ class LlamaServerManager {
       this.stopHealthCheck();
     });
 
-    await this.waitForReady(() => ({ stderr: stderrBuffer, exitCode }));
+    try {
+      await this.waitForReady(() => ({ stderr: stderrBuffer, exitCode }));
+    } catch (error) {
+      // A server that never answered stays alive, not ready and with no idle
+      // timer, holding its model in memory until the next start or quit.
+      if (this.process === child) await this.stop();
+      throw error;
+    }
     this.startHealthCheck();
     this.stoppedDueToIdle = false;
     this.lastUsedTime = Date.now();
