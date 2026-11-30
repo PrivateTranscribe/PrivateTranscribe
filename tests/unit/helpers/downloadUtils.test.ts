@@ -316,6 +316,41 @@ describe("downloadFile integration", () => {
     expect(fs.readFileSync(destPath)).toEqual(content);
     expect(fs.existsSync(tmpPath)).toBe(false);
   });
+
+  // The first request asks the host where the file lives. One dropped
+  // connection there failed the whole download, though the body is retried.
+  it("retries a dropped connection while it asks where the file lives", async () => {
+    const content = "a model file";
+    let heads = 0;
+    const port = await startServer((req, res) => {
+      if (req.method === "HEAD" && ++heads === 1) {
+        req.socket.destroy();
+        return;
+      }
+      res.writeHead(200, { "content-length": String(content.length) });
+      res.end(req.method === "HEAD" ? undefined : content);
+    });
+
+    const destPath = path.join(tmpDir, "model.bin");
+    await downloadFile(`http://127.0.0.1:${port}/file`, destPath, { maxRetries: 1 });
+
+    expect(heads).toBe(2);
+    expect(fs.readFileSync(destPath, "utf8")).toBe(content);
+  });
+
+  it("gives up asking where the file lives after the retries run out", async () => {
+    let heads = 0;
+    const port = await startServer((req) => {
+      heads++;
+      req.socket.destroy();
+    });
+
+    const destPath = path.join(tmpDir, "model.bin");
+    await expect(
+      downloadFile(`http://127.0.0.1:${port}/file`, destPath, { maxRetries: 1 })
+    ).rejects.toMatchObject({ code: "ECONNRESET" });
+    expect(heads).toBe(2);
+  });
 });
 
 // ── cleanStaleTmpFiles tests ──────────────────────────────────────────────────
@@ -397,8 +432,6 @@ describe("cleanStaleTmpFiles", () => {
   });
 
   it("resolves without error when the directory does not exist", async () => {
-    await expect(
-      cleanStaleTmpFiles(path.join(tmpDir, "nonexistent"))
-    ).resolves.toBeUndefined();
+    await expect(cleanStaleTmpFiles(path.join(tmpDir, "nonexistent"))).resolves.toBeUndefined();
   });
 });
