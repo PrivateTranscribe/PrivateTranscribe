@@ -329,6 +329,10 @@ class WhisperManager {
     await this.serverManager.setForceCpu(value);
   }
 
+  retryCudaNow() {
+    return this.serverManager.retryCudaNow();
+  }
+
   async setThreads(value) {
     await this.serverManager.setThreads(value);
   }

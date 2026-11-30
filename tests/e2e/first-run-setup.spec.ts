@@ -122,6 +122,11 @@ type StubConfig = {
   serverEngine: "cuda" | "cpu";
   diagnostic?: { kind: string; message: string } | null;
   modelsOnDisk?: string[];
+  /**
+   * The card works again, but the engine stays on its processor fallback
+   * until its retry backoff runs out, or until setup asks for a retry.
+   */
+  recoverOnRetry?: boolean;
 };
 
 type StubState = {
@@ -129,6 +134,7 @@ type StubState = {
   engineDownloads: number;
   engineInstalled: boolean;
   serverStarts: string[];
+  cudaRetries: number;
   cfg: StubConfig;
 };
 
@@ -147,6 +153,7 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
         engineDownloads: 0,
         engineInstalled: false,
         serverStarts: [],
+        cudaRetries: 0,
         cfg,
       };
       g.__setupStub = state;
@@ -158,6 +165,7 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
         "download-cuda-binary",
         "get-cuda-binary-status",
         "whisper-server-start",
+        "retry-whisper-cuda",
       ]) {
         ipcMain.removeHandler(channel);
       }
@@ -209,6 +217,13 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
           return { success: false, reason: `Model "${model}" not downloaded` };
         }
         return { success: true, port: 1 };
+      });
+      ipcMain.handle("retry-whisper-cuda", async () => {
+        state.cudaRetries += 1;
+        if (state.cfg.recoverOnRetry) {
+          state.cfg = { ...state.cfg, serverEngine: "cuda", diagnostic: null };
+        }
+        return { success: true, armed: true };
       });
     },
     { cfg, realList }
@@ -365,6 +380,32 @@ test.describe("GPU engine in setup", () => {
     await expect(next(controlPanel)).toBeEnabled({ timeout: 15_000 });
     await note.scrollIntoViewIfNeeded();
     await shot(controlPanel, "gpu-6-processor-danish");
+  });
+
+  test("trying the graphics card again skips the engine's retry wait", async ({
+    electronApp,
+    controlPanel,
+  }) => {
+    await fakeHardware(electronApp, controlPanel, RTX_3090);
+    await stubDownloads(electronApp, controlPanel, {
+      engineResult: { success: true },
+      serverEngine: "cpu",
+      diagnostic: { kind: "startup_failure", message: "CUDA driver version is insufficient" },
+      recoverOnRetry: true,
+    });
+    await startAtHardware(controlPanel, ["en"]);
+
+    await controlPanel.getByRole("button", { name: "Download", exact: true }).first().click();
+    const status = controlPanel.getByTestId("gpu-engine-status");
+    await expect(status).toContainText("could not start on this graphics card", {
+      timeout: 15_000,
+    });
+    // The automatic check honours the backoff; only the user's retry skips it.
+    expect((await stubState(electronApp)).cudaRetries).toBe(0);
+
+    await controlPanel.getByRole("button", { name: "Try the graphics card again" }).click();
+    await expect(next(controlPanel)).toBeEnabled({ timeout: 15_000 });
+    expect((await stubState(electronApp)).cudaRetries).toBe(1);
   });
 
   test("going Back to the hardware step keeps the choices made on setup", async ({

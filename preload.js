@@ -500,6 +500,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   cancelCudaBinaryDownload: () => ipcRenderer.invoke("cancel-cuda-binary-download"),
   onCudaBinaryDownloadProgress: registerListener("cuda-binary-download-progress"),
   setWhisperForceCpu: (value) => ipcRenderer.invoke("set-whisper-force-cpu", value),
+  retryWhisperCuda: () => ipcRenderer.invoke("retry-whisper-cuda"),
   setWhisperThreads: (value) => ipcRenderer.invoke("set-whisper-threads", value),
   getCpuThreadInfo: () => ipcRenderer.invoke("get-cpu-thread-info"),
   onWhisperEngineFallbackChanged: registerListener("whisper-engine-fallback-changed"),
