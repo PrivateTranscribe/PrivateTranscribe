@@ -125,3 +125,35 @@ test("a file dropped on a finished transcript still starts a new run", async ({
   await controlPanel.evaluate(() => (window as any).__finishTranscription("The second file."));
   await expect(controlPanel.locator("textarea")).toHaveValue("The second file.");
 });
+
+test("a drag crossing the zone's own heading keeps the drop highlight", async ({
+  controlPanel,
+  electronApp,
+}) => {
+  await cloudFile(controlPanel, electronApp);
+  await finishCloudRun(controlPanel);
+
+  const zone = controlPanel.locator('div[role="button"]').filter({ hasText: "Done" });
+  const handle = await zone.elementHandle();
+  await controlPanel.evaluate(async (node) => {
+    const heading = node!.querySelector("h3")!;
+    const fire = async (type: string, relatedTarget: Element | null) => {
+      node!.dispatchEvent(
+        new DragEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: new DataTransfer(),
+          relatedTarget,
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    };
+    await fire("dragover", null);
+    await fire("dragleave", heading);
+  }, handle);
+
+  // Still dragging: the zone keeps its drop prompt instead of flicking back.
+  await expect(
+    controlPanel.getByRole("heading", { name: "Drop a file here or click to browse" })
+  ).toBeVisible();
+});
