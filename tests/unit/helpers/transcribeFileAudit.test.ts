@@ -322,17 +322,17 @@ describe("F6 — a run with no measurable progress says so honestly (FIXED)", ()
     manager._scheduleIdleCheck = () => {};
     manager._convertToWav = async (buffer: Buffer) => buffer;
     manager._postInference = async () => ({ text: "decoded", segments: [] });
+    // A file run first asks the real speech detector where the pauses are.
+    // Over twenty minutes of PCM that is seconds of work on its own, and it
+    // was the whole cost of these tests: one ran past the 10 second limit on a
+    // slow Windows runner. On silence the detector hears nothing and the run
+    // falls back to the split asserted below, so answer that directly. The
+    // detector's own fallbacks are covered in whisperServerFilePieces.test.ts.
+    manager._planFileSpeechPieces = async () => null;
     return manager;
   }
 
-  /**
-   * The two tests below build about twenty minutes of audio in memory and take
-   * 6 to 7 seconds on a good day. A slow CI runner pushed one past the suite's
-   * 10 second limit, so they get their own.
-   */
-  const LONG_AUDIO = { timeout: 30_000 };
-
-  it("tells the page how much audio a single-pass run covers", LONG_AUDIO, async () => {
+  it("tells the page how much audio a single-pass run covers", async () => {
     const manager = stubbedManager();
     const events: any[] = [];
 
@@ -352,7 +352,7 @@ describe("F6 — a run with no measurable progress says so honestly (FIXED)", ()
     }
   });
 
-  it("keeps the real per-chunk steps on a file long enough to have them", LONG_AUDIO, async () => {
+  it("keeps the real per-chunk steps on a file long enough to have them", async () => {
     const manager = stubbedManager();
     const events: any[] = [];
 
