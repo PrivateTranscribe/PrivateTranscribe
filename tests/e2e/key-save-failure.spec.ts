@@ -96,3 +96,48 @@ test("a key that cannot be written shows a notice and still works until the app 
     fs.chmodSync(storePath, 0o666);
   }
 });
+
+test.describe("finishing setup", () => {
+  test.use({ completeOnboarding: false });
+
+  // Setup marked itself finished before it saved the keys. When that save
+  // failed, the next launch skipped setup with the keys never written.
+  test("is not marked finished when the keys cannot be saved", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await electronApp.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { __keySaveWorks: boolean };
+      g.__keySaveWorks = false;
+      ipcMain.removeHandler("save-all-keys-to-env");
+      ipcMain.handle("save-all-keys-to-env", async () =>
+        g.__keySaveWorks ? { success: true } : { success: false, error: "disk is read-only" }
+      );
+    });
+    await page.evaluate(() => {
+      localStorage.removeItem("onboardingCompleted");
+      localStorage.setItem("onboardingCurrentStep", "5");
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+
+    const finish = page.getByRole("button", { name: "Start Dictating" });
+    await finish.click();
+    await expect(page.getByText("Failed to save API keys", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("onboardingCompleted"))).not.toBe("true");
+
+    // Once the keys save, finishing works and marks setup done.
+    await electronApp.evaluate(() => {
+      (globalThis as unknown as { __keySaveWorks: boolean }).__keySaveWorks = true;
+    });
+    // The notice sits over the button until it is closed.
+    const notice = page
+      .locator("[data-overlay-toast]")
+      .filter({ hasText: "Failed to save API keys" });
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toHaveCount(0);
+    await finish.click();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("onboardingCompleted")))
+      .toBe("true");
+  });
+});
