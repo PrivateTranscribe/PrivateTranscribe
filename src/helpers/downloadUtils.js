@@ -155,6 +155,30 @@ function cancelledError() {
   return Object.assign(new Error("Download cancelled"), { isAbort: true });
 }
 
+/**
+ * resolveRedirects with the body download's retry rules: a dropped
+ * connection or timeout is tried again after the same backoff, up to
+ * maxRetries times, while an HTTP error or a cancel ends it at once.
+ */
+async function resolveRedirectsWithRetry(url, { timeout, maxRetries, signal }) {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw cancelledError();
+    try {
+      return await resolveRedirects(url, timeout);
+    } catch (error) {
+      if (!isRetryable(error) || attempt >= maxRetries) throw error;
+      const delay = backoffDelay(attempt);
+      debugLogger.warn("Resolving the download address failed, retrying", {
+        attempt: attempt + 1,
+        delay,
+        error: error.message,
+        code: error.code,
+      });
+      await sleep(delay);
+    }
+  }
+}
+
 function downloadAttempt(url, tempPath, { timeout, onProgress, signal, startOffset, knownSize }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -395,7 +419,11 @@ async function downloadFile(url, destPath, options = {}) {
     // No existing temp file
   }
 
-  const { finalUrl, contentLength } = await resolveRedirects(url, timeout);
+  const { finalUrl, contentLength } = await resolveRedirectsWithRetry(url, {
+    timeout,
+    maxRetries,
+    signal,
+  });
 
   let lastError = null;
   let restartedFromZero = false;
