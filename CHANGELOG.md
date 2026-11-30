@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- On the Transcribe page, a video without sound now fails with "This file has no audio track", and a file that is not really audio says it could not be read. Before, the page showed several lines of FFmpeg log instead, with the path of a temporary file in your Windows user folder.
 - In setup, pressing "Skip for now" and then Back no longer leaves out the GPU engine. Before, a model you then downloaded came without the engine, and Next finished setup on the processor on a PC with an NVIDIA card.
 - In setup, when a new language switches the model after the graphics card test, the test waits until the new model has downloaded. Before, it ran at once on the missing model, said "Whisper did not start", and kept saying so after the download until you pressed "Try the graphics card again".
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.
