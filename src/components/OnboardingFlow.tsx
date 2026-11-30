@@ -795,6 +795,13 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     }
   }, [useLocalWhisper]);
 
+  // Skip is a way off this step, not a setting. Coming Back to it starts the
+  // model setup over, or a later Download would leave out the GPU engine and
+  // Next would end setup on the processor.
+  useEffect(() => {
+    if (currentStep === 2) setSkippedModelSetup(false);
+  }, [currentStep]);
+
   const renderStep = () => {
     switch (currentStep) {
       case 0: // Welcome

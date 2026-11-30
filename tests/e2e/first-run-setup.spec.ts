@@ -372,6 +372,39 @@ test.describe("GPU engine in setup", () => {
     await next(controlPanel).click();
     expect(await setting(controlPanel, "whisperForceCpu")).toBe("true");
   });
+
+  test("Skip, then Back, still gets the engine with the model and waits for both", async ({
+    electronApp,
+    controlPanel,
+  }) => {
+    await fakeHardware(electronApp, controlPanel, RTX_3090);
+    await stubDownloads(electronApp, controlPanel, {
+      engineResult: { success: true },
+      serverEngine: "cuda",
+    });
+    await startAtHardware(controlPanel, ["en"]);
+
+    await controlPanel.getByRole("button", { name: "Skip for now - set up later" }).click();
+    await expect(controlPanel.getByRole("heading", { name: "Permissions" })).toBeVisible();
+    await controlPanel.getByRole("button", { name: "Back" }).click();
+    await expect(controlPanel.getByText("Transcription Setup")).toBeVisible();
+
+    // Back on the step, the skip no longer counts: the engine card is back and
+    // Next waits, as on a first visit.
+    const card = controlPanel.getByTestId("onboarding-gpu-engine");
+    await expect(card).toContainText("downloads together with the model");
+    await expect(next(controlPanel)).toBeDisabled();
+
+    await controlPanel.getByRole("button", { name: "Download", exact: true }).first().click();
+    await expect(controlPanel.getByTestId("gpu-engine-status")).toHaveText(
+      "Dictation runs on your NVIDIA GeForce RTX 3090.",
+      { timeout: 15_000 }
+    );
+    await expect(next(controlPanel)).toBeEnabled();
+    const state = await stubState(electronApp);
+    expect(state.engineDownloads).toBe(1);
+    expect(state.serverStarts).toEqual(["large"]);
+  });
 });
 
 test.describe("Model pick on a PC without NVIDIA", () => {
