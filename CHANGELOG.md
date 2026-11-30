@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A finished transcript on the Transcribe page stays when a file is dragged over the page and away again, or when something that is not a file is dropped on it. Before, the transcript disappeared from the page for good, so with History off it was lost.
 - In setup, pressing "Skip for now" and then Back no longer leaves out the GPU engine. Before, a model you then downloaded came without the engine, and Next finished setup on the processor on a PC with an NVIDIA card.
 - In setup, when a new language switches the model after the graphics card test, the test waits until the new model has downloaded. Before, it ran at once on the missing model, said "Whisper did not start", and kept saying so after the download until you pressed "Try the graphics card again".
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.

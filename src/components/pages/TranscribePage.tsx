@@ -48,6 +48,13 @@ import {
   readSpokenLanguages,
 } from "../../utils/spokenLanguages";
 import { countTranscript } from "../../utils/transcriptStats";
+import {
+  dragLeftZone,
+  dragOverZone,
+  dragStaysInZone,
+  type DropZoneState,
+  type UploadStatus,
+} from "../../utils/dropZoneDrag";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "ogg", "flac", "webm"] as const;
 const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "mkv", "avi", "webm"] as const;
@@ -72,8 +79,6 @@ const SPEAKER_COUNT_OPTIONS = [
   { value: "10", label: "10 speakers" },
 ] as const;
 type OutputFormat = "plain" | "timestamped" | "speakers";
-
-type UploadStatus = "idle" | "drag-active" | "processing" | "success" | "error" | "cancelled";
 
 /** The raw `fileTranscriptionLanguage` value, or null when nothing is stored. */
 function readRawStoredFileLanguage(): string | null {
@@ -144,6 +149,9 @@ export default function TranscribePage({ onOpenModelSettings }: TranscribePagePr
   const inputRef = useRef<HTMLInputElement | null>(null);
   const audioManagerRef = useRef<AudioManager | null>(null);
   const [status, setStatus] = useState<UploadStatus>("idle");
+  // The status a drag over the drop zone replaced, handed back when the file
+  // leaves without a drop. See dropZoneDrag.ts.
+  const statusBeforeDragRef = useRef<UploadStatus | null>(null);
   const [selectedFileName, setSelectedFileName] = useState("");
   const [selectedFileSize, setSelectedFileSize] = useState(0);
   const [transcript, setTranscript] = useState("");
@@ -777,24 +785,28 @@ export default function TranscribePage({ onOpenModelSettings }: TranscribePagePr
     event.target.value = "";
   };
 
+  const applyDropZone = (next: DropZoneState) => {
+    statusBeforeDragRef.current = next.beforeDrag;
+    if (next.status !== status) setStatus(next.status);
+  };
+
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (status !== "processing") {
-      setStatus("drag-active");
-    }
+    applyDropZone(dragOverZone({ status, beforeDrag: statusBeforeDragRef.current }));
   };
 
   const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (status === "drag-active") {
-      setStatus("idle");
-    }
+    if (dragStaysInZone(event.currentTarget, event.relatedTarget)) return;
+    applyDropZone(dragLeftZone({ status, beforeDrag: statusBeforeDragRef.current }));
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (status === "processing") return;
-    setStatus("idle");
+    // A drop with no file in it (selected text, say) starts nothing, so the
+    // page goes back to what it showed. A file replaces that view below.
+    applyDropZone(dragLeftZone({ status, beforeDrag: statusBeforeDragRef.current }));
     handleFiles(event.dataTransfer.files);
   };
 
