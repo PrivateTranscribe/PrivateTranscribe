@@ -23,6 +23,7 @@
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".
+- The Dictionary page opens when the saved word list holds an entry that is not a word, such as one from an edited settings file. Before, the whole control panel showed "Something went wrong", and an import could save such an entry.
 
 ## 0.26.2 - 2026-11-13
 
