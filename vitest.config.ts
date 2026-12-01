@@ -18,6 +18,8 @@ export default defineConfig({
       include: ["src/**/*.{js,ts}"],
       exclude: [
         "src/**/*.d.ts",
+        // The renderer build output; a build or an e2e run leaves it in src/dist.
+        "src/dist/**",
         "src/components/**",
         "src/hooks/**",
         "src/**/*.test.{js,ts}",
