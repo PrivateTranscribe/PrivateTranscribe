@@ -18,6 +18,7 @@
 - When AI cleanup is on and a dictation is pasted without it, a notice says why, such as a refused API key or no connection, once for each kind of problem. Only the key of the provider you chose counts now. Before, a key for another provider made cleanup look ready, and dictations were pasted raw with no word why.
 - "Update correction" on the Correction Memory page replaces the old target. Before, both stayed in the list, and the old one could keep winning.
 - A model or engine download survives a dropped connection at its very start. Before, one network blip in the first request failed the whole download, though a blip later on was retried.
+- Cancelling a Parakeet download while it unpacks stops it, and no model is installed. Before, the app said the download was cancelled, but the unpacking ran on and the model was installed anyway.
 - The GPU engine card shows the error and offers the download again when a download fails or is cancelled, also one started elsewhere. Before, it said "Downloading" until you left Settings.
 - The Action Engine no longer offers "Switch dictation mode" or the "Switch to Push-to-Talk" template, which never switched anything. Actions of that type you already saved still show.
 - Deleting the Whisper model you dictate with no longer switches dictation to the English-only speaker model.
