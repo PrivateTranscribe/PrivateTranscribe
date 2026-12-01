@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Parakeet downloads again. Since 7 November every new download failed its checksum, because the file the app fetched was replaced upstream with a re-exported model. The app now fetches the same model files as before from a fixed Hugging Face revision that cannot change, a 670 MB download instead of 487 MB. A Parakeet model you already have stays as it is.
 - In Converse, interrupting while a follow-up question is being answered and the previous answer is still playing tells Claude which sentence you cut off and what you heard before it. Before, it told Claude you heard none of the answer, and after an answer that had played to the end, it said that answer was never spoken.
 - A finished transcript on the Transcribe page stays when a file is dragged over the page and away again, or when something that is not a file is dropped on it. Before, the transcript disappeared from the page for good, so with History off it was lost.
 - On the Transcribe page, a video without sound now fails with "This file has no audio track", and a file that is not really audio says it could not be read. Before, the page showed several lines of FFmpeg log instead, with the path of a temporary file in your Windows user folder.

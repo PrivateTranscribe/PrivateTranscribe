@@ -1,27 +1,49 @@
 const fs = require("fs");
 const fsPromises = require("fs").promises;
 const path = require("path");
-const { spawn } = require("child_process");
 const debugLogger = require("./debugLogger");
-const { getTarExtractSpawn } = require("./systemTar");
-const { downloadFile, createDownloadSignal } = require("./downloadUtils");
+const {
+  downloadFile,
+  createDownloadSignal,
+  isRetryable,
+  verifySha256,
+} = require("./downloadUtils");
 const ParakeetClient = require("./parakeetClient");
 const { isModelDirComplete } = ParakeetClient;
 const { getModelsDirForService } = require("./modelDirUtils");
 
 const modelRegistryData = require("../models/modelRegistryData.json");
 
-function getParakeetModelConfig(modelName) {
-  const modelInfo = modelRegistryData.parakeetModels[modelName];
-  if (!modelInfo) return null;
-  return {
-    url: modelInfo.downloadUrl,
-    sha256: modelInfo.sha256,
-    size: modelInfo.sizeMb * 1_000_000,
-    language: modelInfo.language,
-    supportedLanguages: modelInfo.supportedLanguages || [],
-    extractDir: modelInfo.extractDir,
-  };
+/** True when `filePath` holds exactly the pinned file; wrong bytes are deleted. */
+async function isVerifiedFile(filePath, file, signal) {
+  let stats;
+  try {
+    stats = await fsPromises.stat(filePath);
+  } catch {
+    return false;
+  }
+  if (stats.size !== file.bytes) return false;
+  try {
+    await verifySha256(filePath, file.sha256, { signal });
+    return true;
+  } catch (error) {
+    if (error.isAbort) throw error;
+    return false;
+  }
+}
+
+/** downloadFile checks the hash; this checks the size the registry pins next to it. */
+async function assertFileSize(filePath, file) {
+  const size = await fsPromises.stat(filePath).then(
+    (stats) => stats.size,
+    () => -1
+  );
+  if (size === file.bytes) return;
+  await fsPromises.unlink(filePath).catch(() => {});
+  throw Object.assign(
+    new Error(`${file.relPath} is ${size} bytes, but its pin says ${file.bytes}`),
+    { code: "SIZE_MISMATCH", expectedBytes: file.bytes, actualBytes: size }
+  );
 }
 
 function getValidModelNames() {
@@ -42,9 +64,8 @@ function toAudioBuffer(audioBlob) {
 }
 
 /**
- * Parakeet model files (registry lookup, pinned download, extract, status,
- * delete) plus the engine, which runs in a utility process behind
- * parakeetClient.js.
+ * Parakeet model files (registry lookup, pinned download, status, delete)
+ * plus the engine, which runs in a utility process behind parakeetClient.js.
  */
 class ParakeetManager {
   constructor() {
@@ -127,9 +148,21 @@ class ParakeetManager {
     return result;
   }
 
+  /** The pinned files of `modelName`: one Hugging Face commit, a size and SHA-256 each. */
+  getModelFiles(modelName) {
+    this.validateModelName(modelName);
+    return modelRegistryData.parakeetModels[modelName].files;
+  }
+
+  /**
+   * Fetch each pinned file into a staging folder, check its size and SHA-256,
+   * then rename the folder to the model path in one step. The engine only ever
+   * sees a complete, verified set. A cancel or a dropped connection keeps the
+   * staging folder so the next try resumes; a bad file throws it away.
+   */
   async downloadParakeetModel(modelName, progressCallback = null) {
     this.validateModelName(modelName);
-    const modelConfig = getParakeetModelConfig(modelName);
+    const files = this.getModelFiles(modelName);
 
     const modelPath = this.getModelPath(modelName);
     const modelsDir = this.getModelsDir();
@@ -140,34 +173,64 @@ class ParakeetManager {
       return { model: modelName, downloaded: true, path: modelPath, success: true };
     }
 
-    const archivePath = path.join(modelsDir, `${modelName}.tar.bz2`);
+    // The archive this replaced could leave a partial download of up to 487 MB.
+    for (const leftover of [`${modelName}.tar.bz2`, `${modelName}.tar.bz2.tmp`]) {
+      await fsPromises.rm(path.join(modelsDir, leftover), { force: true }).catch(() => {});
+    }
+
+    const stagingDir = path.join(modelsDir, `temp-download-${modelName}`);
+    const grandTotal = files.reduce((sum, file) => sum + file.bytes, 0);
     const { signal, abort } = createDownloadSignal();
     this.currentDownloadProcess = { abort };
 
-    try {
-      await downloadFile(modelConfig.url, archivePath, {
-        timeout: 600000,
-        signal,
-        sha256: modelConfig.sha256,
-        onProgress: (downloadedBytes, totalBytes) => {
-          if (progressCallback) {
-            progressCallback({
-              type: "progress",
-              model: modelName,
-              downloaded_bytes: downloadedBytes,
-              total_bytes: totalBytes,
-              percentage: totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : 0,
-            });
-          }
-        },
+    const report = (downloadedBytes) => {
+      if (!progressCallback) return;
+      progressCallback({
+        type: "progress",
+        model: modelName,
+        downloaded_bytes: downloadedBytes,
+        total_bytes: grandTotal,
+        percentage: grandTotal > 0 ? Math.round((downloadedBytes / grandTotal) * 100) : 0,
       });
+    };
+
+    try {
+      await fsPromises.mkdir(stagingDir, { recursive: true });
+      let completedBytes = 0;
+
+      for (const file of files) {
+        const destPath = path.join(stagingDir, file.relPath);
+
+        // A file a cancelled try finished is used again only if it still checks out.
+        if (await isVerifiedFile(destPath, file, signal)) {
+          completedBytes += file.bytes;
+          report(completedBytes);
+          continue;
+        }
+
+        const fileStartBytes = completedBytes;
+        await downloadFile(file.url, destPath, {
+          timeout: 600000,
+          signal,
+          sha256: file.sha256,
+          onProgress: (downloadedBytes) => report(fileStartBytes + downloadedBytes),
+        });
+        await assertFileSize(destPath, file);
+        completedBytes += file.bytes;
+      }
+
+      if (signal.aborted) {
+        throw Object.assign(new Error("Download cancelled"), { isAbort: true });
+      }
 
       if (progressCallback) {
         progressCallback({ type: "installing", model: modelName, percentage: 100 });
       }
 
-      await this._extractModel(archivePath, modelName);
-      await fsPromises.unlink(archivePath).catch(() => {});
+      // A folder that failed isModelDirComplete is a broken install, never one to keep.
+      await fsPromises.rm(modelPath, { recursive: true, force: true });
+      await fsPromises.rename(stagingDir, modelPath);
+      debugLogger.info("Parakeet model installed", { modelName, modelPath });
 
       if (progressCallback) {
         progressCallback({ type: "complete", model: modelName, percentage: 100 });
@@ -175,7 +238,13 @@ class ParakeetManager {
 
       return { model: modelName, downloaded: true, path: modelPath, success: true };
     } catch (error) {
-      await fsPromises.unlink(archivePath).catch(() => {});
+      // Keep the staging folder only where a retry can resume: a cancel or a
+      // dropped connection. A bad hash, a wrong size or an HTTP error starts over.
+      if (!error.isAbort && !isRetryable(error)) {
+        await fsPromises
+          .rm(stagingDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+          .catch(() => {});
+      }
       if (error.isAbort) {
         throw new Error("Download interrupted by user");
       }
@@ -183,94 +252,6 @@ class ParakeetManager {
     } finally {
       this.currentDownloadProcess = null;
     }
-  }
-
-  async _extractModel(archivePath, modelName) {
-    const modelsDir = this.getModelsDir();
-    const modelConfig = getParakeetModelConfig(modelName);
-    const extractDir = path.join(modelsDir, `temp-extract-${modelName}`);
-
-    try {
-      // Create temp extract directory
-      await fsPromises.mkdir(extractDir, { recursive: true });
-
-      // Extract tar.bz2 asynchronously (tar is available on Windows 10+ and all Unix systems)
-      await this._runTarExtract(archivePath, extractDir);
-
-      // Find the extracted directory (usually has a specific name)
-      const extractedDir = path.join(extractDir, modelConfig.extractDir);
-      const targetDir = this.getModelPath(modelName);
-
-      // Move to final location
-      if (fs.existsSync(extractedDir)) {
-        // Remove target if exists
-        if (fs.existsSync(targetDir)) {
-          await fsPromises.rm(targetDir, { recursive: true, force: true });
-        }
-        await fsPromises.rename(extractedDir, targetDir);
-      } else {
-        // If extracted directory doesn't match expected name, try to find it
-        const entries = await fsPromises.readdir(extractDir);
-        let modelDir = null;
-
-        for (const entry of entries) {
-          const entryPath = path.join(extractDir, entry);
-          const stat = await fsPromises.stat(entryPath);
-          if (stat.isDirectory() && entry.includes("parakeet")) {
-            modelDir = entry;
-            break;
-          }
-        }
-
-        if (modelDir) {
-          if (fs.existsSync(targetDir)) {
-            await fsPromises.rm(targetDir, { recursive: true, force: true });
-          }
-          await fsPromises.rename(path.join(extractDir, modelDir), targetDir);
-        } else {
-          throw new Error("Could not find model directory in extracted archive");
-        }
-      }
-
-      // Cleanup temp directory
-      await fsPromises.rm(extractDir, { recursive: true, force: true });
-
-      debugLogger.info("Parakeet model extracted", { modelName, targetDir });
-    } catch (error) {
-      // Cleanup on error
-      try {
-        await fsPromises.rm(extractDir, { recursive: true, force: true });
-      } catch {}
-      throw error;
-    }
-  }
-
-  _runTarExtract(archivePath, extractDir) {
-    return new Promise((resolve, reject) => {
-      const tar = getTarExtractSpawn(archivePath, extractDir);
-      const tarProcess = spawn(tar.command, tar.args, {
-        ...(tar.cwd ? { cwd: tar.cwd } : {}),
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-
-      let stderr = "";
-
-      tarProcess.stderr.on("data", (data) => {
-        stderr += data.toString();
-      });
-
-      tarProcess.on("close", (code) => {
-        if (code === 0) {
-          resolve();
-        } else {
-          reject(new Error(`tar extraction failed with code ${code}: ${stderr}`));
-        }
-      });
-
-      tarProcess.on("error", (err) => {
-        reject(new Error(`Failed to start tar process: ${err.message}`));
-      });
-    });
   }
 
   async cancelDownload() {

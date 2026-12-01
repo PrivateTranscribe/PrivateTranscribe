@@ -5,13 +5,12 @@ import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * The Parakeet and diarization downloads extract .tar.bz2 archives to C:\ paths.
- * Git for Windows' GNU tar, when first on PATH, reads "C:" as a remote host, so
- * Windows must always get its own bsdtar.
+ * The diarization download extracts .tar.bz2 archives to C:\ paths. Git for
+ * Windows' GNU tar, when first on PATH, reads "C:" as a remote host, so Windows
+ * must always get its own bsdtar.
  */
 
 const { getTarCommand, getTarExtractSpawn } = require("../../../src/helpers/systemTar");
-const ParakeetManager = require("../../../src/helpers/parakeet");
 const { DiarizationManager } = require("../../../src/helpers/diarizationManager");
 
 describe("getTarCommand", () => {
@@ -100,7 +99,7 @@ describe("getTarExtractSpawn", () => {
   });
 });
 
-// The real tar.exe, through both download paths, on folders outside the ANSI code page.
+// The real tar.exe, through the download path, on folders outside the ANSI code page.
 describe.runIf(process.platform === "win32")("real tar.exe under non-ASCII user folders", () => {
   // Made in beforeAll: Vitest runs a skipped describe's body but not its afterAll.
   let root = "";
@@ -134,20 +133,6 @@ describe.runIf(process.platform === "win32")("real tar.exe under non-ASCII user 
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   }
-
-  it.each(["Søren", "Ωmega", "李雷"])("extracts a Parakeet model under %s", async (name) => {
-    const models = cacheFolder(name, "parakeet-models");
-    const archive = path.join(models, "parakeet-test.tar.bz2");
-    fs.copyFileSync(buildArchive(), archive);
-    const extractDir = path.join(models, "temp-extract-parakeet-test");
-    fs.mkdirSync(extractDir);
-
-    await new ParakeetManager()._runTarExtract(archive, extractDir);
-
-    expect(fs.readFileSync(path.join(extractDir, "model-dir", "tokens.txt"), "utf8")).toBe(
-      "tokens"
-    );
-  });
 
   it.each(["Søren", "Ωmega", "李雷"])("extracts the diarization model under %s", async (name) => {
     const models = cacheFolder(name, "diarization-models");

@@ -55,7 +55,7 @@ function judgeDecodes(decodes, { barMs, roundSize }) {
   return { verdict: "fail", median: med };
 }
 
-// downloadFile checks the registry's pinned SHA-256 before the archive is used.
+// Each model file is checked against the size and SHA-256 the registry pins.
 async function ensureModel(manager) {
   const modelDir = manager.getModelPath(DEFAULT_MODEL);
   if (manager.isModelDownloaded(DEFAULT_MODEL)) {

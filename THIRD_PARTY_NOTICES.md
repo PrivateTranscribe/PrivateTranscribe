@@ -864,7 +864,7 @@ The file ggml-small.en-tdrz.bin, a Whisper small.en fine-tune that marks speaker
 
 ### NVIDIA Parakeet TDT 0.6B v3
 
-Created by NVIDIA. The app downloads the int8 ONNX export that the sherpa-onnx project publishes as https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2.
+Created by NVIDIA. The app downloads the int8 ONNX export that the sherpa-onnx project publishes at https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 (revision 2bda32e).
 
 - Licence: `CC-BY-4.0`
 - Source: <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3>
