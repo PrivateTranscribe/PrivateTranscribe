@@ -22,7 +22,7 @@
 - The Action Engine no longer offers "Switch dictation mode" or the "Switch to Push-to-Talk" template, which never switched anything. Actions of that type you already saved still show.
 - Deleting the Whisper model you dictate with no longer switches dictation to the English-only speaker model.
 - A local AI model that does not finish loading within a minute is shut down. Before, it kept running in the background and held its memory until the next cleanup or until you quit the app.
-- Deleting the local AI model in use, or all local AI models, shuts the model down first. Before, Windows could refuse the delete because the model was still open, or the model kept running from a file that was gone.
+- Deleting the local AI model in use, or all local AI models, shuts the model down first. Before, the model kept running in the background from a file that was gone.
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".

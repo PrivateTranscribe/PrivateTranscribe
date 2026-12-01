@@ -428,10 +428,11 @@ class ModelManager {
   }
 
   /**
-   * llama-server keeps its model file open, and Windows refuses to delete an
-   * open file, so a delete stops the server first, as Parakeet and Kokoro do.
-   * A start still in flight is awaited, so it cannot open the file after the
-   * stop. Null for both stops the server whatever model it runs.
+   * A delete stops llama-server first when it runs on that model, as Parakeet
+   * and Kokoro stop their engines, so no server is left on a file that is
+   * gone and no open handle stands in the delete's way. A start still in
+   * flight is awaited, so it cannot open the file after the stop. Null for
+   * both stops the server whatever model it runs.
    */
   async stopServerUsing(modelId, modelPath) {
     if (this.serverManager.startupPromise) {

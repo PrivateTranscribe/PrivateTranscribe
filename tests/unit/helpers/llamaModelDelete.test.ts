@@ -4,10 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * llama-server keeps its GGUF file open, and Windows refuses to delete an open
- * file (EPERM). Deleting the local AI model in use went straight to unlink,
- * where Parakeet and Kokoro stop their engine first, so the delete failed or
- * left a server running on a model that was gone.
+ * Deleting the local AI model in use went straight to unlink, where Parakeet
+ * and Kokoro stop their engine first, so llama-server kept running on a model
+ * file that was gone.
  */
 
 const modelManager = require("../../../src/helpers/modelManagerBridge").default;

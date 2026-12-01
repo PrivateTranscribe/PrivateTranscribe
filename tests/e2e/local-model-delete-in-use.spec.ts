@@ -6,9 +6,8 @@ import { expect, test } from "./fixtures/electron-app";
 import { catchInstance, endLeftoverEngines, installAppRequire } from "./fixtures/app-drive";
 
 /**
- * llama-server keeps its model file open, and Windows refuses to delete an
- * open file. Deleting the local AI model that was loaded failed with EPERM, or
- * left the server running on a file that was gone. The real llama-server
+ * Deleting the local AI model that was loaded left llama-server running on a
+ * file that was gone. The real llama-server
  * loads a copy of this PC's model in a throwaway home, then the model is
  * deleted the way the model picker deletes it.
  */
