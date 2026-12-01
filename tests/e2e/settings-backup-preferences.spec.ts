@@ -230,3 +230,46 @@ test("an imported dictation hotkey is registered at once, and a refused one is n
   expect(message).toContain("dictationKey");
   expect(await storedKey()).toBe("CommandOrControl+Shift+F9");
 });
+
+test("an import reports a refused base URL and out-of-range values instead of claiming success", async ({
+  controlPanel,
+}) => {
+  await seedPreferences(controlPanel);
+  const stored = () =>
+    controlPanel.evaluate(() => ({
+      reasoningUrl: localStorage.getItem("cloudReasoningBaseUrl"),
+      transcriptionUrl: localStorage.getItem("cloudTranscriptionBaseUrl"),
+      duck: localStorage.getItem("musicDuckLevel"),
+      llamaIdle: localStorage.getItem("llamaServerIdleTimeoutMinutes"),
+    }));
+  const before = await stored();
+
+  // The URL fields refuse plain http to another PC, so this used to vanish
+  // while the dialog said "Your settings were imported successfully."
+  const message = await importSettings(
+    controlPanel,
+    {
+      cloudReasoningBaseUrl: "http://192.168.1.20:11434/v1",
+      cloudTranscriptionBaseUrl: "http://192.168.1.20:8000/v1",
+      musicDuckLevel: 50,
+      llamaServerIdleTimeoutMinutes: -5,
+    },
+    true
+  );
+  expect(message).toContain("cloudReasoningBaseUrl: Use https://");
+  expect(message).toContain("cloudTranscriptionBaseUrl: Use https://");
+  expect(message).toContain("musicDuckLevel");
+  expect(message).toContain("llamaServerIdleTimeoutMinutes");
+  expect(await stored()).toEqual(before);
+
+  await importSettings(controlPanel, {
+    cloudReasoningBaseUrl: "http://localhost:11434/v1",
+    musicDuckLevel: 0.3,
+    llamaServerIdleTimeoutMinutes: 100_000,
+  });
+  expect(await stored()).toMatchObject({
+    reasoningUrl: "http://localhost:11434/v1",
+    duck: "0.3",
+    llamaIdle: "240",
+  });
+});
