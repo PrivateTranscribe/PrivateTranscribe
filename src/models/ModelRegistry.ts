@@ -94,10 +94,23 @@ export interface ParakeetModelInfo {
   language: string;
   supportedLanguages: string[];
   recommended?: boolean;
-  downloadUrl: string;
-  /** SHA-256 of the archive, checked before it is extracted. */
+  /** HuggingFace repo id the files come from. */
+  hfRepo: string;
+  /** The commit every file URL names, so the files cannot change under their pins. */
+  hfRevision: string;
+  /** Installed side by side in the model folder, which is renamed into place once all check out. */
+  files: ParakeetModelFile[];
+}
+
+/** One file of a Parakeet model. */
+export interface ParakeetModelFile {
+  /** File name inside the model folder, e.g. "encoder.int8.onnx". */
+  relPath: string;
+  url: string;
+  /** Exact size in bytes, checked along with the hash. */
+  bytes: number;
+  /** Checked before the file is used. */
   sha256: string;
-  extractDir: string;
 }
 
 export type ParakeetModelsMap = Record<string, ParakeetModelInfo>;

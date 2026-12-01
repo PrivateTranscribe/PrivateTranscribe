@@ -10,7 +10,7 @@ import { test, expect } from "./fixtures/electron-app";
  * existing Whisper users.
  *
  * Hardware detection and every Parakeet model handler are faked in the main
- * process, so no run downloads the 487 MB model or depends on this PC.
+ * process, so no run downloads the 670 MB model or depends on this PC.
  */
 
 const OUT = process.env.PT_CAPTURE_DIR || "test-results/capture";
@@ -136,7 +136,7 @@ async function stubParakeet(
       }));
       ipcMain.handle("download-parakeet-model", async (event) => {
         stub.downloads += 1;
-        const total = 487 * 1024 * 1024;
+        const total = 670 * 1000 * 1000;
         for (const pct of [20, 55, 90]) {
           event.sender.send("parakeet-download-progress", {
             type: "progress",
@@ -405,7 +405,7 @@ test.describe("Parakeet in settings", () => {
 
     await page.getByTestId("engine-parakeet").click();
     const panel = page.getByTestId("parakeet-panel");
-    await expect(panel).toContainText("487 MB");
+    await expect(panel).toContainText("670 MB");
     await expect(panel).toContainText("25 European languages");
     await shoot(page, "after-10-settings-parakeet-not-downloaded");
 

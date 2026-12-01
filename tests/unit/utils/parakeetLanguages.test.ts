@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  PARAKEET_DOWNLOAD_MB,
   PARAKEET_LANGUAGES,
   baseLanguage,
   describeUnsupportedLanguages,
@@ -172,5 +173,12 @@ describe("speed test decision", () => {
       "10 s of speech in 0.1 s on this PC"
     );
     expect(formatSpeedTestResult({ success: false })).toBeNull();
+  });
+});
+
+describe("PARAKEET_DOWNLOAD_MB", () => {
+  it("is the size of the pinned files the download fetches", () => {
+    // 670,478,772 bytes across encoder, decoder, joiner and tokens.
+    expect(PARAKEET_DOWNLOAD_MB).toBe(670);
   });
 });

@@ -13,7 +13,7 @@ name: Parakeet CPU speed
 # The clip ends mid-word, so this job judges speed only, never accuracy.
 #
 # Runs when the engine, its thread policy, or its dependencies change, and on
-# demand. The 680 MB model is cached, so a warm run is mostly inference.
+# demand. The 670 MB model is cached, so a warm run is mostly inference.
 
 on:
   workflow_dispatch:
@@ -51,7 +51,7 @@ jobs:
   speed:
     name: Parakeet decode under 1.5 s on a hosted Windows runner
     runs-on: windows-latest
-    # npm ci on Windows, a cold 680 MB model download, then about a minute of CPU work.
+    # npm ci on Windows, a cold 670 MB model download, then about a minute of CPU work.
     timeout-minutes: 30
 
     defaults:
@@ -73,12 +73,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Keyed on the model's own pinned SHA-256, so an unrelated registry edit
-      # (a Kokoro voice, say) does not throw away a 680 MB download.
+      # Keyed on the model files' own pinned SHA-256s, so an unrelated registry
+      # edit (a Kokoro voice, say) does not throw away a 670 MB download.
       - name: Read pinned model hash
         id: model
         run: |
-          sha=$(node -p "require('./src/models/modelRegistryData.json').parakeetModels['parakeet-tdt-0.6b-v3'].sha256")
+          sha=$(node -p "require('crypto').createHash('sha256').update(require('./src/models/modelRegistryData.json').parakeetModels['parakeet-tdt-0.6b-v3'].files.map((f) => f.sha256).join()).digest('hex')")
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
 
       # Restore and save are split for the same reason as in accuracy.yml: the
@@ -91,14 +91,14 @@ jobs:
           path: ~/.cache/PrivateTranscribe/parakeet-models/parakeet-tdt-0.6b-v3
           key: parakeet-model-${{ steps.model.outputs.sha256 }}
 
-      # The app's own download path, which checks the pinned SHA-256 before
-      # extracting. A no-op when the cache hit.
+      # The app's own download path, which checks each file's pinned size and
+      # SHA-256. A no-op when the cache hit.
       - name: Download Parakeet model
         id: prepare-model
         run: node scripts/benchmark-parakeet-speed.js --prepare-only
 
-      # Extraction renames the folder into place only when complete, so this
-      # never caches a half-written model.
+      # The download renames the folder into place only when every file checks
+      # out, so this never caches a half-written model.
       - name: Save Parakeet model
         if: always() && steps.cache-model.outputs.cache-hit != 'true' && steps.prepare-model.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

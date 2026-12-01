@@ -81,16 +81,21 @@ describe("pinned SHA-256 reaches every runtime download", () => {
     ]);
   });
 
-  it("the Parakeet model archive", async () => {
+  it("the Parakeet model files", async () => {
     const manager = new ParakeetManager();
     manager.getModelsDir = () => tmpDir;
-    manager.serverManager = { isModelDownloaded: () => false };
-    const model = registry.parakeetModels["parakeet-tdt-0.6b-v3"];
+    failWith = null;
+    const { files } = registry.parakeetModels["parakeet-tdt-0.6b-v3"];
 
-    await expect(manager.downloadParakeetModel("parakeet-tdt-0.6b-v3")).rejects.toBe(STOP);
+    // The recorder writes nothing, so the size check after the first file stops the
+    // install. parakeetDownload.test.ts runs all four through the real downloadFile.
+    await expect(manager.downloadParakeetModel("parakeet-tdt-0.6b-v3")).rejects.toMatchObject({
+      code: "SIZE_MISMATCH",
+    });
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ url: model.downloadUrl, options: { sha256: model.sha256 } });
+    expect(calls.map((call) => [call.url, call.options.sha256])).toEqual([
+      [files[0].url, files[0].sha256],
+    ]);
   });
 
   it("each Kokoro (Read Aloud) file", async () => {
