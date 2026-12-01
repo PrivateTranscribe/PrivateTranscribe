@@ -79,6 +79,8 @@ export default function DictionaryPage({ showCorrections = false }: { showCorrec
         description={confirmDialog.description}
         onConfirm={confirmDialog.onConfirm}
         variant={confirmDialog.variant}
+        confirmText={confirmDialog.confirmText}
+        cancelText={confirmDialog.cancelText}
       />
 
       {/* Header */}
