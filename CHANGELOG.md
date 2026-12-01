@@ -4,13 +4,19 @@
 
 ### Fixed
 
+- In Converse, interrupting while a follow-up question is being answered and the previous answer is still playing tells Claude which sentence you cut off and what you heard before it. Before, it told Claude you heard none of the answer, and after an answer that had played to the end, it said that answer was never spoken.
+- A finished transcript on the Transcribe page stays when a file is dragged over the page and away again, or when something that is not a file is dropped on it. Before, the transcript disappeared from the page for good, so with History off it was lost.
+- On the Transcribe page, a video without sound now fails with "This file has no audio track", and a file that is not really audio says it could not be read. Before, the page showed several lines of FFmpeg log instead, with the path of a temporary file in your Windows user folder.
+- A value the app saves to its settings file can no longer add a setting of its own. Before, a Unicode line separator in a value, such as the local AI model name a window sends at startup, split it into two lines, and the next start read the second line as a setting.
 - In setup, pressing "Skip for now" and then Back no longer leaves out the GPU engine. Before, a model you then downloaded came without the engine, and Next finished setup on the processor on a PC with an NVIDIA card.
 - In setup, when a new language switches the model after the graphics card test, the test waits until the new model has downloaded. Before, it ran at once on the missing model, said "Whisper did not start", and kept saying so after the download until you pressed "Try the graphics card again".
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.
+- On the Correction Memory page, a correction the app could not save or delete shows why, and the words or the row stay. Before, a failed save cleared the fields as if it had worked, and a failed delete took the row away until the page reloaded.
 - A file you copied in File Explorer is still on the clipboard after a dictation is pasted, and after the Read Aloud shortcut reads your selection. Before, only the dictated text was left, or nothing at all after Read Aloud, so pasting no longer gave you the file.
 - A dictation that needs another Whisper model than the file being transcribed is refused, with the notice "A file is being transcribed". Before, it restarted the engine under the file, which then failed partway and lost what it had transcribed. This happened with English speaker labels, which run on their own model.
 - The dictation overlay reloads itself if its page crashes. Before, the hotkey did nothing until the app was restarted.
 - When setup cannot save your API keys, it stays open, so the next start shows setup again. Before, it marked itself finished first, and the next start skipped setup with the keys never saved.
+- A settings import names a custom endpoint address it could not use, such as plain http:// to another PC, and refuses a recording volume or local AI idle shutdown outside what Settings allows. Before, the address was dropped while the import said everything was imported, and any number was taken.
 - If the program that watches your hotkey on Windows crashes, it is started again, up to twice, and after that a notice says so. Before, Hold and Both modes stopped working without a word. A hotkey that program cannot watch now gets a notice too.
 - When AI cleanup is on and a dictation is pasted without it, a notice says why, such as a refused API key or no connection, once for each kind of problem. Only the key of the provider you chose counts now. Before, a key for another provider made cleanup look ready, and dictations were pasted raw with no word why.
 - "Update correction" on the Correction Memory page replaces the old target. Before, both stayed in the list, and the old one could keep winning.
@@ -19,9 +25,13 @@
 - The Action Engine no longer offers "Switch dictation mode" or the "Switch to Push-to-Talk" template, which never switched anything. Actions of that type you already saved still show.
 - Deleting the Whisper model you dictate with no longer switches dictation to the English-only speaker model.
 - A local AI model that does not finish loading within a minute is shut down. Before, it kept running in the background and held its memory until the next cleanup or until you quit the app.
+- Deleting the local AI model in use, or all local AI models, shuts the model down first. Before, the model kept running in the background from a file that was gone.
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".
+- The Dictionary page opens when the saved word list holds an entry that is not a word, such as one from an edited settings file. Before, the whole control panel showed "Something went wrong", and an import could save such an entry.
+- On the Action Engine page, an action you are testing stays locked while you test another one. Before, pressing Run on a second action unlocked the first while it was still running, so it could be started twice.
+- On the Dictionary page, the dialog for "Clear all" names its button "Clear All". Before, it said "Confirm", so the button did not say that it deletes every word.
 - When Parakeet fails its speed test, dictation goes back to the Whisper model you had. Before, it switched to the model picked for your PC, even when that model was not downloaded, so the next dictation failed.
 
 ## 0.26.2 - 2026-11-13

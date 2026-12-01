@@ -286,6 +286,7 @@ class ModelManager {
       } catch {
         // ignore stat errors
       }
+      await this.stopServerUsing(modelId, modelPath);
       await fsPromises.unlink(modelPath);
     }
     return { freed_mb };
@@ -294,6 +295,7 @@ class ModelManager {
   async deleteAllModels() {
     this.ensureInitialized();
     try {
+      await this.stopServerUsing(null, null);
       if (fsPromises.rm) {
         await fsPromises.rm(this.modelsDir, { recursive: true, force: true });
       } else {
@@ -423,6 +425,27 @@ class ModelManager {
   async stopServer() {
     await this.serverManager.stop();
     this.currentServerModelId = null;
+  }
+
+  /**
+   * A delete stops llama-server first when it runs on that model, as Parakeet
+   * and Kokoro stop their engines, so no server is left on a file that is
+   * gone and no open handle stands in the delete's way. A start still in
+   * flight is awaited, so it cannot open the file after the stop. Null for
+   * both stops the server whatever model it runs.
+   */
+  async stopServerUsing(modelId, modelPath) {
+    if (this.serverManager.startupPromise) {
+      await this.serverManager.startupPromise.catch(() => {});
+    }
+    const all = modelId === null && modelPath === null;
+    if (
+      all ||
+      this.currentServerModelId === modelId ||
+      this.serverManager.modelPath === modelPath
+    ) {
+      await this.stopServer();
+    }
   }
 
   setServerIdleTimeoutMinutes(minutes) {
