@@ -24,6 +24,10 @@ function getParakeetModelConfig(modelName) {
   };
 }
 
+function cancelledError() {
+  return Object.assign(new Error("Download cancelled"), { isAbort: true });
+}
+
 function getValidModelNames() {
   return Object.keys(modelRegistryData.parakeetModels);
 }
@@ -166,7 +170,15 @@ class ParakeetManager {
         progressCallback({ type: "installing", model: modelName, percentage: 100 });
       }
 
-      await this._extractModel(archivePath, modelName);
+      await this._extractModel(archivePath, modelName, signal);
+      // A cancel that came in while the model moved into place still wins, so
+      // "Download cancelled" never leaves an installed model behind. Past this
+      // check there is nothing left to cancel.
+      if (signal.aborted) {
+        await fsPromises.rm(modelPath, { recursive: true, force: true }).catch(() => {});
+        throw cancelledError();
+      }
+      this.currentDownloadProcess = null;
       await fsPromises.unlink(archivePath).catch(() => {});
 
       if (progressCallback) {
@@ -185,7 +197,7 @@ class ParakeetManager {
     }
   }
 
-  async _extractModel(archivePath, modelName) {
+  async _extractModel(archivePath, modelName, signal = null) {
     const modelsDir = this.getModelsDir();
     const modelConfig = getParakeetModelConfig(modelName);
     const extractDir = path.join(modelsDir, `temp-extract-${modelName}`);
@@ -195,7 +207,8 @@ class ParakeetManager {
       await fsPromises.mkdir(extractDir, { recursive: true });
 
       // Extract tar.bz2 asynchronously (tar is available on Windows 10+ and all Unix systems)
-      await this._runTarExtract(archivePath, extractDir);
+      await this._runTarExtract(archivePath, extractDir, signal);
+      if (signal?.aborted) throw cancelledError();
 
       // Find the extracted directory (usually has a specific name)
       const extractedDir = path.join(extractDir, modelConfig.extractDir);
@@ -245,13 +258,26 @@ class ParakeetManager {
     }
   }
 
-  _runTarExtract(archivePath, extractDir) {
+  _spawnTar(command, args, options) {
+    return spawn(command, args, options);
+  }
+
+  /**
+   * A cancel kills tar, and the promise settles only once tar has exited, so
+   * the caller's cleanup does not race files tar still holds open.
+   */
+  _runTarExtract(archivePath, extractDir, signal = null) {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(cancelledError());
+        return;
+      }
       const tar = getTarExtractSpawn(archivePath, extractDir);
-      const tarProcess = spawn(tar.command, tar.args, {
+      const tarProcess = this._spawnTar(tar.command, tar.args, {
         ...(tar.cwd ? { cwd: tar.cwd } : {}),
         stdio: ["ignore", "pipe", "pipe"],
       });
+      if (signal) signal.onAbort = () => tarProcess.kill();
 
       let stderr = "";
 
@@ -260,7 +286,10 @@ class ParakeetManager {
       });
 
       tarProcess.on("close", (code) => {
-        if (code === 0) {
+        if (signal) signal.onAbort = null;
+        if (signal?.aborted) {
+          reject(cancelledError());
+        } else if (code === 0) {
           resolve();
         } else {
           reject(new Error(`tar extraction failed with code ${code}: ${stderr}`));
@@ -268,6 +297,7 @@ class ParakeetManager {
       });
 
       tarProcess.on("error", (err) => {
+        if (signal) signal.onAbort = null;
         reject(new Error(`Failed to start tar process: ${err.message}`));
       });
     });
