@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- In Converse, interrupting while a follow-up question is being answered and the previous answer is still playing tells Claude which sentence you cut off and what you heard before it. Before, it told Claude you heard none of the answer, and after an answer that had played to the end, it said that answer was never spoken.
 - A finished transcript on the Transcribe page stays when a file is dragged over the page and away again, or when something that is not a file is dropped on it. Before, the transcript disappeared from the page for good, so with History off it was lost.
 - On the Transcribe page, a video without sound now fails with "This file has no audio track", and a file that is not really audio says it could not be read. Before, the page showed several lines of FFmpeg log instead, with the path of a temporary file in your Windows user folder.
 - A value the app saves to its settings file can no longer add a setting of its own. Before, a Unicode line separator in a value, such as the local AI model name a window sends at startup, split it into two lines, and the next start read the second line as a setting.
