@@ -74,6 +74,12 @@ import { READ_ALOUD_SPEEDS } from "../utils/readAloudSpeed";
 import { SectionLabel } from "./ui/SectionLabel";
 import { setAgentName as persistAgentName } from "../utils/agentName";
 import { resolveImportedHistoryLimit } from "../utils/historyLimitImport";
+import {
+  type ImportedValue,
+  resolveImportedBaseUrl,
+  resolveImportedLlamaIdleTimeout,
+  resolveImportedMusicDuckLevel,
+} from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
 
 /**
@@ -1735,6 +1741,20 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
         skipField(field, "contains unsafe path-like content");
         return undefined;
       };
+      const checkedValue = <T,>(
+        field: string,
+        resolve: (value: unknown) => ImportedValue<T>
+      ): T | undefined => {
+        if (s[field] === undefined) return undefined;
+        const resolved = resolve(s[field]);
+        if ("value" in resolved) return resolved.value;
+        skipField(field, resolved.skipReason);
+        return undefined;
+      };
+      const importedBaseUrl = (field: string): string | undefined =>
+        safeNonPathString(field) === undefined
+          ? undefined
+          : checkedValue(field, resolveImportedBaseUrl);
 
       if (s.theme === "light" || s.theme === "dark" || s.theme === "auto") setTheme(s.theme);
       if (importedHistoryLimit !== undefined) setHistoryLimit(importedHistoryLimit);
@@ -1771,7 +1791,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
             : undefined,
         cloudTranscriptionProvider: safeIdentifier("cloudTranscriptionProvider"),
         cloudTranscriptionModel: safeIdentifier("cloudTranscriptionModel"),
-        cloudTranscriptionBaseUrl: safeNonPathString("cloudTranscriptionBaseUrl"),
+        cloudTranscriptionBaseUrl: importedBaseUrl("cloudTranscriptionBaseUrl"),
         customDictionary: Array.isArray(s.customDictionary) ? s.customDictionary : undefined,
       });
 
@@ -1784,11 +1804,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           typeof s.useReasoningModel === "boolean" ? s.useReasoningModel : undefined,
         reasoningProvider: safeIdentifier("reasoningProvider"),
         reasoningModel: safeIdentifier("reasoningModel"),
-        cloudReasoningBaseUrl: safeNonPathString("cloudReasoningBaseUrl"),
-        llamaServerIdleTimeoutMinutes:
-          typeof s.llamaServerIdleTimeoutMinutes === "number"
-            ? s.llamaServerIdleTimeoutMinutes
-            : undefined,
+        cloudReasoningBaseUrl: importedBaseUrl("cloudReasoningBaseUrl"),
+        llamaServerIdleTimeoutMinutes: checkedValue(
+          "llamaServerIdleTimeoutMinutes",
+          resolveImportedLlamaIdleTimeout
+        ),
       });
 
       if (
@@ -1798,7 +1818,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       ) {
         setMusicDuckingMode(s.musicDuckingMode);
       }
-      if (typeof s.musicDuckLevel === "number") setMusicDuckLevel(s.musicDuckLevel);
+      const importedDuckLevel = checkedValue("musicDuckLevel", resolveImportedMusicDuckLevel);
+      if (importedDuckLevel !== undefined) setMusicDuckLevel(importedDuckLevel);
       if (typeof s.enableVariableSnapping === "boolean")
         setEnableVariableSnapping(s.enableVariableSnapping);
       if (typeof s.enableCorrectionLearning === "boolean")
