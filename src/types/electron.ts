@@ -623,8 +623,8 @@ declare global {
         source: string,
         target: string,
         options?: { replace?: boolean }
-      ) => Promise<{ success: boolean }>;
-      deleteCorrection: (source: string) => Promise<{ success: boolean }>;
+      ) => Promise<{ success: boolean; error?: string; reason?: string }>;
+      deleteCorrection: (source: string) => Promise<{ success: boolean; error?: string }>;
 
       // Stats operations
       getStats: () => Promise<AggregateStats>;

@@ -130,7 +130,14 @@ export default function CorrectionMemoryPage({ embedded = false }: { embedded?: 
       setError(null);
       // "Update correction" promises to overwrite the stored target for this
       // source, so the old row goes rather than competing with the new one.
-      await window.electronAPI?.confirmCorrection?.(s, t, { replace: Boolean(existingForSource) });
+      const result = await window.electronAPI?.confirmCorrection?.(s, t, {
+        replace: Boolean(existingForSource),
+      });
+      // The main process reports a failed write as success: false, not a throw.
+      if (result?.success === false) {
+        setError(result.error || "Failed to save correction");
+        return;
+      }
       setSource("");
       setTarget("");
       await fetchRows();
@@ -146,7 +153,11 @@ export default function CorrectionMemoryPage({ embedded = false }: { embedded?: 
     try {
       setDeletingSource(src);
       setError(null);
-      await window.electronAPI?.deleteCorrection?.(src);
+      const result = await window.electronAPI?.deleteCorrection?.(src);
+      if (result?.success === false) {
+        setError(result.error || "Failed to delete correction");
+        return;
+      }
       setRows((prev) => prev.filter((r) => r.source !== src));
     } catch (e: any) {
       setError(e?.message || "Failed to delete correction");
