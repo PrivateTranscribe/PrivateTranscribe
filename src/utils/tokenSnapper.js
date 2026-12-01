@@ -206,7 +206,9 @@ export function snapTranscript({
     if (!confirmed) continue;
     const re = buildCorrectionRegex(source, target);
     if (!re) continue;
-    output = output.replace(re, target);
+    // A function, so a target holding "$$", "$&" or "$'" is written as typed
+    // instead of being read as a replacement pattern.
+    output = output.replace(re, () => target);
   }
 
   const candidates = (dictionaryWords || [])
@@ -232,11 +234,18 @@ export function snapTranscript({
     // Only attempt if the spoken variant appears in a normalized sense.
     if (!normalizedOutput.includes(c.spoken)) continue;
 
-    // Replace phrase in original text (case-insensitive, word-boundary-ish)
-    // We allow flexible whitespace.
+    // Replace phrase in original text (case-insensitive, flexible whitespace).
+    // The edges are letter, digit and underscore lookarounds, not \b: \b counts
+    // only ASCII as letters, so a word ending in æ, ø or å never matched, and a
+    // word followed by one matched inside a longer word ("kim" in "kimære").
+    // The underscore stays a word character as it was under \b, so "id" inside
+    // an identifier such as "user_id" is left alone.
     const parts = c.spoken.split(" ").map(escapeRegExp);
-    const phraseRe = new RegExp(`\\b${parts.join("\\s+")}\\b`, "gi");
-    output = output.replace(phraseRe, c.word);
+    const phraseRe = new RegExp(
+      `(?<![\\p{L}\\p{N}_])${parts.join("\\s+")}(?![\\p{L}\\p{N}_])`,
+      "giu"
+    );
+    output = output.replace(phraseRe, () => c.word);
   }
 
   // Dictionary words are handled via Whisper's initial_prompt hints (pre-transcription).
