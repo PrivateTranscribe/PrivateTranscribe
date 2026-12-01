@@ -32,6 +32,7 @@
 - The Dictionary page opens when the saved word list holds an entry that is not a word, such as one from an edited settings file. Before, the whole control panel showed "Something went wrong", and an import could save such an entry.
 - On the Action Engine page, an action you are testing stays locked while you test another one. Before, pressing Run on a second action unlocked the first while it was still running, so it could be started twice.
 - On the Dictionary page, the dialog for "Clear all" names its button "Clear All". Before, it said "Confirm", so the button did not say that it deletes every word.
+- When Parakeet fails its speed test, dictation goes back to the Whisper model you had. Before, it switched to the model picked for your PC, even when that model was not downloaded, so the next dictation failed.
 
 ## 0.26.2 - 2026-11-13
 
