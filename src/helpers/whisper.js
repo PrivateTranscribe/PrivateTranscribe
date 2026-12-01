@@ -258,7 +258,9 @@ class WhisperManager {
   }
 
   async stopServer() {
-    await this.serverManager.stop();
+    // Callers stop it to quit or install an update, so a start in progress
+    // must not launch a server after this.
+    await this.serverManager.stop({ cancelStartup: true });
     this.currentServerModel = null;
   }
 
@@ -325,6 +327,10 @@ class WhisperManager {
 
   async setForceCpu(value) {
     await this.serverManager.setForceCpu(value);
+  }
+
+  retryCudaNow() {
+    return this.serverManager.retryCudaNow();
   }
 
   async setThreads(value) {

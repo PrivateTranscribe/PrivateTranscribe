@@ -23,6 +23,7 @@ import type {
 import { useOptionalToast } from "../components/ui/Toast";
 import { beginApiKeySave, finishApiKeySave, type ApiKeyId } from "../utils/apiKeySaveState";
 import { markEngineChosen, migrateRetiredParakeetSetting } from "../utils/parakeetEngineMigration";
+import { dictionaryWordsFrom } from "../utils/dictionaryWords";
 
 // At import, so it lands before either window renders or records: every window
 // loads this module through main.jsx, and audioManager reads localStorage raw.
@@ -239,8 +240,7 @@ export function useSettings() {
       serialize: JSON.stringify,
       deserialize: (value) => {
         try {
-          const parsed = JSON.parse(value);
-          return Array.isArray(parsed) ? parsed : [];
+          return dictionaryWordsFrom(JSON.parse(value));
         } catch {
           return [];
         }
@@ -250,7 +250,8 @@ export function useSettings() {
 
   // Wrap setter to sync dictionary to SQLite
   const setCustomDictionary = useCallback(
-    (words: string[]) => {
+    (list: string[]) => {
+      const words = dictionaryWordsFrom(list);
       setCustomDictionaryRaw(words);
       window.electronAPI?.setDictionary(words).catch(() => {
         // Silently ignore SQLite sync errors

@@ -485,27 +485,8 @@ class ConverseSession {
     this.fence = this.turnGen;
     this.sentenceStream = new SentenceStream();
 
-    // Record what the user actually heard vs. what was cut off, so the next
-    // turn can hand the agent that context. playIndex is the sentence that was
-    // playing (partially heard); everything after it was never spoken. The
-    // sentences are looked up by the generation the PLAYER was on — with a
-    // queued turn live, lastResponse already belongs to a newer generation
-    // than the audio that just got cut.
-    const playerGen = this.player && Number.isInteger(this.player.gen) ? this.player.gen : null;
-    const sentences =
-      (playerGen !== null && this.sentencesByGen.get(playerGen)) ||
-      (this.lastResponse && this.lastResponse.sentences) ||
-      [];
-    if (from === "speaking" && sentences.length > 0) {
-      const idx =
-        this.player && Number.isInteger(this.player.playIndex) ? this.player.playIndex : 0;
-      this.pendingInterrupt = {
-        heard: sentences.slice(0, idx),
-        cutOff: sentences[idx] || null,
-        unheard: sentences.slice(idx + 1),
-      };
-    } else if (from === "thinking") {
-      this.pendingInterrupt = { heard: [], cutOff: null, unheard: sentences.slice() };
+    if (from === "speaking" || from === "thinking") {
+      this.pendingInterrupt = this._interruptAccount(from);
     }
 
     // Whatever was waiting for the speakers died with the turn it belonged to.
@@ -516,6 +497,45 @@ class ConverseSession {
     this.send("converse-interrupt", { gen: this.turnGen, reason });
     this.setState("listening", `interrupt: ${reason}`);
     return { turnGen: this.turnGen, from, state: this.state };
+  }
+
+  /**
+   * What the user actually heard vs. what was cut off, so the next turn can
+   * hand the agent that context. playIndex is the sentence that was playing
+   * (partially heard); everything after it was never spoken.
+   *
+   * The answer that was audible is the one that owns the speakers, which is
+   * not always the live turn: a queued follow-up starts (state "thinking")
+   * while the previous answer is still playing, and the player's last report
+   * can be a finished answer's drain. So the audio is accounted by the
+   * generation the speakers belong to, and only from a report on that same
+   * generation. The sentences of queued turns still waiting in `deferred`
+   * were written and never reached the speakers.
+   */
+  _interruptAccount(from) {
+    const player = this.player;
+    const playerGen = player && Number.isInteger(player.gen) ? player.gen : null;
+    const ownerGen = from === "speaking" ? playerGen : this.speakingGen;
+    const owned =
+      ownerGen === null
+        ? []
+        : this.sentencesByGen.get(ownerGen) ||
+          (this.lastResponse?.gen === ownerGen ? this.lastResponse.sentences : []);
+
+    const idx = player && Number.isInteger(player.playIndex) ? player.playIndex : 0;
+    const audible =
+      owned.length > 0 &&
+      playerGen === ownerGen &&
+      (from === "speaking" || player.playing === true || idx > 0);
+
+    const account = audible
+      ? { heard: owned.slice(0, idx), cutOff: owned[idx] || null, unheard: owned.slice(idx + 1) }
+      : { heard: [], cutOff: null, unheard: owned.slice() };
+
+    for (const evt of this.deferred) {
+      if (evt.kind === "sentence") account.unheard.push(evt.text);
+    }
+    return account;
   }
 
   /**

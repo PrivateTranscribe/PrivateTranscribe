@@ -58,6 +58,15 @@ const RTX_3090: FakePc = {
   threads: 32,
 };
 
+/** A 4 GB card, for which the detector picks Whisper Small. */
+const GTX_1650: FakePc = {
+  gpuCategory: "nvidia_cuda",
+  gpuName: "NVIDIA GeForce GTX 1650",
+  vramMb: 4096,
+  whisperModel: "small",
+  threads: 8,
+};
+
 const AMD_LAPTOP: FakePc = {
   gpuCategory: "non_nvidia_gpu",
   gpuName: "AMD Radeon(TM) Graphics",
@@ -113,6 +122,11 @@ type StubConfig = {
   serverEngine: "cuda" | "cpu";
   diagnostic?: { kind: string; message: string } | null;
   modelsOnDisk?: string[];
+  /**
+   * The card works again, but the engine stays on its processor fallback
+   * until its retry backoff runs out, or until setup asks for a retry.
+   */
+  recoverOnRetry?: boolean;
 };
 
 type StubState = {
@@ -120,6 +134,7 @@ type StubState = {
   engineDownloads: number;
   engineInstalled: boolean;
   serverStarts: string[];
+  cudaRetries: number;
   cfg: StubConfig;
 };
 
@@ -138,6 +153,7 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
         engineDownloads: 0,
         engineInstalled: false,
         serverStarts: [],
+        cudaRetries: 0,
         cfg,
       };
       g.__setupStub = state;
@@ -149,6 +165,7 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
         "download-cuda-binary",
         "get-cuda-binary-status",
         "whisper-server-start",
+        "retry-whisper-cuda",
       ]) {
         ipcMain.removeHandler(channel);
       }
@@ -195,7 +212,18 @@ async function stubDownloads(app: ElectronApplication, page: Page, cfg: StubConf
       ipcMain.handle("whisper-server-start", async (_e, model: string) => {
         state.serverStarts.push(model);
         await wait(300);
+        // As the real startServer: a model that is not on disk cannot start.
+        if (!onDisk.has(model)) {
+          return { success: false, reason: `Model "${model}" not downloaded` };
+        }
         return { success: true, port: 1 };
+      });
+      ipcMain.handle("retry-whisper-cuda", async () => {
+        state.cudaRetries += 1;
+        if (state.cfg.recoverOnRetry) {
+          state.cfg = { ...state.cfg, serverEngine: "cuda", diagnostic: null };
+        }
+        return { success: true, armed: true };
       });
     },
     { cfg, realList }
@@ -354,6 +382,32 @@ test.describe("GPU engine in setup", () => {
     await shot(controlPanel, "gpu-6-processor-danish");
   });
 
+  test("trying the graphics card again skips the engine's retry wait", async ({
+    electronApp,
+    controlPanel,
+  }) => {
+    await fakeHardware(electronApp, controlPanel, RTX_3090);
+    await stubDownloads(electronApp, controlPanel, {
+      engineResult: { success: true },
+      serverEngine: "cpu",
+      diagnostic: { kind: "startup_failure", message: "CUDA driver version is insufficient" },
+      recoverOnRetry: true,
+    });
+    await startAtHardware(controlPanel, ["en"]);
+
+    await controlPanel.getByRole("button", { name: "Download", exact: true }).first().click();
+    const status = controlPanel.getByTestId("gpu-engine-status");
+    await expect(status).toContainText("could not start on this graphics card", {
+      timeout: 15_000,
+    });
+    // The automatic check honours the backoff; only the user's retry skips it.
+    expect((await stubState(electronApp)).cudaRetries).toBe(0);
+
+    await controlPanel.getByRole("button", { name: "Try the graphics card again" }).click();
+    await expect(next(controlPanel)).toBeEnabled({ timeout: 15_000 });
+    expect((await stubState(electronApp)).cudaRetries).toBe(1);
+  });
+
   test("going Back to the hardware step keeps the choices made on setup", async ({
     electronApp,
     controlPanel,
@@ -371,6 +425,80 @@ test.describe("GPU engine in setup", () => {
     await expect(controlPanel.getByText("Settings applied")).toBeVisible();
     await next(controlPanel).click();
     expect(await setting(controlPanel, "whisperForceCpu")).toBe("true");
+  });
+
+  test("Skip, then Back, still gets the engine with the model and waits for both", async ({
+    electronApp,
+    controlPanel,
+  }) => {
+    await fakeHardware(electronApp, controlPanel, RTX_3090);
+    await stubDownloads(electronApp, controlPanel, {
+      engineResult: { success: true },
+      serverEngine: "cuda",
+    });
+    await startAtHardware(controlPanel, ["en"]);
+
+    await controlPanel.getByRole("button", { name: "Skip for now - set up later" }).click();
+    await expect(controlPanel.getByRole("heading", { name: "Permissions" })).toBeVisible();
+    await controlPanel.getByRole("button", { name: "Back" }).click();
+    await expect(controlPanel.getByText("Transcription Setup")).toBeVisible();
+
+    // Back on the step, the skip no longer counts: the engine card is back and
+    // Next waits, as on a first visit.
+    const card = controlPanel.getByTestId("onboarding-gpu-engine");
+    await expect(card).toContainText("downloads together with the model");
+    await expect(next(controlPanel)).toBeDisabled();
+
+    await controlPanel.getByRole("button", { name: "Download", exact: true }).first().click();
+    await expect(controlPanel.getByTestId("gpu-engine-status")).toHaveText(
+      "Dictation runs on your NVIDIA GeForce RTX 3090.",
+      { timeout: 15_000 }
+    );
+    await expect(next(controlPanel)).toBeEnabled();
+    const state = await stubState(electronApp);
+    expect(state.engineDownloads).toBe(1);
+    expect(state.serverStarts).toEqual(["large"]);
+  });
+
+  test("a new model picked after the GPU test is tested once it is on disk", async ({
+    electronApp,
+    controlPanel,
+  }) => {
+    await fakeHardware(electronApp, controlPanel, GTX_1650);
+    await stubDownloads(electronApp, controlPanel, {
+      engineResult: { success: true },
+      serverEngine: "cuda",
+      modelsOnDisk: ["small"],
+    });
+    await startAtHardware(controlPanel, ["en"]);
+    expect(await setting(controlPanel, "whisperModel")).toBe("small");
+
+    await controlPanel
+      .getByRole("button", { name: "Download the GPU engine (about 750 MB)" })
+      .click();
+    const status = controlPanel.getByTestId("gpu-engine-status");
+    await expect(status).toHaveText("Dictation runs on your NVIDIA GeForce GTX 1650.", {
+      timeout: 15_000,
+    });
+
+    // Adding Danish moves setup to Turbo, which is not on disk yet.
+    const section = controlPanel.getByTestId("onboarding-language");
+    await section.getByRole("button", { name: "Add another" }).click();
+    await controlPanel.getByPlaceholder(/search/i).fill("Danish");
+    await controlPanel.getByText("Danish", { exact: true }).first().click();
+    await section.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => setting(controlPanel, "whisperModel")).toBe("turbo");
+
+    // The test waits for Turbo instead of failing on a model it does not have.
+    await expect(status).toHaveText("Installed. It starts once Whisper Turbo has downloaded.");
+    await expect(next(controlPanel)).toBeDisabled();
+
+    await controlPanel.getByRole("button", { name: "Download", exact: true }).first().click();
+    await expect(status).toHaveText("Dictation runs on your NVIDIA GeForce GTX 1650.", {
+      timeout: 15_000,
+    });
+    await expect(next(controlPanel)).toBeEnabled();
+    expect((await stubState(electronApp)).serverStarts).toEqual(["small", "turbo"]);
   });
 });
 

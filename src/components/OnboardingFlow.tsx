@@ -161,7 +161,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
 
   const [hotkey, setHotkey] = useState(dictationKey || getDefaultHotkey());
   const agentName = "PrivateTranscribe"; // Default agent name, editable in settings
-  const [isModelDownloaded, setIsModelDownloaded] = useState(false);
+  // Whether a model is on disk, kept with the model it answers for. A bare
+  // flag still held the previous model's answer for a render after the model
+  // changed, and the GPU test then ran on a model that was not downloaded.
+  const [modelStatus, setModelStatus] = useState<{ model: string; downloaded: boolean } | null>(
+    null
+  );
+  const modelStatusRequestRef = useRef<string | null>(null);
+  const isModelDownloaded =
+    !!modelStatus && modelStatus.model === whisperModel && modelStatus.downloaded;
   const [cudaStatus, setCudaStatus] = useState<{
     installed: boolean;
     path: string | null;
@@ -360,17 +368,25 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
 
   const checkModelStatus = useCallback(async () => {
     if (!useLocalWhisper || !whisperModel) {
-      setIsModelDownloaded(false);
+      modelStatusRequestRef.current = null;
+      setModelStatus(null);
       return;
     }
 
+    const model = whisperModel;
+    modelStatusRequestRef.current = model;
     beginStatusCheck();
     try {
-      const result = await window.electronAPI?.checkModelStatus(whisperModel);
-      setIsModelDownloaded(result?.downloaded ?? false);
+      const result = await window.electronAPI?.checkModelStatus(model);
+      // A late answer for a model the user has since left is dropped.
+      if (modelStatusRequestRef.current === model) {
+        setModelStatus({ model, downloaded: result?.downloaded ?? false });
+      }
     } catch (error) {
       console.error("Failed to check model status:", error);
-      setIsModelDownloaded(false);
+      if (modelStatusRequestRef.current === model) {
+        setModelStatus({ model, downloaded: false });
+      }
     } finally {
       endStatusCheck();
     }
@@ -584,7 +600,6 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       "accessibilityPermissionGranted",
       permissionsHook.accessibilityPermissionGranted.toString()
     );
-    localStorage.setItem("onboardingCompleted", "true");
 
     try {
       const saveResult = await window.electronAPI?.saveAllKeysToEnv?.();
@@ -601,6 +616,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       return false;
     }
 
+    // Last, once the keys are saved: a failed save must leave setup open, or
+    // the next launch skips it with the keys never written.
+    localStorage.setItem("onboardingCompleted", "true");
     return true;
   }, [
     hotkey,
@@ -679,33 +697,39 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   }, [cudaDownloadState]);
 
   /** Load the model on the GPU once, and read back what Whisper actually ran on. */
-  const runGpuCheck = useCallback(async () => {
-    const model = whisperModel;
-    setGpuCheck({ state: "running", model });
-    try {
-      // Explicit, so a CPU setting still syncing from an earlier toggle cannot
-      // make the check start the processor engine.
-      await window.electronAPI?.setWhisperForceCpu?.(false);
-      const start = await window.electronAPI?.whisperServerStart?.(model);
-      const status = await window.electronAPI?.getCudaBinaryStatus?.();
-      const engine = (status as { engineStatus?: Parameters<typeof describeGpuCheckFailure>[1] })
-        ?.engineStatus;
-      if (start?.success && engine?.effectiveEngine === "cuda") {
-        setGpuCheck({ state: "passed", model });
-        return;
+  const runGpuCheck = useCallback(
+    async ({ retry = false }: { retry?: boolean } = {}) => {
+      const model = whisperModel;
+      setGpuCheck({ state: "running", model });
+      try {
+        // Explicit, so a CPU setting still syncing from an earlier toggle cannot
+        // make the check start the processor engine.
+        await window.electronAPI?.setWhisperForceCpu?.(false);
+        // The user's own retry skips the engine's retry backoff, which would
+        // otherwise keep the processor fallback running for up to 30 minutes.
+        if (retry) await window.electronAPI?.retryWhisperCuda?.();
+        const start = await window.electronAPI?.whisperServerStart?.(model);
+        const status = await window.electronAPI?.getCudaBinaryStatus?.();
+        const engine = (status as { engineStatus?: Parameters<typeof describeGpuCheckFailure>[1] })
+          ?.engineStatus;
+        if (start?.success && engine?.effectiveEngine === "cuda") {
+          setGpuCheck({ state: "passed", model });
+          return;
+        }
+        setGpuCheck({ state: "failed", model, message: describeGpuCheckFailure(start, engine) });
+      } catch (error) {
+        setGpuCheck({
+          state: "failed",
+          model,
+          message: describeGpuCheckFailure(
+            { success: false, reason: error instanceof Error ? error.message : String(error) },
+            null
+          ),
+        });
       }
-      setGpuCheck({ state: "failed", model, message: describeGpuCheckFailure(start, engine) });
-    } catch (error) {
-      setGpuCheck({
-        state: "failed",
-        model,
-        message: describeGpuCheckFailure(
-          { success: false, reason: error instanceof Error ? error.message : String(error) },
-          null
-        ),
-      });
-    }
-  }, [whisperModel]);
+    },
+    [whisperModel]
+  );
 
   useEffect(() => {
     if (currentStep !== 2 || !gpuWanted || !isModelDownloaded || !cudaBinaryReady) return;
@@ -794,6 +818,13 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       setSkippedModelSetup(false);
     }
   }, [useLocalWhisper]);
+
+  // Skip is a way off this step, not a setting. Coming Back to it starts the
+  // model setup over, or a later Download would leave out the GPU engine and
+  // Next would end setup on the processor.
+  useEffect(() => {
+    if (currentStep === 2) setSkippedModelSetup(false);
+  }, [currentStep]);
 
   const renderStep = () => {
     switch (currentStep) {
@@ -1064,7 +1095,11 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                         </Button>
                       )}
                     {cudaBinaryReady && gpuCheck.state === "failed" && (
-                      <Button type="button" className="w-full" onClick={() => void runGpuCheck()}>
+                      <Button
+                        type="button"
+                        className="w-full"
+                        onClick={() => void runGpuCheck({ retry: true })}
+                      >
                         Try the graphics card again
                       </Button>
                     )}

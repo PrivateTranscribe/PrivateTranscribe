@@ -623,8 +623,8 @@ declare global {
         source: string,
         target: string,
         options?: { replace?: boolean }
-      ) => Promise<{ success: boolean }>;
-      deleteCorrection: (source: string) => Promise<{ success: boolean }>;
+      ) => Promise<{ success: boolean; error?: string; reason?: string }>;
+      deleteCorrection: (source: string) => Promise<{ success: boolean; error?: string }>;
 
       // Stats operations
       getStats: () => Promise<AggregateStats>;
@@ -1312,6 +1312,8 @@ declare global {
       downloadCudaBinary?: () => Promise<{ success: boolean; error?: string }>;
       cancelCudaBinaryDownload?: () => Promise<{ success: boolean }>;
       setWhisperForceCpu?: (value: boolean) => Promise<{ success: boolean; error?: string }>;
+      /** Skip the CUDA retry backoff so the next start tries the graphics card. */
+      retryWhisperCuda?: () => Promise<{ success: boolean; armed?: boolean; error?: string }>;
       /** `0` means auto. Resolved value comes back so the UI can show it. */
       setWhisperThreads?: (
         value: number

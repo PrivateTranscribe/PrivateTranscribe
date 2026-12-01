@@ -146,12 +146,14 @@ class LlamaServerManager {
 
     if (this.ready && this.modelPath === modelPath) return;
 
-    // Stop existing server if running
-    if (this.process) {
-      await this.stop();
-    }
-
-    this.startupPromise = this._doStart(modelPath, options);
+    // The slot is taken before the stop is awaited, so a second caller that
+    // arrives meanwhile shares this start instead of launching its own server.
+    this.startupPromise = (async () => {
+      if (this.process) {
+        await this.stop();
+      }
+      await this._doStart(modelPath, options);
+    })();
     try {
       await this.startupPromise;
     } finally {
@@ -219,6 +221,10 @@ class LlamaServerManager {
 
     let stderrBuffer = "";
     let exitCode = null;
+    // stop() gives up on a process that does not close within five seconds,
+    // so this one can still be alive when the next server has taken its place.
+    // Its late events must not touch state that describes that next server.
+    const child = this.process;
 
     this.process.stdout.on("data", (data) => {
       debugLogger.debug("llama-server stdout", { data: data.toString().trim() });
@@ -231,18 +237,26 @@ class LlamaServerManager {
 
     this.process.on("error", (error) => {
       debugLogger.error("llama-server process error", { error: error.message });
-      this.ready = false;
+      if (this.process === child) this.ready = false;
     });
 
     this.process.on("close", (code) => {
       exitCode = code;
       debugLogger.debug("llama-server process exited", { code });
+      if (this.process !== child) return;
       this.ready = false;
       this.process = null;
       this.stopHealthCheck();
     });
 
-    await this.waitForReady(() => ({ stderr: stderrBuffer, exitCode }));
+    try {
+      await this.waitForReady(() => ({ stderr: stderrBuffer, exitCode }));
+    } catch (error) {
+      // A server that never answered stays alive, not ready and with no idle
+      // timer, holding its model in memory until the next start or quit.
+      if (this.process === child) await this.stop();
+      throw error;
+    }
     this.startHealthCheck();
     this.stoppedDueToIdle = false;
     this.lastUsedTime = Date.now();

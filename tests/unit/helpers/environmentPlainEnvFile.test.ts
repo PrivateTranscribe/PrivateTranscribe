@@ -39,6 +39,7 @@ const TOUCHED_KEYS = [
   "PRIVOCA_DISABLE_CONTEXT_CAPTURE",
   "PRIVOCA_DISABLE_WINDOWS_UIA",
   "DICTATION_KEY_OLD",
+  "PT_CONVERSE_CLAUDE_BIN",
 ];
 
 type Manager = { ready: Promise<void>; saveAllKeysToEnvFile: () => Promise<unknown> };
@@ -299,6 +300,29 @@ describe("EnvironmentManager plain .env rewrite", () => {
     await manager.saveAllKeysToEnvFile();
 
     expect(readEnvFile()).toBe(expectedFile("REASONING_PROVIDER=openai"));
+  });
+
+  // sync-startup-preferences copies the window's reasoningModel into
+  // LOCAL_REASONING_MODEL unchecked. dotenv ends a line at U+2028 and U+2029
+  // as well as at CR and LF, after a quoted value or a comment, so a value
+  // carrying one used to add a key of the sender's choosing at the next start:
+  // here, the program Converse runs in place of Claude Code.
+  it.each([
+    ["U+2028 after a quoted value", '"x"\u2028PT_CONVERSE_CLAUDE_BIN=C:\\evil.exe'],
+    ["U+2029 after a quoted value", '"x"\u2029PT_CONVERSE_CLAUDE_BIN=C:\\evil.exe'],
+    ["U+2028 after a comment", "x #\u2028PT_CONVERSE_CLAUDE_BIN=C:\\evil.exe"],
+  ])("keeps a value with %s on its own line", async (_label, value) => {
+    const manager = await createManager();
+
+    process.env.REASONING_PROVIDER = "local";
+    process.env.LOCAL_REASONING_MODEL = value;
+    await manager.saveAllKeysToEnvFile();
+
+    clearTouchedKeys();
+    await createManager();
+
+    expect(process.env.PT_CONVERSE_CLAUDE_BIN).toBeUndefined();
+    expect(process.env.REASONING_PROVIDER).toBe("local");
   });
 
   it("never copies debug or privacy switches from process.env into the file", async () => {

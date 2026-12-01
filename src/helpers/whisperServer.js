@@ -82,6 +82,8 @@ const BUSY_SERVER_RECHECK_MS = 1000;
 const BUSY_SERVER_WAIT_LIMIT_MS = 30000;
 // Error code for a start refused because a file transcription holds the server.
 const WHISPER_BUSY_WITH_FILE = "WHISPER_BUSY_WITH_FILE";
+// Error code for a start ended by stop({ cancelStartup: true }), as on quit.
+const WHISPER_START_CANCELLED = "WHISPER_START_CANCELLED";
 const DEFAULT_INPUT_EXTENSION = ".webm";
 const WINDOWS_STATUS_DLL_NOT_FOUND = 3221225781;
 const WINDOWS_STATUS_DLL_NOT_FOUND_SIGNED = -1073741515;
@@ -223,6 +225,13 @@ function isCancelledError(error) {
   return error?.cancelled === true || error?.code === "TRANSCRIPTION_CANCELLED";
 }
 
+function throwIfStartCancelled(isCancelled) {
+  if (!isCancelled()) return;
+  throw Object.assign(new Error("whisper-server was stopped while it was starting"), {
+    code: WHISPER_START_CANCELLED,
+  });
+}
+
 // The request path is the server's only lock, so it is masked in anything that
 // leaves this process: logs, diagnostics and error messages.
 function maskRequestPath(text, requestPath) {
@@ -319,6 +328,11 @@ class WhisperServerManager {
     // A settings change arrived while a transcription was in flight; the
     // restart it needs happens on the first start after that work.
     this.restartPendingForSettings = false;
+    // Counts stop({ cancelStartup: true }) calls. A start that sees it change
+    // gives up instead of spawning, or falling back to the CPU engine, after
+    // the app has stopped its servers to quit.
+    this.startupCancels = 0;
+    this.startupCancelsAtClaim = 0;
     this.stdoutCapture = null;
     this.printRealtimeEnabled = false;
   }
@@ -549,6 +563,31 @@ class WhisperServerManager {
     if (stopRunningServer && this.process) {
       await this._stopForSettingsChange();
     }
+  }
+
+  /**
+   * The user asked to try the graphics card again, as setup's "Try the
+   * graphics card again" button does. The automatic retry waits out a backoff
+   * of up to 30 minutes, and until then every start reuses the CPU fallback,
+   * so the button failed at once. This makes the retry due now; the next
+   * start() then restarts a warm CPU-fallback server on the CUDA binary,
+   * still never under a transcription in flight.
+   *
+   * Kept apart from setForceCpu(false), which every settings sync calls and
+   * which must keep honouring the backoff.
+   *
+   * @returns {boolean} true when a CUDA retry was armed.
+   */
+  retryCudaNow() {
+    if (this.forceCpu || !this.cudaDisabledForSession) return false;
+    // A Windows block suppresses the schedule; the user may have lifted it.
+    this._cudaBlockedByPolicy = false;
+    this._cudaDisabledAt = Date.now() - this.getCudaRetryDelayMs();
+    this.cachedServerBinaryPath = null;
+    debugLogger.info("WhisperServer: CUDA retry requested by the user", {
+      failureCount: this._cudaFailureCount,
+    });
+    return true;
   }
 
   getCudaRetryDelayMs() {
@@ -818,8 +857,12 @@ class WhisperServerManager {
 
     // If a startup is already in-flight for this exact model, share the promise
     // so the second caller waits for the same result instead of spawning again.
+    // One that a stop has cancelled is queued behind instead.
+    const cancelsAtStart = this.startupCancels;
+    const isCancelled = () => this.startupCancels !== cancelsAtStart;
     if (
       this.startupPromise &&
+      this.startupCancelsAtClaim === cancelsAtStart &&
       this.modelPath === modelPath &&
       this.printRealtimeEnabled === wantsPrintRealtime
     ) {
@@ -878,10 +921,11 @@ class WhisperServerManager {
         refuseForFileRun();
         if (this.process) await this.stop();
         this.restartPendingForSettings = false;
-        await this._doStart(modelPath, options);
+        await this._doStart(modelPath, options, isCancelled);
       });
 
     this.startupPromise = startup;
+    this.startupCancelsAtClaim = cancelsAtStart;
 
     return startup.finally(() => {
       // Only clear the slot if nothing newer has claimed it.
@@ -937,7 +981,8 @@ class WhisperServerManager {
     }
   }
 
-  async _doStart(modelPath, options = {}) {
+  async _doStart(modelPath, options = {}, isCancelled = () => false) {
+    throwIfStartCancelled(isCancelled);
     const serverBinary = this.getServerBinaryPath();
     if (!serverBinary) throw new Error("whisper-server binary not found");
     if (!fs.existsSync(modelPath)) throw new Error(`Model file not found: ${modelPath}`);
@@ -947,7 +992,7 @@ class WhisperServerManager {
     }
 
     try {
-      await this._startWithBinary(serverBinary, modelPath, options);
+      await this._startWithBinary(serverBinary, modelPath, options, isCancelled);
       if (this.isCudaServerBinaryPath(serverBinary)) {
         const recovered = this.cudaDisabledForSession;
         this.cudaDisabledForSession = false;
@@ -960,6 +1005,8 @@ class WhisperServerManager {
         }
       }
     } catch (error) {
+      // A stop that killed the starting engine is not the engine failing.
+      throwIfStartCancelled(isCancelled);
       if (
         !this.isCudaServerBinaryPath(serverBinary) ||
         !this.isRecoverableCudaStartupFailure(error)
@@ -1030,7 +1077,7 @@ class WhisperServerManager {
 
       this.cachedServerBinaryPath = cpuBinary;
       try {
-        await this._startWithBinary(cpuBinary, modelPath, options);
+        await this._startWithBinary(cpuBinary, modelPath, options, isCancelled);
       } catch (cpuError) {
         debugLogger.error("CPU binary fallback failed after CUDA startup failure", {
           cudaPath: serverBinary,
@@ -1047,8 +1094,12 @@ class WhisperServerManager {
     }
   }
 
-  async _startWithBinary(serverBinary, modelPath, options = {}) {
-    this.port = await this.findAvailablePort();
+  async _startWithBinary(serverBinary, modelPath, options = {}, isCancelled = () => false) {
+    const port = await this.findAvailablePort();
+    // The last wait before the spawn: a server launched past a stop is one
+    // nothing will ever stop.
+    throwIfStartCancelled(isCancelled);
+    this.port = port;
     this.modelPath = modelPath;
     // A new one per launch, so a prefix that ever leaks dies with its process.
     const requestPathPrefix = `/pt-${crypto.randomBytes(16).toString("hex")}`;
@@ -2187,7 +2238,15 @@ class WhisperServerManager {
     }
   }
 
-  async stop() {
+  /**
+   * @param {{ cancelStartup?: boolean }} [options] cancelStartup also ends a
+   *   start in progress, which then spawns nothing more and rejects with
+   *   WHISPER_START_CANCELLED. The app's quit asks for it. A stop for a
+   *   restart (settings, idle) leaves it off, and a start it kills fails as a
+   *   dying engine as before.
+   */
+  async stop({ cancelStartup = false } = {}) {
+    if (cancelStartup) this.startupCancels += 1;
     this.stopHealthCheck();
     this._clearIdleCheck();
 
@@ -2343,3 +2402,4 @@ module.exports.detectServerBackend = detectServerBackend;
 module.exports.isCancelledError = isCancelledError;
 module.exports.createCancelledError = createCancelledError;
 module.exports.WHISPER_BUSY_WITH_FILE = WHISPER_BUSY_WITH_FILE;
+module.exports.WHISPER_START_CANCELLED = WHISPER_START_CANCELLED;

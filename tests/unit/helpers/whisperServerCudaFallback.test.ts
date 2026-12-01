@@ -64,9 +64,9 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     const chunks = manager._splitWavIntoTranscriptionChunks(longWav);
 
     expect(chunks).toHaveLength(40);
-    expect(
-      chunks.every((chunk: { durationSeconds: number }) => chunk.durationSeconds <= 60)
-    ).toBe(true);
+    expect(chunks.every((chunk: { durationSeconds: number }) => chunk.durationSeconds <= 60)).toBe(
+      true
+    );
     expect(
       Math.round(
         chunks.reduce(
@@ -114,7 +114,7 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     await manager.start(newModelPath);
 
     expect(manager.stop).toHaveBeenCalledTimes(1);
-    expect(manager._doStart).toHaveBeenCalledWith(newModelPath, {});
+    expect(manager._doStart).toHaveBeenCalledWith(newModelPath, {}, expect.any(Function));
     expect(manager.loadedModelPath).toBe(newModelPath);
   });
 
@@ -153,8 +153,20 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     await expect(manager._doStart(modelPath)).resolves.toBeUndefined();
 
     expect(startWithBinary).toHaveBeenCalledTimes(2);
-    expect(startWithBinary).toHaveBeenNthCalledWith(1, cudaPath, modelPath, {});
-    expect(startWithBinary).toHaveBeenNthCalledWith(2, cpuPath, modelPath, {});
+    expect(startWithBinary).toHaveBeenNthCalledWith(
+      1,
+      cudaPath,
+      modelPath,
+      {},
+      expect.any(Function)
+    );
+    expect(startWithBinary).toHaveBeenNthCalledWith(
+      2,
+      cpuPath,
+      modelPath,
+      {},
+      expect.any(Function)
+    );
     expect(manager.cudaDisabledForSession).toBe(true);
     expect(manager.cachedServerBinaryPath).toBe(cpuPath);
   });
@@ -302,15 +314,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       writeFileSync(modelPath, "model");
 
       const manager = new WhisperServerManager();
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(
-        async (serverBinary: string) => {
-          if (serverBinary === cudaPath) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
+      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+        if (serverBinary === cudaPath) {
+          throw Object.assign(new Error("whisper-server process died during startup"), {
+            exitCode: 1,
+          });
         }
-      );
+      });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
 
@@ -418,6 +428,98 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       expect(stop).not.toHaveBeenCalled();
       expect(doStart).not.toHaveBeenCalled();
     });
+
+    // Setup's "Try the graphics card again" failed at once while the backoff
+    // ran: setForceCpu(false) keeps the fallback, and start() reused the warm
+    // CPU server.
+    it("restarts a warm CPU-fallback server on CUDA when the user asks for a retry inside the backoff", async () => {
+      const manager = new WhisperServerManager();
+      vi.spyOn(GpuBinaryManager.prototype, "getCudaBinaryPath").mockReturnValue(cudaPath);
+      vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+
+      manager.forceCpu = false;
+      manager.cudaDisabledForSession = true;
+      manager._cudaDisabledAt = Date.now();
+      manager._cudaFailureCount = 3;
+      manager._cudaBlockedByPolicy = true;
+      manager.ready = true;
+      manager.process = { pid: 1234 };
+      manager.modelPath = "/tmp/ggml-base.bin";
+      manager.loadedModelPath = "/tmp/ggml-base.bin";
+      manager.printRealtimeEnabled = false;
+      manager.activeServerBinaryPath = cpuPath;
+      manager.cachedServerBinaryPath = cpuPath;
+
+      const stop = vi.spyOn(manager, "stop").mockImplementation(async () => {
+        manager.ready = false;
+        manager.process = null;
+        manager.loadedModelPath = null;
+      });
+      const started: string[] = [];
+      vi.spyOn(manager, "_doStart").mockImplementation(async () => {
+        started.push(manager.getServerBinaryPath());
+        manager.ready = true;
+        manager.process = { pid: 5678 };
+        manager.loadedModelPath = "/tmp/ggml-base.bin";
+      });
+
+      await manager.setForceCpu(false);
+      expect(manager.retryCudaNow()).toBe(true);
+      await manager.start("/tmp/ggml-base.bin");
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(started).toEqual([cudaPath]);
+      // The failure count is kept, so automatic retries keep escalating.
+      expect(manager._cudaFailureCount).toBe(3);
+    });
+
+    it("leaves a working engine alone when a retry is asked for without a failure", async () => {
+      const manager = new WhisperServerManager();
+      vi.spyOn(GpuBinaryManager.prototype, "getCudaBinaryPath").mockReturnValue(cudaPath);
+
+      manager.forceCpu = false;
+      manager.ready = true;
+      manager.process = { pid: 1234 };
+      manager.modelPath = "/tmp/ggml-base.bin";
+      manager.loadedModelPath = "/tmp/ggml-base.bin";
+      manager.printRealtimeEnabled = false;
+      manager.activeServerBinaryPath = cudaPath;
+
+      const stop = vi.spyOn(manager, "stop").mockResolvedValue(undefined);
+      const doStart = vi.spyOn(manager, "_doStart").mockResolvedValue(undefined);
+
+      expect(manager.retryCudaNow()).toBe(false);
+      await manager.start("/tmp/ggml-base.bin");
+
+      expect(stop).not.toHaveBeenCalled();
+      expect(doStart).not.toHaveBeenCalled();
+    });
+
+    it("does not restart the server under a transcription when the user asks for a retry", async () => {
+      const manager = new WhisperServerManager();
+      vi.spyOn(GpuBinaryManager.prototype, "getCudaBinaryPath").mockReturnValue(cudaPath);
+
+      manager.forceCpu = false;
+      manager.cudaDisabledForSession = true;
+      manager._cudaDisabledAt = Date.now();
+      manager._cudaFailureCount = 1;
+      manager.ready = true;
+      manager.process = { pid: 1234 };
+      manager.modelPath = "/tmp/ggml-base.bin";
+      manager.loadedModelPath = "/tmp/ggml-base.bin";
+      manager.printRealtimeEnabled = false;
+      manager.activeServerBinaryPath = cpuPath;
+      manager.activeTranscriptions = 1;
+
+      const stop = vi.spyOn(manager, "stop").mockResolvedValue(undefined);
+      const doStart = vi.spyOn(manager, "_doStart").mockResolvedValue(undefined);
+
+      manager.retryCudaNow();
+      await manager.start("/tmp/ggml-base.bin");
+
+      expect(stop).not.toHaveBeenCalled();
+      expect(doStart).not.toHaveBeenCalled();
+    });
   });
 
   describe("engine fallback notifications", () => {
@@ -435,15 +537,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
         events.push(payload);
 
       let cudaFails = true;
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(
-        async (serverBinary: string) => {
-          if (serverBinary === cudaPath && cudaFails) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
+      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+        if (serverBinary === cudaPath && cudaFails) {
+          throw Object.assign(new Error("whisper-server process died during startup"), {
+            exitCode: 1,
+          });
         }
-      );
+      });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
 
@@ -471,15 +571,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       manager.onEngineFallbackChanged = (payload: { active?: boolean; recovered?: boolean }) =>
         events.push(payload);
 
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(
-        async (serverBinary: string) => {
-          if (serverBinary === cudaPath) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
+      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+        if (serverBinary === cudaPath) {
+          throw Object.assign(new Error("whisper-server process died during startup"), {
+            exitCode: 1,
+          });
         }
-      );
+      });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
 
@@ -505,15 +603,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
         events.push(payload);
 
       let cudaFails = true;
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(
-        async (serverBinary: string) => {
-          if (serverBinary === cudaPath && cudaFails) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
+      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+        if (serverBinary === cudaPath && cudaFails) {
+          throw Object.assign(new Error("whisper-server process died during startup"), {
+            exitCode: 1,
+          });
         }
-      );
+      });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
 
@@ -539,15 +635,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       manager.onEngineFallbackChanged = () => {
         throw new Error("listener boom");
       };
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(
-        async (serverBinary: string) => {
-          if (serverBinary === cudaPath) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
+      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+        if (serverBinary === cudaPath) {
+          throw Object.assign(new Error("whisper-server process died during startup"), {
+            exitCode: 1,
+          });
         }
-      );
+      });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
 
