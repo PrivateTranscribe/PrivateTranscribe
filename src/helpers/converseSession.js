@@ -509,8 +509,8 @@ class ConverseSession {
    * while the previous answer is still playing, and the player's last report
    * can be a finished answer's drain. So the audio is accounted by the
    * generation the speakers belong to, and only from a report on that same
-   * generation; the live turn's own sentences, if it is a different one, were
-   * written and never reached the speakers.
+   * generation. The sentences of queued turns still waiting in `deferred`
+   * were written and never reached the speakers.
    */
   _interruptAccount(from) {
     const player = this.player;
@@ -532,8 +532,8 @@ class ConverseSession {
       ? { heard: owned.slice(0, idx), cutOff: owned[idx] || null, unheard: owned.slice(idx + 1) }
       : { heard: [], cutOff: null, unheard: owned.slice() };
 
-    if (this.lastResponse.gen === this.activeTurnGen && this.activeTurnGen !== ownerGen) {
-      account.unheard.push(...this.lastResponse.sentences);
+    for (const evt of this.deferred) {
+      if (evt.kind === "sentence") account.unheard.push(evt.text);
     }
     return account;
   }

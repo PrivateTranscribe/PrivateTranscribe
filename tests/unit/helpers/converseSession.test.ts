@@ -327,6 +327,30 @@ describe("ConverseSession interrupts", () => {
     });
   });
 
+  it("lists every queued answer still waiting for the speakers as unheard", () => {
+    const { session } = makeSession();
+    session.sendUtterance("first");
+    session._onTurnStart({ gen: 1 });
+    session._onDelta("Old one. Old two. ");
+    session.onPlayerState({ gen: 1, playIndex: 0, playing: true, drained: false });
+    session.sendUtterance("second");
+    session.sendUtterance("third");
+    session._onTurnEnd({ gen: 1 });
+
+    session._onTurnStart({ gen: 2 });
+    session._onDelta("Mid one. ");
+    session._onTurnEnd({ gen: 2 });
+    session._onTurnStart({ gen: 3 });
+    session._onDelta("New one. ");
+
+    session.interrupt("barge-in");
+    expect(session.pendingInterrupt).toEqual({
+      heard: [],
+      cutOff: "Old one.",
+      unheard: ["Old two.", "Mid one.", "New one."],
+    });
+  });
+
   it("does not count an answer that already played out as never spoken", () => {
     const { session } = makeSession();
     session.sendUtterance("first");
