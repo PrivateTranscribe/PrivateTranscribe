@@ -520,7 +520,7 @@ class ConverseSession {
       ownerGen === null
         ? []
         : this.sentencesByGen.get(ownerGen) ||
-          (this.lastResponse.gen === ownerGen ? this.lastResponse.sentences : []);
+          (this.lastResponse?.gen === ownerGen ? this.lastResponse.sentences : []);
 
     const idx = player && Number.isInteger(player.playIndex) ? player.playIndex : 0;
     const audible =

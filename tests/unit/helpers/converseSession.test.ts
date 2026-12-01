@@ -388,6 +388,20 @@ describe("ConverseSession interrupts", () => {
     });
   });
 
+  it("survives an interrupt with no response record for the answer on the speakers", () => {
+    const { session } = makeSession();
+    session.sendUtterance("tell me");
+    session._onTurnStart({ gen: 1 });
+    session._onDelta("One. ");
+    expect(session.speakingGen).toBe(1);
+    // Not a state the session reaches by itself; the accounting must not throw on it.
+    session.sentencesByGen.clear();
+    session.lastResponse = null;
+
+    expect(() => session.interrupt("stop")).not.toThrow();
+    expect(session.pendingInterrupt).toEqual({ heard: [], cutOff: null, unheard: [] });
+  });
+
   it("leaves no context when interrupted from idle", () => {
     const { session } = makeSession();
     session.interrupt("nothing");
