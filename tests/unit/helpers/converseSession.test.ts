@@ -288,6 +288,82 @@ describe("ConverseSession interrupts", () => {
     );
   });
 
+  /** Turn 1 is audible at `playIndex` when the queued turn 2 starts and speaks. */
+  function queuedBehindPlayingSession(playIndex: number) {
+    const { session, sent } = makeSession();
+    session.sendUtterance("first");
+    session._onTurnStart({ gen: 1 });
+    session._onDelta("Old one. Old two. ");
+    session.onPlayerState({ gen: 1, playIndex, playing: true, drained: false });
+
+    session.sendUtterance("second");
+    session._onTurnStart({ gen: 2 });
+    session._onDelta("New one. ");
+    // The queued turn is the live one, but the old answer owns the speakers.
+    expect(session.state).toBe("thinking");
+    return { session, sent };
+  }
+
+  it("names the sentence cut off when a queued turn started behind a playing answer", () => {
+    const { session } = queuedBehindPlayingSession(0);
+
+    expect(session.interrupt("barge-in")).toMatchObject({ from: "thinking", state: "listening" });
+    expect(session.pendingInterrupt).toEqual({
+      heard: [],
+      cutOff: "Old one.",
+      // The queued turn's answer was written but never reached the speakers.
+      unheard: ["Old two.", "New one."],
+    });
+  });
+
+  it("keeps what was played in full before the cut behind a queued turn", () => {
+    const { session } = queuedBehindPlayingSession(1);
+
+    session.interrupt("barge-in");
+    expect(session.pendingInterrupt).toEqual({
+      heard: ["Old one."],
+      cutOff: "Old two.",
+      unheard: ["New one."],
+    });
+  });
+
+  it("does not count an answer that already played out as never spoken", () => {
+    const { session } = makeSession();
+    session.sendUtterance("first");
+    session._onTurnStart({ gen: 1 });
+    session._onDelta("Old one.");
+    session._onTurnEnd({ gen: 1 });
+    session.onPlayerState({ gen: 1, playIndex: 0, playing: true, drained: false });
+    session.onPlayerState({ gen: 1, playIndex: 1, playing: false, drained: true });
+    expect(session.state).toBe("listening");
+
+    session.sendUtterance("second");
+    session._onTurnStart({ gen: 2 });
+    session._onDelta("New one. ");
+
+    session.interrupt("stop");
+    // The player's last report is still turn 1's drain; none of turn 2 played.
+    expect(session.pendingInterrupt).toEqual({ heard: [], cutOff: null, unheard: ["New one."] });
+  });
+
+  it("counts a queued answer that never started playing as unheard", () => {
+    const { session } = makeSession();
+    session.sendUtterance("first");
+    session._onTurnStart({ gen: 1 });
+    session._onDelta("Old one. ");
+
+    session.sendUtterance("second");
+    session._onTurnStart({ gen: 2 });
+    session._onDelta("New one. ");
+
+    session.interrupt("stop");
+    expect(session.pendingInterrupt).toEqual({
+      heard: [],
+      cutOff: null,
+      unheard: ["Old one.", "New one."],
+    });
+  });
+
   it("leaves no context when interrupted from idle", () => {
     const { session } = makeSession();
     session.interrupt("nothing");
