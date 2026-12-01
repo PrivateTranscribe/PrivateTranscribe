@@ -18,6 +18,7 @@
 const fs = require("fs");
 const path = require("path");
 const debugLogger = require("./debugLogger");
+const { clampTimerDelay } = require("./timerDelay");
 const { getPhysicalCoreCount, logicalCoreCount } = require("./cpuThreads");
 const { removeFillerWords } = require("./fillerWords");
 
@@ -377,7 +378,8 @@ class ParakeetClient {
     this._clearIdleTimer();
     if (!this.loaded || this.idleTimeoutMs <= 0) return;
     const idleForMs = Date.now() - (this.lastUsedTime || Date.now());
-    const remainingMs = Math.max(0, this.idleTimeoutMs - idleForMs);
+    // A longer wait is cut to one Node can keep; the check then schedules the rest.
+    const remainingMs = clampTimerDelay(this.idleTimeoutMs - idleForMs);
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       this.checkIdleAndStop().catch((error) => {

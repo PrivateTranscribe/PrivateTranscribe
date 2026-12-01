@@ -7,6 +7,7 @@ const http = require("http");
 const debugLogger = require("./debugLogger");
 const { killProcess } = require("../utils/process");
 const { getSafeTempDir } = require("./safeTempDir");
+const { clampTimerDelay } = require("./timerDelay");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8220;
@@ -347,7 +348,8 @@ class LlamaServerManager {
     if (!this.idleTimeoutMs || this.idleTimeoutMs <= 0) return;
 
     const elapsed = this.lastUsedTime ? Date.now() - this.lastUsedTime : 0;
-    const remaining = Math.max(0, this.idleTimeoutMs - elapsed);
+    // A longer wait is cut to one Node can keep; the check then schedules the rest.
+    const remaining = clampTimerDelay(this.idleTimeoutMs - elapsed);
 
     this.idleCheckTimeout = setTimeout(() => {
       this.checkIdleAndStop().catch((err) => {

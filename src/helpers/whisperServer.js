@@ -8,6 +8,7 @@ const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
 const { killProcess } = require("../utils/process");
 const { getSafeTempDir } = require("./safeTempDir");
+const { clampTimerDelay } = require("./timerDelay");
 const { planAnsiArgvPaths } = require("./ansiArgvPaths");
 const { convertToWav } = require("./ffmpegUtils");
 const {
@@ -1401,7 +1402,8 @@ class WhisperServerManager {
     // Disabled => never schedule.
     if (effectiveTimeout <= 0) return;
 
-    const remainingMs = Math.max(0, effectiveTimeout - idleForMs);
+    // A longer wait is cut to one Node can keep; the check then schedules the rest.
+    const remainingMs = clampTimerDelay(effectiveTimeout - idleForMs);
 
     this.idleCheckTimeout = setTimeout(() => {
       // Fire-and-forget. If it errors, we just log.
