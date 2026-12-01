@@ -64,6 +64,13 @@ describe("long-audio chunk seams", () => {
       manager._postInference = vi.fn(async (_audio, options) => ({
         text: `section-${options.chunkIndex}`,
       }));
+      // File mode first asks the real speech detector where the pauses are,
+      // which was most of this table's run time (0.7 to 1.7 s for one row). On
+      // this tone the detector hears no speech and the run falls back to the
+      // split asserted below, so answer that directly, as
+      // transcribeFileAudit.test.ts does. The detector's own fallbacks are
+      // covered in whisperServerFilePieces.test.ts.
+      manager._planFileSpeechPieces = async () => null;
 
       const result = await manager.transcribe(wav, { language: "en", fileMode });
       const calls = manager._postInference.mock.calls;

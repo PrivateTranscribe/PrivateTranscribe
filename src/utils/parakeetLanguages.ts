@@ -11,8 +11,13 @@ import type { HardwareRecommendations } from "../types/electron";
 
 export const PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v3";
 
-/** The archive is 487 MB; the registry's sizeMb is the unpacked size on disk. */
-export const PARAKEET_DOWNLOAD_MB = 487;
+/** What the download fetches: the pinned model files, in megabytes of 1,000,000 bytes. */
+export const PARAKEET_DOWNLOAD_MB = Math.round(
+  (getParakeetModelInfo(PARAKEET_MODEL_ID)?.files ?? []).reduce(
+    (sum, file) => sum + file.bytes,
+    0
+  ) / 1_000_000
+);
 
 export const PARAKEET_LANGUAGES: readonly string[] =
   getParakeetModelInfo(PARAKEET_MODEL_ID)?.supportedLanguages ?? [];

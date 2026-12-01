@@ -10,7 +10,7 @@ import { test, expect } from "./fixtures/electron-app";
  * existing Whisper users.
  *
  * Hardware detection and every Parakeet model handler are faked in the main
- * process, so no run downloads the 487 MB model or depends on this PC.
+ * process, so no run downloads the 670 MB model or depends on this PC.
  */
 
 const OUT = process.env.PT_CAPTURE_DIR || "test-results/capture";
@@ -136,7 +136,7 @@ async function stubParakeet(
       }));
       ipcMain.handle("download-parakeet-model", async (event) => {
         stub.downloads += 1;
-        const total = 487 * 1024 * 1024;
+        const total = 670 * 1000 * 1000;
         for (const pct of [20, 55, 90]) {
           event.sender.send("parakeet-download-progress", {
             type: "progress",
@@ -405,7 +405,7 @@ test.describe("Parakeet in settings", () => {
 
     await page.getByTestId("engine-parakeet").click();
     const panel = page.getByTestId("parakeet-panel");
-    await expect(panel).toContainText("487 MB");
+    await expect(panel).toContainText("670 MB");
     await expect(panel).toContainText("25 European languages");
     await shoot(page, "after-10-settings-parakeet-not-downloaded");
 
@@ -477,5 +477,34 @@ test.describe("Parakeet in settings", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect.poll(() => stored(page, "localTranscriptionProvider")).toBe("whisper");
     expect(await stored(page, "parakeetEngineV2")).toBe("1");
+  });
+});
+
+test.describe("Parakeet in settings, with a Whisper model on disk", () => {
+  test.use({ seedWhisperModels: ["small"] });
+
+  test("a failed speed test goes back to the Whisper model the user had", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    // The detector picks Base here, which is not on disk; the user dictates with Small.
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, FAIL);
+    await openDictationPage(page, {
+      spokenLanguages: JSON.stringify(["da"]),
+      whisperModel: "small",
+    });
+
+    const card = page.getByTestId("parakeet-offer");
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await card.getByRole("button", { name: "Try Parakeet" }).click();
+
+    await expect(page.getByTestId("parakeet-fallback")).toHaveText(
+      "Your PC is better suited to Whisper.",
+      { timeout: 15_000 }
+    );
+    expect(await stored(page, "localTranscriptionProvider")).toBe("whisper");
+    expect(await stored(page, "whisperModel")).toBe("small");
+    expect(await stubState(electronApp)).toMatchObject({ speedTests: 1, deletes: 1 });
   });
 });

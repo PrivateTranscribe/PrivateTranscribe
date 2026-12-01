@@ -489,7 +489,7 @@
       "copyright": [],
       "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "note": "Created by NVIDIA. The app downloads the int8 ONNX export that the sherpa-onnx project publishes as https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2."
+      "note": "Created by NVIDIA. The app downloads the int8 ONNX export that the sherpa-onnx project publishes at https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 (revision 2bda32e)."
     },
     {
       "name": "Kokoro-82M v1.0",

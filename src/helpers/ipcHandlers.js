@@ -29,6 +29,7 @@ const mediaController = require("./mediaController");
 const micWatcher = require("./micWatcher");
 const voiceMuter = require("./voiceMuter");
 const { formatTranscript } = require("./transcriptFormatter");
+const { describeFileTranscriptionError } = require("./fileTranscriptionError");
 const { isCancelledError, WHISPER_BUSY_WITH_FILE } = require("./whisperServer");
 const { createOpenDialogFolderMemory } = require("./openDialogFolderMemory");
 const {
@@ -1102,7 +1103,7 @@ class IPCHandlers {
           return { success: false, cancelled: true, jobId };
         }
         debugLogger.error("File transcription v2 error", error);
-        return { success: false, jobId, error: error.message || "File transcription failed" };
+        return { success: false, jobId, error: describeFileTranscriptionError(error.message) };
       } finally {
         this.fileTranscriptionJobs.delete(jobId);
       }

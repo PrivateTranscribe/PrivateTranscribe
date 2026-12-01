@@ -295,19 +295,20 @@ class KokoroClient {
     child.on("message", (msg) => this._onChildMessage(msg));
 
     child.once("exit", (code) => {
-      if (this.child === child) {
-        this.child = null;
-        this.engineStatus = {
-          loaded: false,
-          loading: false,
-          coldStartMs: 0,
-          error: code === 0 ? null : `Kokoro host exited with code ${code}`,
-        };
-      }
+      debugLogger.info("Kokoro host exited", { code });
+      // A child unloadEngine() already replaced exits late, after its own work
+      // was rejected. What is queued or running now belongs to its successor.
+      if (this.child !== child) return;
+      this.child = null;
+      this.engineStatus = {
+        loaded: false,
+        loading: false,
+        coldStartMs: 0,
+        error: code === 0 ? null : `Kokoro host exited with code ${code}`,
+      };
       this._rejectAll(
         typedError("kokoro-host-exited", `Kokoro host exited with code ${code} mid-request`)
       );
-      debugLogger.info("Kokoro host exited", { code });
     });
 
     this.child = child;

@@ -15,7 +15,7 @@ interface PinnedFile {
 
 interface RegistryData {
   whisperModels: Record<string, PinnedFile & { downloadUrl: string }>;
-  parakeetModels: Record<string, PinnedFile & { downloadUrl: string }>;
+  parakeetModels: Record<string, { files: Array<PinnedFile & { relPath: string; url: string }> }>;
   kokoroModels: Record<string, { files: Array<PinnedFile & { relPath: string; url: string }> }>;
 }
 
@@ -44,9 +44,13 @@ describe("runtime download pins", () => {
     expectImmutableUrl(model.downloadUrl);
   });
 
-  it.each(Object.entries(registry.parakeetModels))("Parakeet model %s", (_id, model) => {
-    expect(model.sha256).toMatch(SHA256);
-    expectImmutableUrl(model.downloadUrl);
+  it.each(
+    Object.entries(registry.parakeetModels).flatMap(([id, model]) =>
+      model.files.map((file) => [`${id} ${file.relPath}`, file] as const)
+    )
+  )("Parakeet file %s", (_label, file) => {
+    expect(file.sha256).toMatch(SHA256);
+    expectImmutableUrl(file.url);
   });
 
   it.each(

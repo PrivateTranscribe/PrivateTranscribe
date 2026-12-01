@@ -116,7 +116,20 @@ function storeResult(result: SpeedTestOutcome | null) {
   }
 }
 
-function fallbackWhisperModel(): string {
+async function fallbackWhisperModel(): Promise<string> {
+  // The Whisper model the user had, while it is on disk: the detector's pick
+  // may not be, and dictation would then fail on a missing model.
+  try {
+    const current = localStorage.getItem("whisperModel");
+    if (current) {
+      const list = await window.electronAPI?.listWhisperModels?.();
+      if (list?.success && list.models.some((m) => m.model === current && m.downloaded)) {
+        return current;
+      }
+    }
+  } catch {
+    // Fall back to the detector's pick below.
+  }
   // The detector's own pick for this PC, and its failure default when unsure.
   return state.recommendations?.whisperModel || "base";
 }
@@ -158,7 +171,7 @@ async function runSpeedTestFlow(applyEngine: (change: EngineChange) => void): Pr
   }
   await refreshModelStatus();
 
-  const whisperModel = fallbackWhisperModel();
+  const whisperModel = await fallbackWhisperModel();
   // Written directly as well, so the switch holds even if the page that started
   // the test has been closed and its settings setter is gone.
   try {

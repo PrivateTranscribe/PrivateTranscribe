@@ -618,7 +618,7 @@ interface ActionRowProps {
   onDelete: (action: Action) => void;
   onToggle: (action: Action) => void;
   onRun: (action: Action) => void;
-  runningId: string | null;
+  runningIds: ReadonlySet<string>;
   lastResult: RunResult | null;
 }
 
@@ -628,11 +628,11 @@ function ActionRow({
   onDelete,
   onToggle,
   onRun,
-  runningId,
+  runningIds,
   lastResult,
 }: ActionRowProps) {
   const Icon = ACTION_TYPE_ICONS[action.actionType] ?? Zap;
-  const isRunning = runningId === action.id;
+  const isRunning = runningIds.has(action.id);
   const myResult = lastResult?.id === action.id ? lastResult : null;
 
   return (
@@ -942,7 +942,8 @@ export default function ActionEnginePage() {
   }, [loadRuns, runsRetentionLimit]);
 
   // Run feedback
-  const [runningId, setRunningId] = useState<string | null>(null);
+  // Each action runs on its own, so a second Run must not unlock the first.
+  const [runningIds, setRunningIds] = useState<ReadonlySet<string>>(() => new Set());
   const [lastResult, setLastResult] = useState<RunResult | null>(null);
 
   const openCreateWithTemplate = (template?: ActionFormState) => {
@@ -972,7 +973,7 @@ export default function ActionEnginePage() {
   };
 
   const handleRun = async (action: Action) => {
-    setRunningId(action.id);
+    setRunningIds((ids) => new Set(ids).add(action.id));
     setLastResult(null);
     const result = await executeAction(action.id);
     const resultEntry: RunResult = {
@@ -983,7 +984,11 @@ export default function ActionEnginePage() {
         : (result.error ?? "Action failed."),
     };
     setLastResult(resultEntry);
-    setRunningId(null);
+    setRunningIds((ids) => {
+      const next = new Set(ids);
+      next.delete(action.id);
+      return next;
+    });
     setTimeout(() => setLastResult((prev) => (prev?.id === action.id ? null : prev)), 4_000);
     // Refresh run history so the new run appears immediately.
     void loadRuns(runsRetentionLimit > 0 ? runsRetentionLimit : 200);
@@ -1126,7 +1131,7 @@ export default function ActionEnginePage() {
                     onDelete={setDeleteTarget}
                     onToggle={handleToggle}
                     onRun={handleRun}
-                    runningId={runningId}
+                    runningIds={runningIds}
                     lastResult={lastResult}
                   />
                 ))}
