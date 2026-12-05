@@ -372,6 +372,9 @@ async function autoUpdateCudaBinaryIfNeeded() {
     if (whisperManager.isCudaBinaryUpToDate()) {
       cudaAutoUpdateFailed = false;
       cudaAutoUpdateError = null;
+      // Checking the engine's signatures reads about 1 GB and takes seconds;
+      // start it now so the first dictation finds the verdict ready.
+      whisperManager.prepareCudaEngineCheck();
       return;
     }
 

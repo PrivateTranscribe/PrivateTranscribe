@@ -6,10 +6,11 @@ const path = require("path");
 const crypto = require("crypto");
 const unzipper = require("unzipper");
 const { pipeline } = require("stream/promises");
+const childProcess = require("child_process");
 const { app } = require("electron");
 const debugLogger = require("./debugLogger");
 const { downloadFile, createDownloadSignal, isRetryable } = require("./downloadUtils");
-const { provideVcRuntime } = require("./vcRuntime");
+const { provideVcRuntime, VC_RUNTIME_LIBRARIES } = require("./vcRuntime");
 
 // R2 public CDN — binaries served directly (no zip extraction needed)
 const R2_BASE_URL = "https://updates.privatetranscribe.com";
@@ -59,6 +60,45 @@ const CUDA_BINARIES = {
     approxBytes: 700000000, // CUDA server + cudart/cublas DLL package
   },
 };
+
+// build-cuda-binary.yml signs the engine exe and every DLL in its package with
+// this certificate. The Visual C++ runtime beside them is the app's own copy of
+// Microsoft's files, so those are held to Microsoft's signature instead.
+const ENGINE_PUBLISHER = "Julsgaard Products";
+const VC_RUNTIME_PUBLISHER_ORG = "Microsoft Corporation";
+const VC_RUNTIME_NAMES = new Set(VC_RUNTIME_LIBRARIES.map((name) => name.toLowerCase()));
+// Authenticode hashes the whole file, and the package holds a 690 MB cuBLAS
+// DLL: the full check takes about five seconds on an NVMe drive.
+const SIGNATURE_CHECK_TIMEOUT_MS = 120_000;
+
+// Paths travel in an environment variable and the script holds no double
+// quotes, so no file name can end up parsed as PowerShell. One JSON line per
+// file: PowerShell 5.1 serialises an array as {value, Count} in some cases.
+// Its ConvertFrom-Json also emits a JSON array as one item, so it is unrolled.
+const SIGNATURE_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+  "$files = @($env:PT_ENGINE_FILES | ConvertFrom-Json | ForEach-Object { $_ })",
+  "foreach ($f in $files) { $s = Get-AuthenticodeSignature -LiteralPath $f; " +
+    "$subject = $null; if ($s.SignerCertificate) { $subject = $s.SignerCertificate.Subject }; " +
+    "[pscustomobject]@{ status = $s.Status.ToString(); subject = $subject } | " +
+    "ConvertTo-Json -Compress }",
+].join("; ");
+
+// One verdict per set of engine files, shared by every GpuBinaryManager in the
+// process: Settings and the server each hold their own instance.
+const signatureState = { key: null, verdict: null, promise: null };
+
+/** Reads one attribute (CN, O) from an X.500 subject such as "CN=A, O=B, C=DK". */
+function subjectAttribute(subject, attribute) {
+  for (const part of String(subject || "").split(/,(?=\s*[A-Za-z]+=)/)) {
+    const match = part.trim().match(/^([A-Za-z]+)=(.*)$/);
+    if (match && match[1].toUpperCase() === attribute) {
+      return match[2].trim().replace(/^"(.*)"$/, "$1");
+    }
+  }
+  return null;
+}
 
 class GpuBinaryManager {
   constructor() {
@@ -308,6 +348,202 @@ class GpuBinaryManager {
     }
   }
 
+  /**
+   * Every file in the engine folder that Windows can load into the engine: its
+   * exe and each DLL beside it, the Visual C++ runtime included.
+   */
+  async listEngineFiles(binaryPath) {
+    const binDir = path.dirname(binaryPath);
+    const entries = await fsp.readdir(binDir, { withFileTypes: true });
+    const dlls = entries
+      .filter((entry) => entry.isFile() && /\.dll$/i.test(entry.name))
+      .map((entry) => path.join(binDir, entry.name))
+      .sort();
+    return [binaryPath, ...dlls];
+  }
+
+  /**
+   * Asks Windows for each file's Authenticode signature. Resolves to one
+   * `{ status, subject }` per file, in order; rejects when PowerShell cannot run
+   * or answers something else.
+   */
+  readAuthenticodeSignatures(filePaths) {
+    const env = { ...process.env, PT_ENGINE_FILES: JSON.stringify(filePaths) };
+    // A module path from another PowerShell version can break the cmdlet
+    // (electron-builder#7127); with none set, powershell.exe uses its own.
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === "psmodulepath") delete env[key];
+    }
+    const powershell = process.env.SystemRoot
+      ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+      : "powershell.exe";
+
+    return new Promise((resolve, reject) => {
+      childProcess.execFile(
+        powershell,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-WindowStyle",
+          "Hidden",
+          "-Command",
+          SIGNATURE_SCRIPT,
+        ],
+        {
+          env,
+          timeout: SIGNATURE_CHECK_TIMEOUT_MS,
+          windowsHide: true,
+          encoding: "utf8",
+          maxBuffer: 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ""}`));
+            return;
+          }
+          try {
+            const results = String(stdout)
+              .replace(/^﻿/, "")
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => JSON.parse(line));
+            if (results.length !== filePaths.length) {
+              throw new Error(`expected ${filePaths.length} signatures, got ${results.length}`);
+            }
+            resolve(results);
+          } catch (parseError) {
+            reject(new Error(`Unreadable signature check output: ${parseError.message}`));
+          }
+        }
+      );
+    });
+  }
+
+  /**
+   * Whether the CUDA engine on disk may run: the exe and every DLL beside it
+   * must carry a valid Authenticode signature from the expected publisher. This
+   * covers engines installed before the package hash was pinned, and runs again
+   * whenever a file in the folder changes.
+   *
+   * Resolves to `{ ok: true }`, or `{ ok: false, kind, message, file }` where
+   * kind is "unsigned_engine" (a file is unsigned, altered, or signed by someone
+   * else; reinstalling fixes it) or "engine_check_failed" (Windows could not be
+   * asked; trying again later may work). Never throws.
+   */
+  async verifyCudaEngine(binaryPath = this.getCudaBinaryFilePath()) {
+    if (process.platform !== "win32") return { ok: true, skipped: "not-windows" };
+    if (!binaryPath) {
+      return {
+        ok: false,
+        kind: "unsigned_engine",
+        message: "The GPU engine is not installed",
+        file: null,
+      };
+    }
+
+    let files;
+    let key;
+    try {
+      files = await this.listEngineFiles(binaryPath);
+      const stats = await Promise.all(files.map((file) => fsp.stat(file)));
+      key = files
+        .map((file, i) => `${file.toLowerCase()}|${stats[i].size}|${stats[i].mtimeMs}`)
+        .join("\n");
+    } catch (error) {
+      return {
+        ok: false,
+        kind: "engine_check_failed",
+        message: `Could not read the GPU engine folder: ${error.message}`,
+        file: null,
+      };
+    }
+
+    if (signatureState.key === key) {
+      if (signatureState.verdict) return signatureState.verdict;
+      if (signatureState.promise) return signatureState.promise;
+    }
+
+    const promise = this._checkEngineSignatures(files).then((verdict) => {
+      if (signatureState.promise === promise) {
+        signatureState.promise = null;
+        // A definite answer holds until a file changes. A failed check is not
+        // an answer, so the next start asks Windows again.
+        if (verdict.kind === "engine_check_failed") {
+          signatureState.key = null;
+          signatureState.verdict = null;
+        } else {
+          signatureState.verdict = verdict;
+        }
+      }
+      return verdict;
+    });
+    signatureState.key = key;
+    signatureState.verdict = null;
+    signatureState.promise = promise;
+    return promise;
+  }
+
+  /**
+   * The last definite verdict on the engine's signatures, or null before the
+   * first check. Settings shows it; a start checks again if a file changed.
+   */
+  getLastEngineSignatureVerdict() {
+    return signatureState.verdict;
+  }
+
+  async _checkEngineSignatures(files) {
+    const started = Date.now();
+    let signatures;
+    try {
+      signatures = await this.readAuthenticodeSignatures(files);
+    } catch (error) {
+      debugLogger.warn("GpuBinaryManager: could not check the CUDA engine's signatures", {
+        error: error.message,
+      });
+      return {
+        ok: false,
+        kind: "engine_check_failed",
+        message: `Windows could not check the GPU engine's signature: ${error.message}`,
+        file: null,
+      };
+    }
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      const name = path.basename(file);
+      const { status, subject } = signatures[i] || {};
+      const isRuntime = VC_RUNTIME_NAMES.has(name.toLowerCase());
+      const signer = subjectAttribute(subject, isRuntime ? "O" : "CN");
+      const expected = isRuntime ? VC_RUNTIME_PUBLISHER_ORG : ENGINE_PUBLISHER;
+      if (status !== "Valid" || signer !== expected) {
+        debugLogger.error("GpuBinaryManager: CUDA engine file failed its signature check", {
+          file,
+          status,
+          subject,
+          expected,
+        });
+        return {
+          ok: false,
+          kind: "unsigned_engine",
+          message:
+            status !== "Valid"
+              ? `${name} has no valid signature (${status || "unknown"})`
+              : `${name} is signed by ${signer || subject || "an unknown publisher"}, not ${expected}`,
+          file,
+        };
+      }
+    }
+
+    debugLogger.info("GpuBinaryManager: CUDA engine signatures verified", {
+      files: files.length,
+      ms: Date.now() - started,
+    });
+    return { ok: true };
+  }
+
   async computeSha256(filePath) {
     return new Promise((resolve, reject) => {
       const hash = crypto.createHash("sha256");
@@ -469,6 +705,31 @@ class GpuBinaryManager {
     }
   }
 
+  /**
+   * Deletes engine libraries in binDir that the package just installed did not
+   * carry. The Visual C++ runtime stays: the app provides it, not the package.
+   */
+  async removeStaleEngineFiles(binDir, spec, keepPaths) {
+    const keep = new Set(keepPaths.map((file) => path.basename(file).toLowerCase()));
+    const entries = await fsp.readdir(binDir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const name = entry.name.toLowerCase();
+      if (!entry.isFile() || !spec.companionPattern?.test(entry.name)) continue;
+      if (keep.has(name) || VC_RUNTIME_NAMES.has(name)) continue;
+      try {
+        await fsp.unlink(path.join(binDir, entry.name));
+        debugLogger.info("GpuBinaryManager: removed a library the new engine does not carry", {
+          file: entry.name,
+        });
+      } catch (error) {
+        debugLogger.warn("GpuBinaryManager: could not remove a stale engine library", {
+          file: entry.name,
+          error: error.message,
+        });
+      }
+    }
+  }
+
   async writeCudaBinaryVersionFile() {
     const versionPath = this.getCudaVersionFilePath();
     const tempVersionPath = `${versionPath}.tmp`;
@@ -618,6 +879,32 @@ class GpuBinaryManager {
         return { success: false, error: "Extracted CUDA package is too small, likely corrupted" };
       }
 
+      // A library an older engine left behind sits beside the new exe, where
+      // Windows can load it, and would fail the signature check for good.
+      await this.removeStaleEngineFiles(binDir, spec, installed.companionPaths || []);
+
+      const signature = await this.verifyCudaEngine(binaryPath);
+      if (!signature.ok && signature.kind === "unsigned_engine") {
+        for (const installedPath of [
+          binaryPath,
+          ...(installed.companionPaths || []),
+          archivePath,
+        ]) {
+          await fsp.unlink(installedPath).catch(() => {});
+        }
+        return {
+          success: false,
+          error: `The GPU engine package failed its signature check: ${signature.message}`,
+        };
+      }
+      if (!signature.ok) {
+        // The pinned hash already proved these bytes; the check runs again
+        // before the engine starts.
+        debugLogger.warn("GpuBinaryManager: installed CUDA engine, signature check deferred", {
+          message: signature.message,
+        });
+      }
+
       try {
         const sha256 = await this.computeSha256(binaryPath);
         debugLogger.info("GpuBinaryManager: CUDA binary SHA256", { binaryPath, sha256 });
@@ -686,5 +973,11 @@ class GpuBinaryManager {
 }
 
 GpuBinaryManager.CUDA_BINARIES = CUDA_BINARIES;
+GpuBinaryManager.ENGINE_PUBLISHER = ENGINE_PUBLISHER;
+GpuBinaryManager._resetSignatureStateForTests = () => {
+  signatureState.key = null;
+  signatureState.verdict = null;
+  signatureState.promise = null;
+};
 
 module.exports = GpuBinaryManager;

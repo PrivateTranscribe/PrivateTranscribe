@@ -27,6 +27,8 @@ const GpuBinaryManager = require("./gpuBinaryManager");
 const { resolveWhisperThreads } = require("./cpuThreads");
 
 const gpuBinaryManager = new GpuBinaryManager();
+// Error code for a CUDA engine that was not started because of its signature.
+const ENGINE_NOT_TRUSTED = "ENGINE_NOT_TRUSTED";
 
 /**
  * Reads the backend whisper-server says it loaded, rather than guessing from
@@ -295,8 +297,9 @@ class WhisperServerManager {
     this._cudaFailureCount = 0;
     this._lastCudaStartupFailure = null;
     // Set when Windows refused to launch the engine (Smart App Control or
-    // antivirus). Unlike a driver update this never clears on its own, so it
-    // suppresses the retry schedule instead of re-failing forever.
+    // antivirus), or when the engine failed its signature check. Unlike a driver
+    // update neither clears on its own, so it suppresses the retry schedule
+    // instead of re-failing forever. Installing the engine again clears it.
     this._cudaBlockedByPolicy = false;
     // Optional listener invoked when the GPU→CPU fallback engages or recovers,
     // so the UI can tell the user instead of degrading silently.
@@ -993,6 +996,19 @@ class WhisperServerManager {
     }
 
     try {
+      if (this.isCudaServerBinaryPath(serverBinary)) {
+        // The engine was downloaded at runtime and runs with the user's rights,
+        // so it starts only while it carries the publisher's signature. Engines
+        // installed before the package hash was pinned get checked here too.
+        const signature = await gpuBinaryManager.verifyCudaEngine(serverBinary);
+        throwIfStartCancelled(isCancelled);
+        if (!signature.ok) {
+          throw Object.assign(new Error(signature.message), {
+            code: ENGINE_NOT_TRUSTED,
+            engineCheckKind: signature.kind,
+          });
+        }
+      }
       await this._startWithBinary(serverBinary, modelPath, options, isCancelled);
       if (this.isCudaServerBinaryPath(serverBinary)) {
         const recovered = this.cudaDisabledForSession;
@@ -1008,16 +1024,27 @@ class WhisperServerManager {
     } catch (error) {
       // A stop that killed the starting engine is not the engine failing.
       throwIfStartCancelled(isCancelled);
+      const untrusted = error?.code === ENGINE_NOT_TRUSTED;
       if (
         !this.isCudaServerBinaryPath(serverBinary) ||
-        !this.isRecoverableCudaStartupFailure(error)
+        (!untrusted && !this.isRecoverableCudaStartupFailure(error))
       ) {
         throw error;
       }
 
-      const blockedByPolicy = this.isBlockedByWindowsPolicyFailure(error, serverBinary);
+      const blockedByPolicy =
+        !untrusted && this.isBlockedByWindowsPolicyFailure(error, serverBinary);
+      // A file that fails the check stays failed until the engine is installed
+      // again. A check Windows could not run may work on the next retry.
+      const unsignedEngine = untrusted && error.engineCheckKind === "unsigned_engine";
 
-      if (blockedByPolicy) {
+      if (untrusted) {
+        debugLogger.warn("CUDA engine failed its signature check, falling back to CPU binary", {
+          cudaPath: serverBinary,
+          kind: error.engineCheckKind,
+          error: error.message,
+        });
+      } else if (blockedByPolicy) {
         debugLogger.warn(
           "CUDA binary was blocked by Windows (Smart App Control or antivirus), falling back to CPU binary and disabling retries",
           {
@@ -1043,13 +1070,15 @@ class WhisperServerManager {
       this.cudaDisabledForSession = true;
       this._cudaDisabledAt = Date.now();
       this._cudaFailureCount += 1;
-      this._cudaBlockedByPolicy = blockedByPolicy;
+      this._cudaBlockedByPolicy = blockedByPolicy || unsignedEngine;
       this._lastCudaStartupFailure = {
-        kind: blockedByPolicy
-          ? "blocked_by_os"
-          : this.isMissingDllStartupFailure(error)
-            ? "missing_dll_or_runtime"
-            : "startup_failure",
+        kind: untrusted
+          ? error.engineCheckKind
+          : blockedByPolicy
+            ? "blocked_by_os"
+            : this.isMissingDllStartupFailure(error)
+              ? "missing_dll_or_runtime"
+              : "startup_failure",
         message: error.message || String(error),
         code: error.code || null,
         exitCode: error.exitCode ?? null,

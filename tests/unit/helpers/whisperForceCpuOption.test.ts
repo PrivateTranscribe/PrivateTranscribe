@@ -119,6 +119,11 @@ describe("WhisperManager engine mode", () => {
       getCudaBinaryVersion: vi.fn(() => "v0.0.7"),
       isCudaBinaryUpToDate: vi.fn(() => false),
       getExpectedCudaBinaryVersion: vi.fn(() => "v0.0.9"),
+      getLastEngineSignatureVerdict: vi.fn(() => ({
+        ok: false,
+        kind: "unsigned_engine",
+        message: "whisper-server-win32-x64-cuda.exe has no valid signature (NotSigned)",
+      })),
     };
     manager.serverManager = {
       forceCpu: false,
@@ -131,6 +136,8 @@ describe("WhisperManager engine mode", () => {
     expect(status.upToDate).toBe(false);
     expect(status.version).toBe("v0.0.7");
     expect(status.expectedVersion).toBe("v0.0.9");
+    // Settings names an engine that will not start before a dictation tries it.
+    expect(status.engineSignature).toMatchObject({ ok: false, kind: "unsigned_engine" });
   });
 
   it("does not pre-warm whisper-server during startup initialization", async () => {

@@ -208,6 +208,33 @@ days, and an expired signature is worth no more than none to SAC).
 Signing strongly improves SAC's verdict but is not a documented guarantee; verify
 a new engine on a machine with SAC actually enabled before calling it fixed.
 
+### The app checks the signature before it runs the engine
+
+Since 2026-12-06 (#140) the app itself holds the engine to its signature, because
+the engine is native code fetched at runtime and a write to the update bucket
+would otherwise reach every GPU user:
+
+- `GpuBinaryManager.verifyCudaEngine()` asks Windows (`Get-AuthenticodeSignature`,
+  one PowerShell call) for the signature of the exe and every DLL in
+  `%APPDATA%\PrivateTranscribe\bin`. The engine files must be `Valid` with
+  `CN=Julsgaard Products`; the Visual C++ runtime files the app provides must be
+  `Valid` with `O=Microsoft Corporation`.
+- `whisperServer.js` runs it before every CUDA spawn, after `provideCudaRuntime()`.
+  An engine that fails is never spawned: dictation falls back to the CPU engine
+  with fallback kind `unsigned_engine`, which does not retry on a timer, and the
+  toasts and the Settings card ask for a reinstall. `engine_check_failed` (Windows
+  could not be asked) retries on the normal backoff.
+- The full check reads about 1 GB and takes about five seconds. The verdict is kept
+  in memory, keyed on each file's path, size and modified time, and the startup
+  path in `main.js` starts it in the background, so a dictation rarely waits on it.
+- Install runs the same check after extracting and refuses a package that fails.
+  It also deletes engine libraries the new package does not carry, since a stale
+  unsigned DLL from an older engine would otherwise fail the check for good.
+- An engine of `v0.0.9` or older is never started: its version file does not
+  match `BINARY_VERSION`, so the startup auto-update replaces it first and the
+  card says "Update available" until it has.
+- Linux has no Authenticode; there the pinned package hash is the only check.
+
 If both versioned packages already exist but the manifest is missing or stale, run the separate `Publish CUDA Manifest` workflow with the existing engine version. It verifies that both Windows and Linux packages exist in R2 before publishing, then verifies the manifest through the public CDN. Do not rebuild 800 MB packages solely to recover this small metadata file.
 
 ## UI/UX lessons

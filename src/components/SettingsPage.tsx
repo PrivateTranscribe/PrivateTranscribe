@@ -334,8 +334,14 @@ type CudaBinaryStatus = {
   engineStatus?: {
     effectiveEngine?: "cuda" | "cpu" | "stopped" | "unknown";
     transition?: string;
-    fallback?: { active?: boolean; reason?: string | null };
+    fallback?: {
+      active?: boolean;
+      reason?: string | null;
+      diagnostic?: { kind?: string; message?: string } | null;
+    };
   } | null;
+  /** The last check of the engine's signatures; null before the first one. */
+  engineSignature?: { ok: boolean; kind?: string; message?: string } | null;
 };
 
 type CudaDownloadState = "idle" | "downloading" | "done" | "error";
@@ -453,6 +459,13 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     isUpToDate && isNewerVersion(latestPublished, cudaStatus?.expectedVersion);
   const engine = cudaStatus?.engineStatus?.effectiveEngine;
   const fallbackActive = cudaStatus?.engineStatus?.fallback?.active === true;
+  // A file in the engine is unsigned or altered, so it will not start until it
+  // is installed again. Known from the last check or from a refused start.
+  const engineFailedCheck =
+    isInstalled &&
+    (cudaStatus?.engineSignature?.kind === "unsigned_engine" ||
+      (fallbackActive &&
+        cudaStatus?.engineStatus?.fallback?.diagnostic?.kind === "unsigned_engine"));
   const byteLabel = downloadBytes.total
     ? `${formatBytes(downloadBytes.downloaded)} / ${formatBytes(downloadBytes.total)}`
     : "";
@@ -463,6 +476,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     <Badge variant="outline">{downloadPhase === "installing" ? "Installing" : "Downloading"}</Badge>
   ) : needsUpdate ? (
     <Badge variant="warning">Update available</Badge>
+  ) : engineFailedCheck ? (
+    <Badge variant="warning">Not verified</Badge>
   ) : isUpToDate ? (
     <Badge variant="success">Current</Badge>
   ) : (
@@ -479,15 +494,17 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
         ? "The automatic engine update did not finish. Retry it here."
         : needsUpdate
           ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
-          : isUpToDate
-            ? fallbackActive
-              ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
-              : newerEnginePublished
-                ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
-                : engine === "cuda"
-                  ? "Installed and in use. Dictation runs on your graphics card."
-                  : "Installed. It starts with your next dictation."
-            : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
+          : engineFailedCheck
+            ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
+            : isUpToDate
+              ? fallbackActive
+                ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
+                : newerEnginePublished
+                  ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
+                  : engine === "cuda"
+                    ? "Installed and in use. Dictation runs on your graphics card."
+                    : "Installed. It starts with your next dictation."
+              : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
 
   return (
     <SettingsPanel>
@@ -577,7 +594,11 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
             ) : (
               <Button
                 onClick={handleDownloadCuda}
-                variant={needsInstall || needsUpdate || autoUpdateFailed ? "default" : "outline"}
+                variant={
+                  needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck
+                    ? "default"
+                    : "outline"
+                }
                 size="sm"
                 className="gap-1.5"
                 disabled={!isSupported}
