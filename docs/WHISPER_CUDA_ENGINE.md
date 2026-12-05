@@ -1,6 +1,6 @@
 # Whisper CUDA Engine Notes
 
-Last updated: 2026-11-09
+Last updated: 2026-12-06
 
 This documents the CUDA engine fixes shipped in PrivateTranscribe `0.8.2` → `0.8.4`, and the important lessons for future agents/devs.
 
@@ -171,8 +171,11 @@ Release checklist for a new engine version:
 1. Run the `Build CUDA Binary` workflow with `engine_version: vX.Y.Z` and `upload_to_r2: true` (uploads both packages + manifest).
 2. Bump `BINARY_VERSION` in `gpuBinaryManager.js` to the same value, and set each
    package's `sha256` in `CUDA_BINARIES` to the SHA-256 the workflow wrote to its job
-   summary. The app checks the zip against it before extracting. `v0.0.10` predates
-   this step, so its `sha256` is `null` and its zip goes unchecked.
+   summary. The app checks the zip against it before extracting and refuses a
+   package with no pin. `v0.0.10` predates the job summary, so its two hashes were
+   taken from the CDN on 2026-12-06. The Windows zip's files matched an engine
+   installed in August byte for byte and all carry a valid, timestamped Julsgaard
+   Products signature; the Linux zip has the CDN download as its only source.
 3. Ship the app release; its CUDA auto-update installs the new engine.
 
 Always publish a _new_ version rather than overwriting an existing one. Installs

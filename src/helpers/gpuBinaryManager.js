@@ -36,14 +36,17 @@ const LATEST_MANIFEST_RETRY_MS = 5 * 60 * 1000; // failed lookups (offline, 404)
 const ENGINE_VERSION_PATTERN = /^v\d+\.\d+\.\d+$/;
 
 // sha256 is the zip's pinned SHA-256, checked before extraction; set it with every
-// BINARY_VERSION bump. v0.0.10 was published without a recorded hash, so null
-// leaves it unverified (logged) rather than blocking every GPU install.
+// BINARY_VERSION bump. A package without one is never installed. The v0.0.10
+// hashes were taken from the update CDN on 2026-12-06: the Windows zip's files
+// are byte-identical to an engine installed on 2026-08-14 and each carries a
+// valid, timestamped Julsgaard Products signature. The Linux zip has the CDN
+// download as its only source.
 const CUDA_BINARIES = {
   "linux-x64": {
     outputName: "whisper-server-linux-x64-cuda",
     archiveName: "whisper-server-linux-x64-cuda.zip",
     remoteUrl: `${R2_BASE_URL}/binaries/${BINARY_VERSION}/whisper-server-linux-x64-cuda.zip`,
-    sha256: null,
+    sha256: "733044122eb918b99ece0c2939ac4c93e9b98715d242724e61db0bd48d21c302",
     companionPattern: /\.so(?:\.\d+)*$/,
     approxBytes: 300000000, // CUDA server + runtime libs package
   },
@@ -51,7 +54,7 @@ const CUDA_BINARIES = {
     outputName: "whisper-server-win32-x64-cuda.exe",
     archiveName: "whisper-server-win32-x64-cuda.zip",
     remoteUrl: `${R2_BASE_URL}/binaries/${BINARY_VERSION}/whisper-server-win32-x64-cuda.zip`,
-    sha256: null,
+    sha256: "74572df07e5598075d209d0ba89e3bc6dbd06be66fa772fd8a40204d954ce5ef",
     companionPattern: /\.dll$/i,
     approxBytes: 700000000, // CUDA server + cudart/cublas DLL package
   },
@@ -537,6 +540,19 @@ class GpuBinaryManager {
     let archivePath = null;
     let binaryPath = null;
 
+    // The engine runs as native code with the user's rights, so a package whose
+    // bytes cannot be checked is never fetched, let alone extracted.
+    if (!spec.sha256) {
+      debugLogger.error("GpuBinaryManager: refusing a CUDA package with no pinned SHA-256", {
+        version: BINARY_VERSION,
+        archiveName: spec.archiveName,
+      });
+      return {
+        success: false,
+        error: `No pinned SHA-256 for GPU engine ${BINARY_VERSION}; refusing to install it`,
+      };
+    }
+
     try {
       this._abortController = createDownloadSignal();
       const { signal } = this._abortController;
@@ -551,13 +567,6 @@ class GpuBinaryManager {
         archiveName: spec.archiveName,
         outputName: spec.outputName,
       });
-      if (!spec.sha256) {
-        debugLogger.warn("GpuBinaryManager: no pinned SHA-256 for this CUDA package", {
-          version: BINARY_VERSION,
-          archiveName: spec.archiveName,
-        });
-      }
-
       await downloadFile(spec.remoteUrl, archivePath, {
         signal,
         timeout: 600000, // 10 min for large packages
