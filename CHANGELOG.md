@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
+
 ## 0.27.0 - 2026-12-06
 
 ### Changed

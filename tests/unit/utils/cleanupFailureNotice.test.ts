@@ -63,4 +63,32 @@ describe("getCleanupFailureNotice", () => {
       "Claude Code is not signed in. Run claude in a terminal and sign in."
     );
   });
+
+  // The limit messages Claude Code 2.1.337 carries: its own list of limit
+  // prefixes, plus the line it composes as "You've hit your <limit> · resets <time>".
+  it.each([
+    "You've hit your session limit · resets 3pm",
+    "You've hit your weekly limit · resets Dec 9, 10am",
+    "You've reached your Fable limit",
+    "You're out of usage credits",
+    "Your org is out of usage · add funds to continue",
+    "Your org is out of usage · contact your admin",
+    "Your seat type doesn't include usage credits",
+    "Your seat type doesn't include extra usage",
+    "Your usage allocation has been disabled by your admin",
+    "Your group's usage limit is set to $0",
+    "Fable 5 requires usage credits",
+    "You're out of extra usage",
+    "Usage limit reached",
+    "You've hit your monthly spend limit.",
+    "Credit balance too low · Add funds: https://console.anthropic.com",
+  ])("files Claude Code's limit message %s as a rate limit", (message) => {
+    expect(classifyCleanupFailure(new Error(message))).toBe("rate_limit");
+  });
+
+  it("tells a Claude Code user its account hit a usage limit", () => {
+    expect(getCleanupFailureNotice("rate_limit", "claude-code").description).toBe(
+      "Claude Code hit a usage limit on your Claude account. The debug log has its exact message."
+    );
+  });
 });

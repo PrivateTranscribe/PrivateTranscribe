@@ -151,3 +151,42 @@ test("cleanup on without the selected provider's key says so", async ({
   await expect.poll(() => latestText(controlPanel), { timeout: 30_000 }).toMatch(/banana/i);
   await overlayWindow.screenshot({ path: path.join(shots, "no-key.png") });
 });
+
+test.describe("Claude Code signed out", () => {
+  // The stub fails as the real CLI does signed out: exit 1, empty stderr, and
+  // "Not logged in · Please run /login" in JSON on stdout. Before the fix the
+  // app read only stderr, and the notice said "Claude Code returned an error".
+  test.use({
+    appEnv: {
+      WHISPER_FORCE_CPU: "true",
+      PRIVATETRANSCRIBE_DIAG_DISABLE_AGENT_REWRITE: "",
+      PT_CONVERSE_CLAUDE_BIN: process.execPath,
+      PT_CONVERSE_CLAUDE_ARGS: JSON.stringify([
+        path.resolve(__dirname, "fixtures", "claude-print-stub.cjs"),
+      ]),
+      CLAUDE_PRINT_STUB_EXIT: "1",
+    },
+  });
+
+  test("keeps the raw text and says Claude Code is not signed in", async ({
+    electronApp,
+    overlayWindow,
+    controlPanel,
+  }) => {
+    test.setTimeout(240_000);
+    const shots = evidenceDir("ai-cleanup-failure-notice");
+    fs.mkdirSync(shots, { recursive: true });
+
+    await enableBetaFeatures(controlPanel);
+    await configure(controlPanel, { provider: "claude-code", model: "claude-code" });
+    await enableBetaFeaturesInOverlay(overlayWindow);
+
+    await dictate(electronApp, overlayWindow);
+
+    await expect(
+      overlayWindow.getByText("Claude Code is not signed in. Run claude in a terminal and sign in.")
+    ).toBeVisible({ timeout: 120_000 });
+    await expect.poll(() => latestText(controlPanel), { timeout: 30_000 }).toMatch(/banana/i);
+    await overlayWindow.screenshot({ path: path.join(shots, "claude-code-signed-out.png") });
+  });
+});
