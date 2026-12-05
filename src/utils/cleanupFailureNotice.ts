@@ -101,7 +101,7 @@ export function getCleanupFailureNotice(
         return {
           title,
           description:
-            "Claude Code hit a usage limit. See claude.ai/settings/usage for when it resets.",
+            "Claude Code hit a usage limit on your Claude account. The debug log has its exact message.",
         };
       }
       return { title, description: `${label} is rate limiting you or is out of quota.` };

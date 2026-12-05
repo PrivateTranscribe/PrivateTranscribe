@@ -86,9 +86,9 @@ describe("getCleanupFailureNotice", () => {
     expect(classifyCleanupFailure(new Error(message))).toBe("rate_limit");
   });
 
-  it("tells a Claude Code user where to see when the limit resets", () => {
+  it("tells a Claude Code user its account hit a usage limit", () => {
     expect(getCleanupFailureNotice("rate_limit", "claude-code").description).toBe(
-      "Claude Code hit a usage limit. See claude.ai/settings/usage for when it resets."
+      "Claude Code hit a usage limit on your Claude account. The debug log has its exact message."
     );
   });
 });
