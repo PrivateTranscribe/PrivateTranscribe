@@ -130,8 +130,7 @@
     "sherpa-onnx-node": "1.13.8",
     "tailwind-merge": "^3.7.0",
     "tinyld": "^1.3.4",
-    "unzipper": "^0.12.5",
-    "ws": "^8.22.0"
+    "unzipper": "^0.12.5"
   },
   "overrides": {
     "xml2js": "^0.6.2",
