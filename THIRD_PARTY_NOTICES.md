@@ -1160,7 +1160,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `style-to-js@1.1.21`: `MIT`, <https://github.com/remarkablemark/style-to-js>, licence text 99
 - `style-to-object@1.0.14`: `MIT`, <https://github.com/remarkablemark/style-to-object>, licence text 100
 - `tailwind-merge@3.7.0`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
-- `tar@7.5.22`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 96
+- `tar@7.5.24`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 96
 - `tiny-typed-emitter@2.1.0`: `MIT`, <https://github.com/binier/tiny-typed-emitter>, licence text 102
 - `tinyld@1.3.4`: `MIT`, <https://github.com/komodojp/tinyld>, licence text 103
 - `trim-lines@3.0.1`: `MIT`, <https://github.com/wooorm/trim-lines>, licence text 74
@@ -4860,7 +4860,7 @@ THE SOFTWARE.
 
 #### Licence text 96
 
-Used by `sax@1.4.4`, `tar@7.5.22`.
+Used by `sax@1.4.4`, `tar@7.5.24`.
 
 ```text
 # Blue Oak Model License
