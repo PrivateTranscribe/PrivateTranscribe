@@ -220,6 +220,12 @@ jobs:
       - name: Verify the official-build flag
         run: node scripts/verify-official-build.js dist/win-unpacked/resources/app.asar
 
+      # electron-updater checks an update's signature only when app-update.yml
+      # names a publisherName. Without it every installed copy would apply
+      # whatever the update feed serves.
+      - name: Verify the update publisher
+        run: node scripts/verify-update-publisher.js dist/win-unpacked/resources/app-update.yml
+
       # latest.yml names the installer the updater fetches, so it decides the
       # R2 keys. GitHub renames asset files with spaces, so the release copies
       # take electron-builder's own dashed name.
