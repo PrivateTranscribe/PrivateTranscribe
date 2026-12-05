@@ -46,7 +46,14 @@ export function classifyCleanupFailure(error: unknown): CleanupFailureKind | nul
   ) {
     return "auth";
   }
-  if (status === 429 || /\b429\b|rate.?limit|quota|too many requests/i.test(message)) {
+  if (
+    status === 429 ||
+    /\b429\b|rate.?limit|quota|too many requests/i.test(message) ||
+    // Claude Code's own limit messages, such as "You've hit your session limit · resets 3pm".
+    /you.ve (hit|reached) your|usage limit|out of (extra )?usage|usage credits|doesn.t include (extra )?usage|usage allocation|spend limit|credit balance (is )?too low/i.test(
+      message
+    )
+  ) {
     return "rate_limit";
   }
   if (/timed out|timeout/i.test(message)) return "timeout";
@@ -90,6 +97,13 @@ export function getCleanupFailureNotice(
       }
       return { title, description: `${label} refused the API key. Check it in AI Enhancement.` };
     case "rate_limit":
+      if (provider === "claude-code") {
+        return {
+          title,
+          description:
+            "Claude Code hit a usage limit. See claude.ai/settings/usage for when it resets.",
+        };
+      }
       return { title, description: `${label} is rate limiting you or is out of quota.` };
     case "timeout":
       return { title, description: `${label} did not answer in time.` };

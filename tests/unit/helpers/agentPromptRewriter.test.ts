@@ -233,6 +233,40 @@ describe("agent prompt rewriter", () => {
       expect(result.message).toBe("Not logged in");
     });
 
+    // Claude Code 2.1.337 signed out: exit 1, empty stderr, the reason in JSON on stdout.
+    it("reports the CLI's own reason from stdout on a non-zero exit", async () => {
+      const reply = JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        api_error: "no_credential",
+        result: "Not logged in · Please run /login",
+      });
+      const result = await makeRewriter({ STUB_EXIT: "1", STUB_REPLY: reply }).rewrite(RAMBLE);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toBe("exit");
+      expect(result.message).toBe("Not logged in · Please run /login");
+    });
+
+    it("prefers the stdout reason over stderr on a non-zero exit", async () => {
+      const reply = JSON.stringify({ is_error: true, result: "You've hit your session limit" });
+      const result = await makeRewriter({
+        STUB_EXIT: "1",
+        STUB_REPLY: reply,
+        STUB_STDERR: "some warning",
+      }).rewrite(RAMBLE);
+      expect(result.message).toBe("You've hit your session limit");
+    });
+
+    it("falls back to stderr when stdout on a non-zero exit has no reason", async () => {
+      const result = await makeRewriter({
+        STUB_EXIT: "1",
+        STUB_REPLY: JSON.stringify({ is_error: true, result: "  " }),
+        STUB_STDERR: "boom",
+      }).rewrite(RAMBLE);
+      expect(result.message).toBe("boom");
+    });
+
     it("reports stdout that is not JSON as bad output", async () => {
       const result = await makeRewriter({ STUB_REPLY: "not json at all" }).rewrite(RAMBLE);
       expect(result.ok).toBe(false);

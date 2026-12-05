@@ -64,6 +64,36 @@ test("Claude Code enhances both styles and the shared shortcut settings persist"
   await expect(page.getByTestId("cleanup-result")).toHaveCount(0);
 });
 
+test.describe("Claude Code that fails", () => {
+  // The stub fails as the real CLI does signed out: exit 1, empty stderr, and
+  // "Not logged in · Please run /login" in JSON on stdout.
+  test.use({
+    appEnv: {
+      PRIVATETRANSCRIBE_DIAG_DISABLE_AGENT_REWRITE: "",
+      PT_CONVERSE_CLAUDE_BIN: process.execPath,
+      PT_CONVERSE_CLAUDE_ARGS: JSON.stringify([
+        path.resolve(__dirname, "fixtures/claude-print-stub.cjs"),
+      ]),
+      CLAUDE_PRINT_STUB_EXIT: "1",
+    },
+  });
+
+  test("Try cleanup shows the CLI's own reason, not its exit code", async ({
+    controlPanel: page,
+  }) => {
+    await unlockTesterAccess(page);
+    await page.getByRole("button", { name: "AI Enhancement", exact: true }).click();
+    await page.getByRole("button", { name: "Enable AI enhancement", exact: true }).click();
+    await page.getByRole("combobox", { name: "Enhance using", exact: true }).click();
+    await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+    await page.getByRole("button", { name: "Try cleanup", exact: true }).click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Not logged in");
+    await expect(alert).not.toContainText("exit code");
+    await expect(page.getByTestId("cleanup-result")).toHaveCount(0);
+  });
+});
+
 test("Starter can still configure coding shortcuts without tester access", async ({
   controlPanel: page,
 }) => {

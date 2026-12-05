@@ -126,6 +126,25 @@ function cleanResult(raw) {
   return out;
 }
 
+const ERROR_DETAIL_CAP = 200;
+
+/**
+ * The CLI's own reason from an `is_error` reply, or null. A failed --print run
+ * exits 1 with an empty stderr and puts the reason in this JSON on stdout:
+ * signed out, CLI 2.1.337 prints `"result":"Not logged in · Please run /login"`.
+ */
+function cliErrorDetail(stdout) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(stdout || "").trim());
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || typeof parsed.result !== "string") return null;
+  const detail = parsed.result.trim();
+  return detail ? detail.slice(0, ERROR_DETAIL_CAP) : null;
+}
+
 class AgentPromptRewriter {
   /**
    * @param {object} [opts]
@@ -254,7 +273,9 @@ class AgentPromptRewriter {
       child.on("close", (code) => {
         if (settled) return;
         if (code !== 0) {
-          const detail = stderr.trim() ? stderr.trim().slice(0, 200) : `exit code ${code}`;
+          const detail =
+            cliErrorDetail(stdout) ||
+            (stderr.trim() ? stderr.trim().slice(0, ERROR_DETAIL_CAP) : `exit code ${code}`);
           finish(fail("exit", detail));
           return;
         }
@@ -271,11 +292,7 @@ class AgentPromptRewriter {
           return;
         }
         if (parsed.is_error) {
-          const detail =
-            typeof parsed.result === "string" && parsed.result.trim()
-              ? parsed.result.trim().slice(0, 200)
-              : "The CLI reported an error.";
-          finish(fail("exit", detail));
+          finish(fail("exit", cliErrorDetail(stdout) || "The CLI reported an error."));
           return;
         }
 
