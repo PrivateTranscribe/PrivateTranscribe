@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 - 2026-12-05
+
+### Changed
+
+- The app runs on Electron 45.2.1, up from 43.8.4.
 
 ### Fixed
 
@@ -15,23 +19,30 @@
 - In setup, "Try the graphics card again" tries the card at once. Before, after the card had failed once, it failed again straight away for up to 30 minutes, because the app waited before it tried the graphics card again on its own.
 - On the Correction Memory page, a correction the app could not save or delete shows why, and the words or the row stay. Before, a failed save cleared the fields as if it had worked, and a failed delete took the row away until the page reloaded.
 - A file you copied in File Explorer is still on the clipboard after a dictation is pasted, and after the Read Aloud shortcut reads your selection. Before, only the dictated text was left, or nothing at all after Read Aloud, so pasting no longer gave you the file.
+- Read Aloud reads right after its voice engine was restarted, for example after you deleted a voice model or a reading timed out. Before, the first reading after that could fail although the new engine was working.
 - A dictation that needs another Whisper model than the file being transcribed is refused, with the notice "A file is being transcribed". Before, it restarted the engine under the file, which then failed partway and lost what it had transcribed. This happened with English speaker labels, which run on their own model.
 - The dictation overlay reloads itself if its page crashes. Before, the hotkey did nothing until the app was restarted.
 - When setup cannot save your API keys, it stays open, so the next start shows setup again. Before, it marked itself finished first, and the next start skipped setup with the keys never saved.
+- When an API key cannot be saved, a notice says "Could not save the key. It works until you close the app." Before, every save looked like it worked, and the key was gone at the next start.
 - A settings import names a custom endpoint address it could not use, such as plain http:// to another PC, and refuses a recording volume or local AI idle shutdown outside what Settings allows. Before, the address was dropped while the import said everything was imported, and any number was taken.
 - If the program that watches your hotkey on Windows crashes, it is started again, up to twice, and after that a notice says so. Before, Hold and Both modes stopped working without a word. A hotkey that program cannot watch now gets a notice too.
 - When AI cleanup is on and a dictation is pasted without it, a notice says why, such as a refused API key or no connection, once for each kind of problem. Only the key of the provider you chose counts now. Before, a key for another provider made cleanup look ready, and dictations were pasted raw with no word why.
 - "Update correction" on the Correction Memory page replaces the old target. Before, both stayed in the list, and the old one could keep winning.
+- A correction whose new words hold a $ sign is written exactly as you typed it. Before, "$$" became "$", and "$&" or "$'" put other words from the dictation in its place.
 - A model or engine download survives a dropped connection at its very start. Before, one network blip in the first request failed the whole download, though a blip later on was retried.
+- A model download that was cancelled, or stopped by quitting the app, while its file was being checked finishes on the next try. Before, it failed with "HTTP 416", deleted the downloaded file and had to start over.
 - The GPU engine card shows the error and offers the download again when a download fails or is cancelled, also one started elsewhere. Before, it said "Downloading" until you left Settings.
 - The Action Engine no longer offers "Switch dictation mode" or the "Switch to Push-to-Talk" template, which never switched anything. Actions of that type you already saved still show.
 - Deleting the Whisper model you dictate with no longer switches dictation to the English-only speaker model.
 - A local AI model that does not finish loading within a minute is shut down. Before, it kept running in the background and held its memory until the next cleanup or until you quit the app.
 - Deleting the local AI model in use, or all local AI models, shuts the model down first. Before, the model kept running in the background from a file that was gone.
+- The local AI model no longer keeps running in the background after you quit the app. Before, this happened when its server was slow to stop, or when two cleanups started it at the same moment.
+- Quitting the app while the Whisper engine is still starting no longer leaves an engine running after the app has closed.
 - With the assistant name field cleared, the AI answers to "PrivateTranscribe", the name the AI Enhancement page shows. Before, it answered only to "Assistant".
 - Claude Code is found when you installed it with npm or WinGet, and Check again finds it when you installed it while the app was open. Before, only the native installer worked, and only after a restart.
 - When Claude Code is missing, AI Enhancement links to its install page and says the Claude desktop app alone is not enough. A dictation that could not be cleaned up says Claude Code was not found or is not signed in, instead of "returned an error" or "refused the API key".
 - The Dictionary page opens when the saved word list holds an entry that is not a word, such as one from an edited settings file. Before, the whole control panel showed "Something went wrong", and an import could save such an entry.
+- A Dictionary word that ends in æ, ø or å, such as Bodø, is now written the way you saved it. Before, it was never matched, and a saved word could change part of a longer word: with "Kim" in the Dictionary, "kimære" became "Kimære".
 - On the Action Engine page, an action you are testing stays locked while you test another one. Before, pressing Run on a second action unlocked the first while it was still running, so it could be started twice.
 - On the Dictionary page, the dialog for "Clear all" names its button "Clear All". Before, it said "Confirm", so the button did not say that it deletes every word.
 - When Parakeet fails its speed test, dictation goes back to the Whisper model you had. Before, it switched to the model picked for your PC, even when that model was not downloaded, so the next dictation failed.
