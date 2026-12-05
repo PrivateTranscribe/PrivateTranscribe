@@ -47,6 +47,10 @@
 - On the Dictionary page, the dialog for "Clear all" names its button "Clear All". Before, it said "Confirm", so the button did not say that it deletes every word.
 - When Parakeet fails its speed test, dictation goes back to the Whisper model you had. Before, it switched to the model picked for your PC, even when that model was not downloaded, so the next dictation failed.
 
+### Security
+
+- The app no longer includes the ws library. The app never used it, and the version it carried had a published security advisory.
+
 ## 0.26.2 - 2026-11-13
 
 ### Fixed
