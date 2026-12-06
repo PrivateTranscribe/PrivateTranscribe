@@ -217,8 +217,16 @@ would otherwise reach every GPU user:
 - `GpuBinaryManager.verifyCudaEngine()` asks Windows (`Get-AuthenticodeSignature`,
   one PowerShell call) for the signature of the exe and every DLL in
   `%APPDATA%\PrivateTranscribe\bin`. The engine files must be `Valid` with
-  `CN=Julsgaard Products`; the Visual C++ runtime files the app provides must be
-  `Valid` with `O=Microsoft Corporation`.
+  `CN=Julsgaard Products`.
+- A Visual C++ runtime file identical to the app's own copy in `resources/bin` is
+  trusted without asking Windows. Any other runtime file must be `Valid` with
+  `O=Microsoft Corporation`. A dev build on a PC without Visual Studio copies
+  System32's runtime, which only a Windows catalog signs, and a Windows update can
+  drop that catalog entry; release builds ship Visual Studio's Authenticode copies.
+- The PowerShell script uses cmdlets and property reads only, so it also answers
+  under Constrained Language Mode (WDAC and AppLocker PCs). A unit test runs it
+  locked down. Keep it that way: no `[Console]` setters, `.ToString()` or
+  `[pscustomobject]` casts.
 - `whisperServer.js` runs it before every CUDA spawn, after `provideCudaRuntime()`.
   An engine that fails is never spawned: dictation falls back to the CPU engine
   with fallback kind `unsigned_engine`, which does not retry on a timer, and the

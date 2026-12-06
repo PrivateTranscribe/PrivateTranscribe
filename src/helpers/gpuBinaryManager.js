@@ -75,15 +75,47 @@ const SIGNATURE_CHECK_TIMEOUT_MS = 120_000;
 // quotes, so no file name can end up parsed as PowerShell. One JSON line per
 // file: PowerShell 5.1 serialises an array as {value, Count} in some cases.
 // Its ConvertFrom-Json also emits a JSON array as one item, so it is unrolled.
+// Cmdlets and property reads only: PCs under WDAC or AppLocker run PowerShell
+// in Constrained Language Mode, which refuses .NET setters, method calls and
+// casts such as [pscustomobject]. So the status arrives as its enum number.
 const SIGNATURE_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
-  "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
   "$files = @($env:PT_ENGINE_FILES | ConvertFrom-Json | ForEach-Object { $_ })",
-  "foreach ($f in $files) { $s = Get-AuthenticodeSignature -LiteralPath $f; " +
-    "$subject = $null; if ($s.SignerCertificate) { $subject = $s.SignerCertificate.Subject }; " +
-    "[pscustomobject]@{ status = $s.Status.ToString(); subject = $subject } | " +
+  "foreach ($f in $files) { Get-AuthenticodeSignature -LiteralPath $f | " +
+    "Select-Object @{ n = 'status'; e = { $_.Status } }, " +
+    "@{ n = 'subject'; e = { $_.SignerCertificate.Subject } } | " +
     "ConvertTo-Json -Compress }",
 ].join("; ");
+
+// System.Management.Automation.SignatureStatus, in enum order.
+const SIGNATURE_STATUS_NAMES = [
+  "Valid",
+  "UnknownError",
+  "NotSigned",
+  "HashMismatch",
+  "NotTrusted",
+  "NotSupportedFileFormat",
+  "Incompatible",
+];
+
+/** One line of the script's output as `{ status, subject }`, status by name. */
+function readSignatureLine(line) {
+  const { status, subject } = JSON.parse(line);
+  return {
+    status:
+      typeof status === "number" ? SIGNATURE_STATUS_NAMES[status] || `Status${status}` : status,
+    subject: subject ?? null,
+  };
+}
+
+async function sameBytes(a, b) {
+  try {
+    const [left, right] = await Promise.all([fsp.readFile(a), fsp.readFile(b)]);
+    return left.equals(right);
+  } catch {
+    return false;
+  }
+}
 
 // One verdict per set of engine files, shared by every GpuBinaryManager in the
 // process: Settings and the server each hold their own instance.
@@ -409,7 +441,7 @@ class GpuBinaryManager {
               .split(/\r?\n/)
               .map((line) => line.trim())
               .filter(Boolean)
-              .map((line) => JSON.parse(line));
+              .map(readSignatureLine);
             if (results.length !== filePaths.length) {
               throw new Error(`expected ${filePaths.length} signatures, got ${results.length}`);
             }
@@ -494,8 +526,22 @@ class GpuBinaryManager {
     return signatureState.verdict;
   }
 
-  async _checkEngineSignatures(files) {
+  async _checkEngineSignatures(engineFiles) {
     const started = Date.now();
+    // A runtime file identical to the app's own copy is the file the signed
+    // installer shipped. Windows is not asked about it: a dev build without
+    // Visual Studio ships System32's copies, which only a Windows catalog
+    // signs, and an update can drop that catalog entry.
+    const bundledDir = this.getBundledBinDir();
+    const files = [];
+    for (const file of engineFiles) {
+      const name = path.basename(file);
+      const shipped =
+        VC_RUNTIME_NAMES.has(name.toLowerCase()) &&
+        (await sameBytes(file, path.join(bundledDir, name)));
+      if (!shipped) files.push(file);
+    }
+
     let signatures;
     try {
       signatures = await this.readAuthenticodeSignatures(files);
@@ -539,6 +585,7 @@ class GpuBinaryManager {
 
     debugLogger.info("GpuBinaryManager: CUDA engine signatures verified", {
       files: files.length,
+      shippedRuntime: engineFiles.length - files.length,
       ms: Date.now() - started,
     });
     return { ok: true };
@@ -981,3 +1028,5 @@ GpuBinaryManager._resetSignatureStateForTests = () => {
 };
 
 module.exports = GpuBinaryManager;
+module.exports.SIGNATURE_SCRIPT = SIGNATURE_SCRIPT;
+module.exports.readSignatureLine = readSignatureLine;
