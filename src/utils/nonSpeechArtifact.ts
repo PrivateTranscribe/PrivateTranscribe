@@ -28,9 +28,11 @@ const NO_WORDS = /^[^\p{L}\p{N}]+$/u;
 
 /**
  * Subtitle credits. These are unmistakable: the phrasing only exists because
- * the training data ended with it, and no dictation produces one. Matched
- * against the whole transcript, so a sentence that merely mentions subtitles
- * is untouched.
+ * the training data ended with it, and no dictation produces one. A
+ * transcript is dropped only when every sentence in it is a credit, so a
+ * sentence that merely mentions subtitles is untouched. A credit after real
+ * speech is removed earlier, in the main process, by `stripTrailingCredit` in
+ * `subtitleCredit.js`; keep the languages of the two lists in step.
  */
 const CREDIT_LINES: RegExp[] = [
   /^subtitle(s|d)?\s+(by|from|provided by)\b/,
@@ -41,9 +43,38 @@ const CREDIT_LINES: RegExp[] = [
   /^sous-titres\b/,
   /^untertitel\b/,
   /^tekstet av\b/,
-  /^undertekster af\b/,
+  /^svensktextning\b/,
+  /^copyright\s+(wdr|zdf|swr)\b/,
   /^字幕/,
 ];
+
+/**
+ * Credit openings that are also everyday Danish and Swedish: "Danske tekster
+ * af høj kvalitet" is speech, "Danske tekster af Nicolai Winther" is a
+ * credit. These count only when a short name follows, every word of it
+ * capitalised or a number.
+ */
+const NAMED_CREDIT_OPENINGS: RegExp[] = [
+  /^(danske\s+)?(under)?tekster af\s+/,
+  /^svensk\s+text(ning)?\s+av\s+/,
+];
+const MAX_CREDIT_NAME_WORDS = 6;
+
+const isCreditSentence = (sentence: string) => {
+  const lower = sentence.toLowerCase();
+  if (CREDIT_LINES.some((pattern) => pattern.test(lower))) return true;
+  for (const opening of NAMED_CREDIT_OPENINGS) {
+    const match = opening.exec(lower);
+    if (!match) continue;
+    const name = sentence.slice(match[0].length).split(" ").filter(Boolean);
+    return (
+      name.length > 0 &&
+      name.length <= MAX_CREDIT_NAME_WORDS &&
+      name.every((word) => /^[\p{Lu}\p{N}]/u.test(word))
+    );
+  }
+  return false;
+};
 
 /**
  * Phrases whisper emits in place of silence.
@@ -86,15 +117,17 @@ const STOCK_PHRASES = new Set([
  */
 export const STOCK_PHRASE_MIN_DURATION_SECONDS = 4;
 
-/** Strip the punctuation and casing that separate "Thank you." from "thank you". */
-const normalize = (text: string) =>
+/** Strip the punctuation around a sentence and collapse its white space. */
+const tidy = (text: string) =>
   text
     .trim()
-    .toLowerCase()
     .replace(/^["'“”‘’\-–—\s]+/, "")
     .replace(/[.!?,;:…"'“”‘’\-–—\s]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
+
+/** Strip the punctuation and casing that separate "Thank you." from "thank you". */
+const normalize = (text: string) => tidy(text).toLowerCase();
 
 export interface NonSpeechArtifactCheck {
   isArtifact: boolean;
@@ -121,7 +154,13 @@ export function classifyNonSpeechArtifact(
   }
 
   const normalized = normalize(trimmed);
-  if (CREDIT_LINES.some((pattern) => pattern.test(normalized))) {
+  // The credit patterns look at how a sentence opens, so each sentence is
+  // checked on its own. A credit followed by real speech is speech.
+  const sentences = tidy(trimmed)
+    .split(/(?<=[.!?…])\s+/u)
+    .map(tidy)
+    .filter(Boolean);
+  if (sentences.length > 0 && sentences.every(isCreditSentence)) {
     return { isArtifact: true, reason: "subtitle-credit" };
   }
 

@@ -24,12 +24,34 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
     "Transcription by ESO, translated by —",
     "Sous-titres réalisés par la communauté d'Amara.org",
     "Undertekster af Nicolai Winther",
+    // Real Danish dictations ended with this one.
+    "Danske tekster af Nicolai Winther.",
+    "Tekster af Nicolai Winther",
+    "Svensk text av Nicolai Winther",
+    "Copyright WDR 2021",
   ])("drops the subtitle credit %s", (text) => {
     expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
   });
 
   test("keeps a real sentence that happens to mention subtitles", () => {
     expect(check("Can you add subtitles by Friday please?")).toMatchObject({ isArtifact: false });
+  });
+
+  test("drops a transcript that is two credits", () => {
+    expect(
+      check("Danske tekster af Nicolai Winther. Subtitles by the Amara.org community.")
+    ).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test.each([
+    "Danske tekster af Nicolai Winther. Vi ses i morgen klokken ti.",
+    "Subtitles by the Amara.org community. Then I pushed the fix.",
+    // Everyday Danish that opens like a credit, without a name after it.
+    "Danske tekster af høj kvalitet er svære at lave.",
+    "Undertekster af den slags skal vi have mange af.",
+    "Tekster af og til lidt for meget",
+  ])("keeps real speech that opens like or follows a credit: %s", (text) => {
+    expect(check(text)).toMatchObject({ isArtifact: false });
   });
 
   test("keeps a transcript that merely contains an annotation", () => {
