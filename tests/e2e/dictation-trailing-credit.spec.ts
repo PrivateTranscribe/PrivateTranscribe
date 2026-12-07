@@ -1,0 +1,269 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { expect, test } from "./fixtures/electron-app";
+import {
+  catchInstance,
+  configureLocalWhisperDictation,
+  endLeftoverEngines,
+  historyTexts,
+  readMainLog,
+  recordPastes,
+  recordingHalo,
+  tapMainLog,
+  toggleDictation,
+} from "./fixtures/app-drive";
+import { evidenceDir } from "./fixtures/evidence";
+import { startStubServer } from "./fixtures/local-stub-server";
+
+/**
+ * Whisper writes a subtitle credit over the silence that ends a dictation:
+ * "Det er fint. Danske tekster af Nicolai Winther." Danish
+ * dictations ended with that line. The app now drops a final segment that
+ * starts after the detected speech end, and a final sentence that is a credit.
+ *
+ * The real engine will not write a credit on cue, so the first part plays the
+ * engine's answer with a stand-in, behind the app's own speech detection,
+ * request and history. The second part is opt-in and runs the real engine on
+ * Danish and mixed Danish-English clips that end in silence, to show those
+ * transcripts lose nothing but invented tail text.
+ */
+
+const BANANA_WAV = path.resolve(__dirname, "..", "fixtures", "dictation", "banana.wav");
+const SPOKEN = "I put the banana in my backpack yesterday.";
+// banana.wav is 5.9 s: speech from 0.4 s to 3.4 s, then silence. Stop before
+// Chromium loops the file.
+const BANANA_RECORD_MS = 5200;
+
+async function dictate(app: ElectronApplication, overlay: Page, recordMs: number) {
+  await toggleDictation(app);
+  await expect(recordingHalo(overlay)).toHaveCount(1, { timeout: 30_000 });
+  await overlay.waitForTimeout(recordMs);
+  await toggleDictation(app);
+  await expect(recordingHalo(overlay)).toHaveCount(0, { timeout: 120_000 });
+}
+
+async function nextHistoryText(panel: Page, count: number): Promise<string> {
+  let texts: string[] = [];
+  await expect
+    .poll(
+      async () => {
+        texts = await historyTexts(panel);
+        return texts.length;
+      },
+      { timeout: 120_000 }
+    )
+    .toBe(count);
+  return texts[0];
+}
+
+/** Length of the audio in a multipart request the app posted, in seconds. */
+function postedSeconds(body: Buffer): number {
+  const riff = body.indexOf(Buffer.from("RIFF"));
+  const data = body.indexOf(Buffer.from("data"), riff + 12);
+  if (riff < 0 || data < 0) throw new Error("no WAV in the request");
+  return body.readUInt32LE(data + 4) / 32000;
+}
+
+test.describe("subtitle credit after a dictation, engine answer played by a stand-in", () => {
+  test.use({
+    appEnv: { WHISPER_FORCE_CPU: "true" },
+    seedRealWhisperModels: ["base"],
+    fakeAudioCaptureFile: BANANA_WAV,
+  });
+
+  const leftoverPids: Array<number | null | undefined> = [];
+  test.afterEach(() => endLeftoverEngines(leftoverPids.splice(0)));
+
+  test("pastes the speech and drops the credit Whisper wrote after it", async ({
+    electronApp,
+    overlayWindow,
+    controlPanel,
+  }) => {
+    test.setTimeout(300_000);
+    await catchInstance(electronApp, {
+      key: "whisperServer",
+      modulePath: "src/helpers/whisperServer.js",
+      method: "start",
+    });
+    await recordPastes(electronApp);
+    await tapMainLog(electronApp);
+    await configureLocalWhisperDictation(overlayWindow);
+
+    // A real dictation first, so the engine is up and the app is using it.
+    await dictate(electronApp, overlayWindow, BANANA_RECORD_MS);
+    const real = await nextHistoryText(controlPanel, 1);
+    expect(real.toLowerCase()).toContain("banana");
+    const live = () =>
+      electronApp.evaluate(() => {
+        const manager = (globalThis as unknown as { __ptE2eLive: Record<string, any> })
+          .__ptE2eLive.whisperServer;
+        return { port: manager.port as number, pid: (manager.process?.pid ?? null) as number };
+      });
+    const { port: realPort, pid } = await live();
+    leftoverPids.push(pid);
+
+    // Each answer below is what whisper-server sends back, shaped like its
+    // verbose_json: segment texts open with a space, the text breaks lines.
+    const answers: Array<(seconds: number) => Array<[number, string]>> = [
+      // The credit as its own segment, over the padding after speech.
+      (seconds) => [
+        [0, ` ${SPOKEN}`],
+        [seconds - 0.2, " Danske tekster af Nicolai Winther."],
+      ],
+      // The credit inside the last segment, after a full stop.
+      () => [[0, ` ${SPOKEN} Subtitles by the Amara.org community`]],
+      // The same words before real speech are speech, and stay.
+      () => [[0, ` Danske tekster af Nicolai Winther. ${SPOKEN}`]],
+      // A closing no credit list knows, over the padding after speech. Only
+      // the speech end catches this one.
+      (seconds) => [
+        [0, ` ${SPOKEN}`],
+        [seconds - 0.2, " Sådan."],
+      ],
+    ];
+    let answerIndex = 0;
+    const engine = await startStubServer((request, reply) => {
+      if (request.method !== "POST") return reply.json({ status: "ok" });
+      const seconds = postedSeconds(request.body);
+      const segments = answers[answerIndex](seconds).map(([start, text]) => ({
+        start,
+        end: Math.min(seconds, start + 3),
+        text,
+      }));
+      reply.json({
+        text: segments.map((segment) => `${segment.text}\n`).join(""),
+        segments,
+        language: "english",
+        detected_language: "english",
+        detected_language_probability: 0.99,
+      });
+    });
+
+    const results: Record<string, unknown>[] = [];
+    try {
+      await electronApp.evaluate((_electron, port) => {
+        (
+          globalThis as unknown as { __ptE2eLive: Record<string, any> }
+        ).__ptE2eLive.whisperServer.port = port;
+      }, engine.port);
+
+      for (answerIndex = 0; answerIndex < answers.length; answerIndex++) {
+        await dictate(electronApp, overlayWindow, BANANA_RECORD_MS);
+        const text = await nextHistoryText(controlPanel, answerIndex + 2);
+        results.push({ answer: answerIndex, text });
+      }
+      const posts = engine.requests.filter((request) => request.method === "POST");
+      results.push({ postedSeconds: posts.map((request) => postedSeconds(request.body)) });
+      results.push({
+        removals: (await readMainLog(electronApp))
+          .filter((line) => line.message.startsWith("Removed text Whisper wrote"))
+          .map((line) => line.detail),
+      });
+    } finally {
+      await electronApp
+        .evaluate((_electron, port) => {
+          (
+            globalThis as unknown as { __ptE2eLive: Record<string, any> }
+          ).__ptE2eLive.whisperServer.port = port;
+        }, realPort)
+        .catch(() => {});
+      await engine.close();
+      const dir = evidenceDir("dictation-trailing-credit");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "stand-in.json"),
+        JSON.stringify({ real, results }, null, 2)
+      );
+    }
+
+    expect(results[0]).toMatchObject({ text: SPOKEN });
+    expect(results[1]).toMatchObject({ text: SPOKEN });
+    expect(results[2]).toMatchObject({ text: `Danske tekster af Nicolai Winther. ${SPOKEN}` });
+    expect(results[3]).toMatchObject({ text: SPOKEN });
+  });
+});
+
+/**
+ * Opt-in: the real engine on clips that end in silence. Point
+ * PT_TRAILING_CREDIT_CLIPS at a folder of 16 kHz mono WAVs; each is dictated
+ * once with the Turbo model on the GPU and auto-detected language, and its
+ * text written to test-results/dictation-trailing-credit/. Run once on this
+ * change and once with it reversed, and compare.
+ */
+const clipsDir = process.env.PT_TRAILING_CREDIT_CLIPS || "";
+const clips = clipsDir
+  ? fs
+      .readdirSync(clipsDir)
+      .filter((file) => file.endsWith(".wav"))
+      .map((file) => path.join(clipsDir, file))
+  : [];
+
+for (const clip of clips) {
+  test.describe(`real engine on ${path.basename(clip)}`, () => {
+    test.use({
+      seedRealWhisperModels: ["turbo"],
+      seedCudaEngine: true,
+      fakeAudioCaptureFile: clip,
+    });
+
+    test("transcribes the clip and records its text", async ({
+      electronApp,
+      overlayWindow,
+      controlPanel,
+    }) => {
+      const wav = fs.readFileSync(clip);
+      const seconds = (wav.length - 44) / 32000;
+      test.setTimeout(300_000);
+      await recordPastes(electronApp);
+      await tapMainLog(electronApp);
+      await controlPanel.evaluate(() => {
+        for (const [key, value] of Object.entries({
+          useLocalWhisper: "true",
+          localTranscriptionProvider: "whisper",
+          whisperModel: "turbo",
+          preferredLanguage: "auto",
+          whisperForceCpu: "false",
+          useReasoningModel: "false",
+          autoPaste: "true",
+          copyToClipboard: "false",
+          enableCorrectionLearning: "false",
+          enablePhraseCorrectionLearning: "false",
+          actionEngineEnabled: "false",
+          audioFeedback: "false",
+          successConfirmation: "false",
+          customDictionary: "[]",
+        }))
+          localStorage.setItem(key, value);
+      });
+      await overlayWindow.reload({ waitUntil: "domcontentloaded" });
+      await expect(overlayWindow.getByRole("button", { name: "Dictation overlay" })).toBeVisible();
+
+      // Stop in the final silence, before Chromium loops the file.
+      await dictate(electronApp, overlayWindow, Math.floor((seconds - 0.7) * 1000));
+      const text = await nextHistoryText(controlPanel, 1);
+      const log = await readMainLog(electronApp);
+      const dir = evidenceDir("dictation-trailing-credit");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, `${path.basename(clip, ".wav")}-${process.env.PT_RUN_LABEL || "run"}.json`),
+        JSON.stringify(
+          {
+            clip: path.basename(clip),
+            seconds,
+            text,
+            prepared: log
+              .filter((line) => line.message === "Prepared dictation speech")
+              .map((line) => line.detail),
+            removals: log
+              .filter((line) => line.message.startsWith("Removed text Whisper wrote"))
+              .map((line) => line.detail),
+          },
+          null,
+          2
+        )
+      );
+      expect(text.trim().length).toBeGreaterThan(0);
+    });
+  });
+}

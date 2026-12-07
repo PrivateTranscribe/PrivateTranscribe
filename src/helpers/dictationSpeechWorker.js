@@ -22,7 +22,13 @@ function prepare(workerData) {
     }
     const result = prepareSpeechPcm(pcm, regions);
     const output = Uint8Array.from(result.pcm);
-    return { ok: true, pcm: output, mode: result.mode, regions: result.regions };
+    return {
+      ok: true,
+      pcm: output,
+      mode: result.mode,
+      regions: result.regions,
+      speechEndSample: result.speechEndSample,
+    };
   } catch (error) {
     return { ok: false, error: error?.message || "Speech detection failed" };
   }

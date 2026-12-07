@@ -25,6 +25,8 @@ describe("dictation speech boundaries", () => {
     expect(prepared.mode).toBe("tail");
     expect(prepared.pcm.length).toBe(9.5 * SR * 2);
     expect(prepared.pcm.equals(pcm.subarray(0, 9.5 * SR * 2))).toBe(true);
+    // The tail keeps the original timing, so speech ends where it did.
+    expect(prepared.speechEndSample).toBe(9 * SR);
   });
   it("merges padded overlaps so one word cannot be copied twice", () => {
     const pcm = audio(15);
@@ -38,6 +40,8 @@ describe("dictation speech boundaries", () => {
     expect(
       prepared.pcm.subarray(0, 6 * SR * 2).equals(pcm.subarray(0.5 * SR * 2, 6.5 * SR * 2))
     ).toBe(true);
+    // Speech ended at 6 s; the copy starts at 0.5 s.
+    expect(prepared.speechEndSample).toBe(5.5 * SR);
   });
   it("retains padded speech on both sides of a long pause", () => {
     const pcm = audio(20);
@@ -53,6 +57,9 @@ describe("dictation speech boundaries", () => {
     ]);
     expect(prepared.mode).toBe("cleanup");
     expect(prepared.pcm.equals(expected)).toBe(true);
+    // 3 s of the first region, 0.5 s of added silence, then 15.5 s to 19 s of
+    // the second: speech ends 7 s into the prepared audio.
+    expect(prepared.speechEndSample).toBe(7 * SR);
   });
   it.each([
     { start: -1, end: SR },
@@ -88,6 +95,10 @@ describe("bundled speech detector", () => {
     expect(result.available).toBe(true);
     expect(result.regions).toBeGreaterThan(0);
     expect(result.pcm.length).toBeGreaterThan(3 * SR * 2);
+    // The speech end crosses the process boundary and lies inside the audio.
+    expect(Number.isInteger(result.speechEndSample)).toBe(true);
+    expect(result.speechEndSample).toBeGreaterThan(0);
+    expect(result.speechEndSample).toBeLessThanOrEqual(result.pcm.length / 2);
   });
   it("falls back when the model is absent or invalid", async () => {
     expect(await prepareDictationSpeech(audio(1), { modelPath: null })).toMatchObject({

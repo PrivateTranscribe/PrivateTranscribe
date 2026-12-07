@@ -114,6 +114,9 @@ function prepareDictationSpeech(
         pcm: Buffer.from(message.pcm),
         mode: message.mode,
         regions: message.regions,
+        ...(Number.isInteger(message.speechEndSample)
+          ? { speechEndSample: message.speechEndSample }
+          : {}),
       },
   });
 }

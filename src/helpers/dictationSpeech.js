@@ -10,6 +10,9 @@ const MODEL_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09c
 function prepareSpeechPcm(pcm, speechRegions) {
   const sampleCount = pcm.length / 2;
   const regions = [];
+  // The last sample the detector heard as speech, before padding. Whisper text
+  // that starts past this point in the prepared audio was not spoken.
+  let lastSpeechEnd = 0;
   for (const { start, end } of speechRegions) {
     if (
       !Number.isInteger(start) ||
@@ -19,6 +22,7 @@ function prepareSpeechPcm(pcm, speechRegions) {
       end > sampleCount
     )
       throw new Error("Invalid speech detector boundaries");
+    lastSpeechEnd = Math.max(lastSpeechEnd, end);
     const region = [
       Math.max(0, start - PADDING_SAMPLES),
       Math.min(sampleCount, end + PADDING_SAMPLES),
@@ -39,8 +43,18 @@ function prepareSpeechPcm(pcm, speechRegions) {
   if (!hasLongGap && !hasNoiseTail) {
     // Even a short breath after speech can seed a closing phrase. Always use
     // the detected endpoint; leave the volume and internal timing intact here.
-    return { pcm: pcm.subarray(0, end * 2), mode: "tail", regions: regions.length };
+    return {
+      pcm: pcm.subarray(0, end * 2),
+      mode: "tail",
+      regions: regions.length,
+      speechEndSample: lastSpeechEnd,
+    };
   }
+  // Rejoined, each region is followed by a block of added silence. The last
+  // region's speech ends before its own padding and that final block.
+  const lastRegionEnd =
+    regions.reduce((sum, [start, stop]) => sum + stop - start, 0) +
+    (regions.length - 1) * PADDING_SAMPLES;
   return {
     pcm: Buffer.concat(
       regions.flatMap(([start, stop]) => [
@@ -50,6 +64,7 @@ function prepareSpeechPcm(pcm, speechRegions) {
     ),
     mode: "cleanup",
     regions: regions.length,
+    speechEndSample: lastRegionEnd - (end - lastSpeechEnd),
   };
 }
 
