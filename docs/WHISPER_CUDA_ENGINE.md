@@ -216,28 +216,48 @@ would otherwise reach every GPU user:
 
 - `GpuBinaryManager.verifyCudaEngine()` asks Windows (`Get-AuthenticodeSignature`,
   one PowerShell call) for the signature of the exe and every DLL in
-  `%APPDATA%\PrivateTranscribe\bin`. The engine files must be `Valid` with
-  `CN=Julsgaard Products`.
+  `%APPDATA%\PrivateTranscribe\bin`, symbolic links included. PowerShell returns
+  each signer's certificate bytes, and Node's `X509Certificate` parses them
+  (`src/helpers/authenticodeSigner.js`). An engine file must be `Valid`, its
+  subject must hold exactly one `CN` and one `O` of `Julsgaard Products` and
+  `C=DK`, and its issuer must be Microsoft's Artifact Signing CA
+  (`CN=Microsoft ID Verified CS …`, `O=Microsoft Corporation`). A subject string
+  is never matched with `-like` or split on commas: a quoted `OU` can hold
+  `CN=Julsgaard Products`. The release workflows check their own signatures with
+  the same rule through `scripts/check-signer.js`.
 - A Visual C++ runtime file identical to the app's own copy in `resources/bin` is
-  trusted without asking Windows. Any other runtime file must be `Valid` with
-  `O=Microsoft Corporation`. A dev build on a PC without Visual Studio copies
-  System32's runtime, which only a Windows catalog signs, and a Windows update can
-  drop that catalog entry; release builds ship Visual Studio's Authenticode copies.
+  trusted without asking Windows. Any other runtime file must be `Valid`, with
+  `O=Microsoft Corporation` in both subject and issuer. A dev build on a PC
+  without Visual Studio copies System32's runtime, which only a Windows catalog
+  signs, and a Windows update can drop that catalog entry; release builds ship
+  Visual Studio's Authenticode copies.
 - The PowerShell script uses cmdlets and property reads only, so it also answers
-  under Constrained Language Mode (WDAC and AppLocker PCs). A unit test runs it
-  locked down. Keep it that way: no `[Console]` setters, `.ToString()` or
-  `[pscustomobject]` casts.
+  under Constrained Language Mode (WDAC and AppLocker PCs). A unit test runs the
+  app's own command locked down. Keep it that way: no `[Console]` setters,
+  `.ToString()` or `[pscustomobject]` casts. The app removes `PSModulePath` before
+  it spawns: with PowerShell 7's modules on it (GitHub's runners), the cmdlet's
+  module fails to load (electron-builder#7127).
 - `whisperServer.js` runs it before every CUDA spawn, after `provideCudaRuntime()`.
-  An engine that fails is never spawned: dictation falls back to the CPU engine
-  with fallback kind `unsigned_engine`, which does not retry on a timer, and the
-  toasts and the Settings card ask for a reinstall. `engine_check_failed` (Windows
-  could not be asked) retries on the normal backoff.
-- The full check reads about 1 GB and takes about five seconds. The verdict is kept
-  in memory, keyed on each file's path, size and modified time, and the startup
-  path in `main.js` starts it in the background, so a dictation rarely waits on it.
-- Install runs the same check after extracting and refuses a package that fails.
-  It also deletes engine libraries the new package does not carry, since a stale
-  unsigned DLL from an older engine would otherwise fail the check for good.
+  Only a passing check starts the engine. Otherwise dictation falls back to the
+  CPU engine with one of three fallback kinds:
+  - `unsigned_engine`: Windows says a file is `NotSigned` or `HashMismatch`, or a
+    valid signature comes from another signer. No retry timer; the toast and the
+    Settings card ("Not verified") ask for a reinstall.
+  - `engine_check_failed`: Windows could not finish (`NotTrusted`,
+    `UnknownError` and the rest, for example an offline PC without the signing
+    root), or PowerShell gave no usable answer. Normal retry backoff.
+  - `engine_check_blocked`: the PC will not run Windows PowerShell (AppLocker or
+    WDAC refuse the spawn, or a policy message on stderr). No retry timer; the
+    card says "Check blocked" and that an administrator can allow it.
+- The full check reads about 1 GB and takes about five seconds. A definite
+  verdict is kept in memory, keyed on each file's path, size and modified time,
+  and the startup path in `main.js` starts it in the background, so a dictation
+  rarely waits on it.
+- Install runs the same check after extracting. It deletes the package only on
+  `unsigned_engine`; on the other two kinds it keeps the files, since the pinned
+  hash already proved them, and the check runs again before the first start.
+  Install also deletes engine libraries the new package does not carry. v0.0.8
+  to v0.0.10 ship the same nine names, so this only catches a foreign DLL.
 - An engine of `v0.0.9` or older is never started: its version file does not
   match `BINARY_VERSION`, so the startup auto-update replaces it first and the
   card says "Update available" until it has.

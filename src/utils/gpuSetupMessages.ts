@@ -55,7 +55,10 @@ export function describeGpuCheckFailure(start: StartResult, engine: EngineStatus
     return "The GPU engine on this PC failed its signature check, so it was not started. Download the engine again.";
   }
   if (diagnostic?.kind === "engine_check_failed") {
-    return "Windows could not check the GPU engine's signature, so it was not started. Try again in a moment.";
+    return "Windows could not finish checking the GPU engine's signature, so it was not started. Try again later; it can take Windows a while to update its certificates.";
+  }
+  if (diagnostic?.kind === "engine_check_blocked") {
+    return "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine was not started.";
   }
   if (diagnostic?.kind === "missing_dll_or_runtime") {
     return "A file the GPU engine needs is missing. Downloading the engine again usually fixes this.";
@@ -89,7 +92,14 @@ export function describeEngineFallback(kind?: string | null): {
     return {
       title: "Transcribing on CPU",
       description:
-        "Windows could not check the GPU engine's signature, so it was not started. Dictation still works, just slower. The check runs again shortly.",
+        "Windows could not finish checking the GPU engine's signature, so it was not started. Dictation still works, just slower. The check runs again later.",
+    };
+  }
+  if (kind === "engine_check_blocked") {
+    return {
+      title: "GPU check cannot run on this PC",
+      description:
+        "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. Dictation continues on CPU, just slower. An administrator can allow Windows PowerShell to restore GPU speed.",
     };
   }
   if (kind === "blocked_by_os") {

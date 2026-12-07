@@ -1035,8 +1035,12 @@ class WhisperServerManager {
       const blockedByPolicy =
         !untrusted && this.isBlockedByWindowsPolicyFailure(error, serverBinary);
       // A file that fails the check stays failed until the engine is installed
-      // again. A check Windows could not run may work on the next retry.
-      const unsignedEngine = untrusted && error.engineCheckKind === "unsigned_engine";
+      // again, and a PC that will not run PowerShell stays that way. A check
+      // Windows could not finish may work on the next retry.
+      const noRetryTimer =
+        untrusted &&
+        (error.engineCheckKind === "unsigned_engine" ||
+          error.engineCheckKind === "engine_check_blocked");
 
       if (untrusted) {
         debugLogger.warn("CUDA engine failed its signature check, falling back to CPU binary", {
@@ -1070,7 +1074,7 @@ class WhisperServerManager {
       this.cudaDisabledForSession = true;
       this._cudaDisabledAt = Date.now();
       this._cudaFailureCount += 1;
-      this._cudaBlockedByPolicy = blockedByPolicy || unsignedEngine;
+      this._cudaBlockedByPolicy = blockedByPolicy || noRetryTimer;
       this._lastCudaStartupFailure = {
         kind: untrusted
           ? error.engineCheckKind

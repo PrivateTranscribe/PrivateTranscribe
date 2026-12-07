@@ -11,6 +11,12 @@ const { app } = require("electron");
 const debugLogger = require("./debugLogger");
 const { downloadFile, createDownloadSignal, isRetryable } = require("./downloadUtils");
 const { provideVcRuntime, VC_RUNTIME_LIBRARIES } = require("./vcRuntime");
+const {
+  SIGNATURE_SCRIPT,
+  SIGNERS,
+  judgeSignature,
+  readSignatureLine,
+} = require("./authenticodeSigner");
 
 // R2 public CDN — binaries served directly (no zip extraction needed)
 const R2_BASE_URL = "https://updates.privatetranscribe.com";
@@ -62,51 +68,20 @@ const CUDA_BINARIES = {
 };
 
 // build-cuda-binary.yml signs the engine exe and every DLL in its package with
-// this certificate. The Visual C++ runtime beside them is the app's own copy of
-// Microsoft's files, so those are held to Microsoft's signature instead.
-const ENGINE_PUBLISHER = "Julsgaard Products";
-const VC_RUNTIME_PUBLISHER_ORG = "Microsoft Corporation";
+// the Julsgaard Products certificate. The Visual C++ runtime beside them is the
+// app's own copy of Microsoft's files, so those are held to Microsoft's.
+const ENGINE_PUBLISHER = SIGNERS.julsgaard.label;
 const VC_RUNTIME_NAMES = new Set(VC_RUNTIME_LIBRARIES.map((name) => name.toLowerCase()));
 // Authenticode hashes the whole file, and the package holds a 690 MB cuBLAS
 // DLL: the full check takes about five seconds on an NVMe drive.
 const SIGNATURE_CHECK_TIMEOUT_MS = 120_000;
 
-// Paths travel in an environment variable and the script holds no double
-// quotes, so no file name can end up parsed as PowerShell. One JSON line per
-// file: PowerShell 5.1 serialises an array as {value, Count} in some cases.
-// Its ConvertFrom-Json also emits a JSON array as one item, so it is unrolled.
-// Cmdlets and property reads only: PCs under WDAC or AppLocker run PowerShell
-// in Constrained Language Mode, which refuses .NET setters, method calls and
-// casts such as [pscustomobject]. So the status arrives as its enum number.
-const SIGNATURE_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "$files = @($env:PT_ENGINE_FILES | ConvertFrom-Json | ForEach-Object { $_ })",
-  "foreach ($f in $files) { Get-AuthenticodeSignature -LiteralPath $f | " +
-    "Select-Object @{ n = 'status'; e = { $_.Status } }, " +
-    "@{ n = 'subject'; e = { $_.SignerCertificate.Subject } } | " +
-    "ConvertTo-Json -Compress }",
-].join("; ");
-
-// System.Management.Automation.SignatureStatus, in enum order.
-const SIGNATURE_STATUS_NAMES = [
-  "Valid",
-  "UnknownError",
-  "NotSigned",
-  "HashMismatch",
-  "NotTrusted",
-  "NotSupportedFileFormat",
-  "Incompatible",
-];
-
-/** One line of the script's output as `{ status, subject }`, status by name. */
-function readSignatureLine(line) {
-  const { status, subject } = JSON.parse(line);
-  return {
-    status:
-      typeof status === "number" ? SIGNATURE_STATUS_NAMES[status] || `Status${status}` : status,
-    subject: subject ?? null,
-  };
-}
+// How a spawn fails when the PC will not run PowerShell at all: AppLocker or
+// WDAC refuse it (Windows errors 1260 and 4551 reach Node as UNKNOWN or EPERM),
+// or the Windows PowerShell feature was removed (ENOENT).
+const SPAWN_REFUSED_CODES = new Set(["ENOENT", "EACCES", "EPERM", "UNKNOWN"]);
+const POLICY_BLOCK_TEXT =
+  /blocked by (?:group policy|your system administrator)|application control policy/i;
 
 async function sameBytes(a, b) {
   try {
@@ -120,17 +95,6 @@ async function sameBytes(a, b) {
 // One verdict per set of engine files, shared by every GpuBinaryManager in the
 // process: Settings and the server each hold their own instance.
 const signatureState = { key: null, verdict: null, promise: null };
-
-/** Reads one attribute (CN, O) from an X.500 subject such as "CN=A, O=B, C=DK". */
-function subjectAttribute(subject, attribute) {
-  for (const part of String(subject || "").split(/,(?=\s*[A-Za-z]+=)/)) {
-    const match = part.trim().match(/^([A-Za-z]+)=(.*)$/);
-    if (match && match[1].toUpperCase() === attribute) {
-      return match[2].trim().replace(/^"(.*)"$/, "$1");
-    }
-  }
-  return null;
-}
 
 class GpuBinaryManager {
   constructor() {
@@ -382,75 +346,89 @@ class GpuBinaryManager {
 
   /**
    * Every file in the engine folder that Windows can load into the engine: its
-   * exe and each DLL beside it, the Visual C++ runtime included.
+   * exe and each DLL beside it, the Visual C++ runtime included. A symbolic link
+   * counts too, since Windows follows it.
    */
   async listEngineFiles(binaryPath) {
     const binDir = path.dirname(binaryPath);
     const entries = await fsp.readdir(binDir, { withFileTypes: true });
     const dlls = entries
-      .filter((entry) => entry.isFile() && /\.dll$/i.test(entry.name))
+      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && /\.dll$/i.test(entry.name))
       .map((entry) => path.join(binDir, entry.name))
       .sort();
     return [binaryPath, ...dlls];
   }
 
-  /**
-   * Asks Windows for each file's Authenticode signature. Resolves to one
-   * `{ status, subject }` per file, in order; rejects when PowerShell cannot run
-   * or answers something else.
-   */
-  readAuthenticodeSignatures(filePaths) {
+  /** The PowerShell process that asks Windows for the signatures of filePaths. */
+  signatureCommand(filePaths) {
     const env = { ...process.env, PT_ENGINE_FILES: JSON.stringify(filePaths) };
-    // A module path from another PowerShell version can break the cmdlet
-    // (electron-builder#7127); with none set, powershell.exe uses its own.
+    // A module path from another PowerShell version breaks the cmdlet's module
+    // autoload (electron-builder#7127; GitHub's runners put PowerShell 7 first).
+    // With none set, powershell.exe uses its own.
     for (const key of Object.keys(env)) {
       if (key.toLowerCase() === "psmodulepath") delete env[key];
     }
-    const powershell = process.env.SystemRoot
+    const file = process.env.SystemRoot
       ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
       : "powershell.exe";
+    return {
+      file,
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        SIGNATURE_SCRIPT,
+      ],
+      options: {
+        env,
+        timeout: SIGNATURE_CHECK_TIMEOUT_MS,
+        windowsHide: true,
+        encoding: "utf8",
+        // Each answer carries the signer's certificate, about 6 KB as JSON.
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    };
+  }
 
+  /**
+   * Asks Windows for each file's Authenticode signature. Resolves to one
+   * `{ status, subject, issuer }` per file, in order. Rejects when PowerShell
+   * cannot run or answers something else; the error carries `blocked: true`
+   * when this PC does not let PowerShell run at all.
+   */
+  readAuthenticodeSignatures(filePaths) {
+    const { file, args, options } = this.signatureCommand(filePaths);
     return new Promise((resolve, reject) => {
-      childProcess.execFile(
-        powershell,
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-WindowStyle",
-          "Hidden",
-          "-Command",
-          SIGNATURE_SCRIPT,
-        ],
-        {
-          env,
-          timeout: SIGNATURE_CHECK_TIMEOUT_MS,
-          windowsHide: true,
-          encoding: "utf8",
-          maxBuffer: 1024 * 1024,
-        },
-        (error, stdout, stderr) => {
-          if (error) {
-            reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ""}`));
-            return;
-          }
-          try {
-            const results = String(stdout)
-              .replace(/^﻿/, "")
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .map(readSignatureLine);
-            if (results.length !== filePaths.length) {
-              throw new Error(`expected ${filePaths.length} signatures, got ${results.length}`);
-            }
-            resolve(results);
-          } catch (parseError) {
-            reject(new Error(`Unreadable signature check output: ${parseError.message}`));
-          }
+      childProcess.execFile(file, args, options, (error, stdout, stderr) => {
+        if (error) {
+          // A string code means the process never started; a number is its
+          // exit code.
+          const neverStarted =
+            typeof error.code === "string" && SPAWN_REFUSED_CODES.has(error.code);
+          const blocked = neverStarted || POLICY_BLOCK_TEXT.test(String(stderr || ""));
+          const message = `${error.message}${stderr ? `: ${String(stderr).trim()}` : ""}`;
+          reject(Object.assign(new Error(message), { blocked }));
+          return;
         }
-      );
+        try {
+          const results = String(stdout)
+            .replace(/^﻿/, "")
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map(readSignatureLine);
+          if (results.length !== filePaths.length) {
+            throw new Error(`expected ${filePaths.length} signatures, got ${results.length}`);
+          }
+          resolve(results);
+        } catch (parseError) {
+          reject(new Error(`Unreadable signature check output: ${parseError.message}`));
+        }
+      });
     });
   }
 
@@ -461,9 +439,15 @@ class GpuBinaryManager {
    * whenever a file in the folder changes.
    *
    * Resolves to `{ ok: true }`, or `{ ok: false, kind, message, file }` where
-   * kind is "unsigned_engine" (a file is unsigned, altered, or signed by someone
-   * else; reinstalling fixes it) or "engine_check_failed" (Windows could not be
-   * asked; trying again later may work). Never throws.
+   * kind is one of:
+   *   "unsigned_engine"      a file is unsigned, altered, or signed by someone
+   *                          else; reinstalling fixes it
+   *   "engine_check_failed"  Windows could not finish the check: no answer, or a
+   *                          certificate chain it could not verify on this PC
+   *                          (offline, no trusted root); a later try may work
+   *   "engine_check_blocked" this PC does not let PowerShell run, so the check
+   *                          cannot run here
+   * Only `ok: true` lets the engine start. Never throws.
    */
   async verifyCudaEngine(binaryPath = this.getCudaBinaryFilePath()) {
     if (process.platform !== "win32") return { ok: true, skipped: "not-windows" };
@@ -503,7 +487,7 @@ class GpuBinaryManager {
         signatureState.promise = null;
         // A definite answer holds until a file changes. A failed check is not
         // an answer, so the next start asks Windows again.
-        if (verdict.kind === "engine_check_failed") {
+        if (verdict.kind === "engine_check_failed" || verdict.kind === "engine_check_blocked") {
           signatureState.key = null;
           signatureState.verdict = null;
         } else {
@@ -548,39 +532,51 @@ class GpuBinaryManager {
     } catch (error) {
       debugLogger.warn("GpuBinaryManager: could not check the CUDA engine's signatures", {
         error: error.message,
+        blocked: Boolean(error.blocked),
       });
-      return {
-        ok: false,
-        kind: "engine_check_failed",
-        message: `Windows could not check the GPU engine's signature: ${error.message}`,
-        file: null,
-      };
+      return error.blocked
+        ? {
+            ok: false,
+            kind: "engine_check_blocked",
+            message: `This PC does not let PrivateTranscribe run Windows PowerShell for the signature check: ${error.message}`,
+            file: null,
+          }
+        : {
+            ok: false,
+            kind: "engine_check_failed",
+            message: `Windows could not check the GPU engine's signature: ${error.message}`,
+            file: null,
+          };
     }
 
+    // A file that is not what its publisher signed decides the verdict, even
+    // after a file Windows could not finish checking.
+    let unverifiable = null;
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
       const name = path.basename(file);
-      const { status, subject } = signatures[i] || {};
+      const signature = signatures[i] || {};
       const isRuntime = VC_RUNTIME_NAMES.has(name.toLowerCase());
-      const signer = subjectAttribute(subject, isRuntime ? "O" : "CN");
-      const expected = isRuntime ? VC_RUNTIME_PUBLISHER_ORG : ENGINE_PUBLISHER;
-      if (status !== "Valid" || signer !== expected) {
-        debugLogger.error("GpuBinaryManager: CUDA engine file failed its signature check", {
-          file,
-          status,
-          subject,
-          expected,
-        });
-        return {
-          ok: false,
-          kind: "unsigned_engine",
-          message:
-            status !== "Valid"
-              ? `${name} has no valid signature (${status || "unknown"})`
-              : `${name} is signed by ${signer || subject || "an unknown publisher"}, not ${expected}`,
-          file,
-        };
+      const judged = judgeSignature(signature, isRuntime ? SIGNERS.microsoft : SIGNERS.julsgaard);
+      if (judged.verdict === "ok") continue;
+      if (judged.verdict === "unverifiable") {
+        unverifiable = unverifiable || { file, message: `${name} ${judged.reason}` };
+        continue;
       }
+      debugLogger.error("GpuBinaryManager: CUDA engine file failed its signature check", {
+        file,
+        status: signature.status,
+        subject: signature.subject,
+        issuer: signature.issuer,
+      });
+      return { ok: false, kind: "unsigned_engine", message: `${name} ${judged.reason}`, file };
+    }
+
+    if (unverifiable) {
+      debugLogger.warn("GpuBinaryManager: Windows could not finish the CUDA engine check", {
+        ...unverifiable,
+      });
+      return { ok: false, kind: "engine_check_failed", ...unverifiable };
     }
 
     debugLogger.info("GpuBinaryManager: CUDA engine signatures verified", {
@@ -1028,5 +1024,3 @@ GpuBinaryManager._resetSignatureStateForTests = () => {
 };
 
 module.exports = GpuBinaryManager;
-module.exports.SIGNATURE_SCRIPT = SIGNATURE_SCRIPT;
-module.exports.readSignatureLine = readSignatureLine;

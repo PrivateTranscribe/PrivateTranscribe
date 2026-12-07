@@ -106,8 +106,13 @@ jobs:
               throw "Invalid Authenticode signature for $($artifact.Name): $($signature.StatusMessage)"
             }
 
+            # The app's own signer rule: one CN and one O of Julsgaard Products,
+            # issued by Microsoft's Artifact Signing CA. A subject string match
+            # would also accept a quoted OU that contains "CN=Julsgaard Products".
             $subject = $signature.SignerCertificate.Subject
-            if ($subject -notlike "*CN=$env:EXPECTED_PUBLISHER*") {
+            $certificate = [Convert]::ToBase64String($signature.SignerCertificate.RawData)
+            node scripts/check-signer.js julsgaard $certificate
+            if ($LASTEXITCODE -ne 0) {
               throw "Unexpected signing publisher for $($artifact.Name): $subject"
             }
 

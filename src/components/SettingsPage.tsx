@@ -466,6 +466,11 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     (cudaStatus?.engineSignature?.kind === "unsigned_engine" ||
       (fallbackActive &&
         cudaStatus?.engineStatus?.fallback?.diagnostic?.kind === "unsigned_engine"));
+  // PowerShell cannot run on this PC, so the check, and the engine, never can.
+  const engineCheckBlocked =
+    isInstalled &&
+    fallbackActive &&
+    cudaStatus?.engineStatus?.fallback?.diagnostic?.kind === "engine_check_blocked";
   const byteLabel = downloadBytes.total
     ? `${formatBytes(downloadBytes.downloaded)} / ${formatBytes(downloadBytes.total)}`
     : "";
@@ -478,6 +483,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     <Badge variant="warning">Update available</Badge>
   ) : engineFailedCheck ? (
     <Badge variant="warning">Not verified</Badge>
+  ) : engineCheckBlocked ? (
+    <Badge variant="warning">Check blocked</Badge>
   ) : isUpToDate ? (
     <Badge variant="success">Current</Badge>
   ) : (
@@ -496,15 +503,17 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
           ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
           : engineFailedCheck
             ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
-            : isUpToDate
-              ? fallbackActive
-                ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
-                : newerEnginePublished
-                  ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
-                  : engine === "cuda"
-                    ? "Installed and in use. Dictation runs on your graphics card."
-                    : "Installed. It starts with your next dictation."
-              : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
+            : engineCheckBlocked
+              ? "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. An administrator can allow Windows PowerShell to use your graphics card."
+              : isUpToDate
+                ? fallbackActive
+                  ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
+                  : newerEnginePublished
+                    ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
+                    : engine === "cuda"
+                      ? "Installed and in use. Dictation runs on your graphics card."
+                      : "Installed. It starts with your next dictation."
+                : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
 
   return (
     <SettingsPanel>

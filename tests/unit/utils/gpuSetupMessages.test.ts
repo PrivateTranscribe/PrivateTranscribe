@@ -64,7 +64,17 @@ describe("describeGpuCheckFailure", () => {
       { success: true },
       { effectiveEngine: "cpu", fallback: { diagnostic: { kind: "engine_check_failed" } } }
     );
-    expect(text).toMatch(/could not check/);
+    expect(text).toMatch(/could not finish checking/);
+    expect(text).toMatch(/[Tt]ry again later/);
+  });
+
+  it("says the check cannot run on a PC that blocks PowerShell", () => {
+    const text = describeGpuCheckFailure(
+      { success: true },
+      { effectiveEngine: "cpu", fallback: { diagnostic: { kind: "engine_check_blocked" } } }
+    );
+    expect(text).toMatch(/does not let PrivateTranscribe run Windows PowerShell/);
+    expect(text).not.toMatch(/again/);
   });
 
   it("points at the driver for a startup failure", () => {
@@ -103,6 +113,13 @@ describe("describeEngineFallback", () => {
 
   it("says a check Windows could not run is tried again", () => {
     expect(describeEngineFallback("engine_check_failed").description).toMatch(/again/);
+  });
+
+  it("does not promise a retry when the PC blocks the check", () => {
+    const { title, description } = describeEngineFallback("engine_check_blocked");
+    expect(title).toBe("GPU check cannot run on this PC");
+    expect(description).toMatch(/administrator/);
+    expect(description).not.toMatch(/again|retried/);
   });
 
   it("keeps the Windows block and driver wording", () => {

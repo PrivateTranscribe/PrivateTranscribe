@@ -1,12 +1,14 @@
-import { execFileSync } from "child_process";
+import childProcess from "child_process";
 import { createHash } from "crypto";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "fs";
@@ -26,10 +28,26 @@ vi.mock("electron", () => ({
 const GpuBinaryManager = require("../../../src/helpers/gpuBinaryManager");
 
 const ENGINE = "whisper-server-win32-x64-cuda.exe";
-const JULSGAARD = "CN=Julsgaard Products, O=Julsgaard Products, L=Aalborg, C=DK";
-const MICROSOFT = "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
+// Subjects and issuers as Node's X509Certificate writes them.
+const JULSGAARD = {
+  subject: "C=DK\nL=Aalborg\nO=Julsgaard Products\nCN=Julsgaard Products",
+  issuer: "C=US\nO=Microsoft Corporation\nCN=Microsoft ID Verified CS AOC CA 03",
+};
+const MICROSOFT = {
+  subject: "C=US\nST=Washington\nL=Redmond\nO=Microsoft Corporation\nCN=Microsoft Windows",
+  issuer:
+    "C=US\nST=Washington\nL=Redmond\nO=Microsoft Corporation\nCN=Microsoft Windows Production PCA 2011",
+};
+const UNSIGNED = { status: "NotSigned", subject: null, issuer: null };
 
-type Signature = { status: string; subject: string | null };
+type Signature = { status: string; subject: string | null; issuer: string | null };
+
+const valid = (signer: { subject: string; issuer: string }): Signature => ({
+  status: "Valid",
+  ...signer,
+});
+/** What Windows says about a genuine engine folder. */
+const genuine = (name: string) => valid(name === "msvcp140.dll" ? MICROSOFT : JULSGAARD);
 
 const realPlatform = process.platform;
 const setPlatform = (value: string) => {
@@ -75,10 +93,7 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("accepts an engine signed by its publisher beside Microsoft's runtime", async () => {
     const manager = new GpuBinaryManager();
-    const read = stubSignatures(manager, (name) => ({
-      status: "Valid",
-      subject: name === "msvcp140.dll" ? MICROSOFT : JULSGAARD,
-    }));
+    const read = stubSignatures(manager, genuine);
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toEqual({ ok: true });
     // The exe and every DLL Windows could load beside it, nothing else.
@@ -91,11 +106,7 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("refuses an engine with an unsigned library beside it", async () => {
     const manager = new GpuBinaryManager();
-    stubSignatures(manager, (name) =>
-      name === "ggml-cuda.dll"
-        ? { status: "NotSigned", subject: null }
-        : { status: "Valid", subject: name === "msvcp140.dll" ? MICROSOFT : JULSGAARD }
-    );
+    stubSignatures(manager, (name) => (name === "ggml-cuda.dll" ? UNSIGNED : genuine(name)));
 
     const verdict = await manager.verifyCudaEngine(enginePath);
 
@@ -106,15 +117,11 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("refuses an engine validly signed by someone else", async () => {
     const manager = new GpuBinaryManager();
-    stubSignatures(manager, (name) => ({
-      status: "Valid",
-      subject:
-        name === ENGINE
-          ? "CN=Julsgaard Products Ltd, O=Someone"
-          : name === "msvcp140.dll"
-            ? MICROSOFT
-            : JULSGAARD,
-    }));
+    stubSignatures(manager, (name) =>
+      name === ENGINE
+        ? valid({ ...JULSGAARD, subject: "C=DK\nO=Someone\nCN=Julsgaard Products Ltd" })
+        : genuine(name)
+    );
 
     const verdict = await manager.verifyCudaEngine(enginePath);
 
@@ -124,7 +131,7 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("holds the runtime to Microsoft's signature, not the engine's", async () => {
     const manager = new GpuBinaryManager();
-    stubSignatures(manager, () => ({ status: "Valid", subject: JULSGAARD }));
+    stubSignatures(manager, () => valid(JULSGAARD));
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
       ok: false,
@@ -139,9 +146,7 @@ describe("GpuBinaryManager engine signature check", () => {
     writeFileSync(path.join(bundledDir, "msvcp140.dll"), "runtime");
     const manager = new GpuBinaryManager();
     const read = stubSignatures(manager, (name) =>
-      name === "msvcp140.dll"
-        ? { status: "NotSigned", subject: null }
-        : { status: "Valid", subject: JULSGAARD }
+      name === "msvcp140.dll" ? UNSIGNED : valid(JULSGAARD)
     );
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toEqual({ ok: true });
@@ -154,11 +159,7 @@ describe("GpuBinaryManager engine signature check", () => {
   it("still asks Windows about a runtime file that differs from the app's copy", async () => {
     writeFileSync(path.join(bundledDir, "msvcp140.dll"), "the app's runtime");
     const manager = new GpuBinaryManager();
-    stubSignatures(manager, (name) =>
-      name === "msvcp140.dll"
-        ? { status: "NotSigned", subject: null }
-        : { status: "Valid", subject: JULSGAARD }
-    );
+    stubSignatures(manager, (name) => (name === "msvcp140.dll" ? UNSIGNED : valid(JULSGAARD)));
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
       ok: false,
@@ -169,10 +170,7 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("keeps a verdict until a file in the engine folder changes", async () => {
     const manager = new GpuBinaryManager();
-    const read = stubSignatures(manager, (name) => ({
-      status: "Valid",
-      subject: name === "msvcp140.dll" ? MICROSOFT : JULSGAARD,
-    }));
+    const read = stubSignatures(manager, genuine);
 
     await manager.verifyCudaEngine(enginePath);
     // A second instance (Settings and the server each hold one) shares it.
@@ -193,10 +191,7 @@ describe("GpuBinaryManager engine signature check", () => {
 
   it("shares one check between starts that ask at the same time", async () => {
     const manager = new GpuBinaryManager();
-    const read = stubSignatures(manager, (name) => ({
-      status: "Valid",
-      subject: name === "msvcp140.dll" ? MICROSOFT : JULSGAARD,
-    }));
+    const read = stubSignatures(manager, genuine);
 
     const results = await Promise.all([
       manager.verifyCudaEngine(enginePath),
@@ -213,10 +208,7 @@ describe("GpuBinaryManager engine signature check", () => {
       .fn()
       .mockRejectedValueOnce(new Error("spawn powershell.exe ENOENT"))
       .mockImplementation(async (files: string[]) =>
-        files.map((file) => ({
-          status: "Valid",
-          subject: path.basename(file) === "msvcp140.dll" ? MICROSOFT : JULSGAARD,
-        }))
+        files.map((file) => genuine(path.basename(file)))
       );
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
@@ -226,10 +218,118 @@ describe("GpuBinaryManager engine signature check", () => {
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toEqual({ ok: true });
   });
 
+  it("calls a chain Windows could not verify a failed check, not an unsigned engine", async () => {
+    // An offline or managed PC without the signing root answers NotTrusted for
+    // a genuine engine. The engine still does not start, and the next start
+    // asks again.
+    const manager = new GpuBinaryManager();
+    const read = stubSignatures(manager, (name) =>
+      name === ENGINE ? { ...valid(JULSGAARD), status: "NotTrusted" } : genuine(name)
+    );
+
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toEqual({
+      ok: false,
+      kind: "engine_check_failed",
+      file: enginePath,
+      message: `${ENGINE} could not be checked by Windows (NotTrusted)`,
+    });
+    await manager.verifyCudaEngine(enginePath);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets an unsigned file decide the verdict over one Windows could not check", async () => {
+    const manager = new GpuBinaryManager();
+    stubSignatures(manager, (name) =>
+      name === ENGINE
+        ? { ...valid(JULSGAARD), status: "UnknownError" }
+        : name === "ggml-cuda.dll"
+          ? UNSIGNED
+          : genuine(name)
+    );
+
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
+      ok: false,
+      kind: "unsigned_engine",
+      file: path.join(binDir, "ggml-cuda.dll"),
+    });
+  });
+
+  it("says so when this PC will not run PowerShell at all", async () => {
+    // AppLocker or WDAC refuse the process before it starts.
+    const execFile = vi.spyOn(childProcess, "execFile").mockImplementation(((
+      _file: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: Error | null, stdout: string, stderr: string) => void
+    ) => {
+      callback(Object.assign(new Error("spawn UNKNOWN"), { code: "UNKNOWN" }), "", "");
+    }) as any);
+    const manager = new GpuBinaryManager();
+
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
+      ok: false,
+      kind: "engine_check_blocked",
+    });
+
+    // PowerShell starts but its own policy refuses the script.
+    execFile.mockImplementation(((
+      _file: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: Error | null, stdout: string, stderr: string) => void
+    ) => {
+      callback(
+        Object.assign(new Error("Command failed"), { code: 1 }),
+        "",
+        "This program is blocked by group policy. For more information, contact your system administrator."
+      );
+    }) as any);
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
+      kind: "engine_check_blocked",
+    });
+
+    // A check that ran and failed for another reason may work next time.
+    execFile.mockImplementation(((
+      _file: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: Error | null, stdout: string, stderr: string) => void
+    ) => {
+      callback(Object.assign(new Error("Command failed"), { code: 1 }), "", "Out of memory.");
+    }) as any);
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
+      kind: "engine_check_failed",
+    });
+  });
+
+  it("checks a library that is a symbolic link, since Windows loads it", async (context) => {
+    const target = path.join(tempDir, "elsewhere.dll");
+    writeFileSync(target, "planted");
+    try {
+      symlinkSync(target, path.join(binDir, "linked.dll"), "file");
+    } catch {
+      // Creating a symbolic link needs Developer Mode or admin rights on Windows.
+      context.skip();
+    }
+    const manager = new GpuBinaryManager();
+    const read = stubSignatures(manager, (name) =>
+      name === "linked.dll" ? UNSIGNED : genuine(name)
+    );
+
+    await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
+      ok: false,
+      kind: "unsigned_engine",
+      file: path.join(binDir, "linked.dll"),
+    });
+    expect(read.mock.calls[0][0].map((file: string) => path.basename(file))).toContain(
+      "linked.dll"
+    );
+  });
+
   it("skips the check where Authenticode does not exist", async () => {
     setPlatform("linux");
     const manager = new GpuBinaryManager();
-    const read = stubSignatures(manager, () => ({ status: "NotSigned", subject: null }));
+    const read = stubSignatures(manager, () => UNSIGNED);
 
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({ ok: true });
     expect(read).not.toHaveBeenCalled();
@@ -282,7 +382,7 @@ describe("GpuBinaryManager engine install signature check", () => {
   it("does not install a package whose files fail the signature check", async () => {
     const manager = new GpuBinaryManager();
     const spec = await servePackage(manager);
-    stubSignatures(manager, () => ({ status: "HashMismatch", subject: JULSGAARD }));
+    stubSignatures(manager, () => ({ ...valid(JULSGAARD), status: "HashMismatch" }));
 
     const result = await manager._runCudaDownload(spec);
 
@@ -291,15 +391,30 @@ describe("GpuBinaryManager engine install signature check", () => {
     expect(readdirSync(binDir)).toEqual([]);
   });
 
+  it("keeps a package its pinned hash proved when Windows could not finish the check", async () => {
+    const manager = new GpuBinaryManager();
+    const spec = await servePackage(manager);
+    stubSignatures(manager, (name) =>
+      name === ENGINE ? { ...valid(JULSGAARD), status: "NotTrusted" } : genuine(name)
+    );
+
+    const result = await manager._runCudaDownload(spec);
+
+    expect(result).toEqual({ success: true, binaryPath: path.join(binDir, ENGINE) });
+    expect(existsSync(path.join(binDir, ENGINE))).toBe(true);
+    // It still starts only once a check passes.
+    await expect(manager.verifyCudaEngine(path.join(binDir, ENGINE))).resolves.toMatchObject({
+      ok: false,
+      kind: "engine_check_failed",
+    });
+  });
+
   it("removes libraries an older engine left behind, keeping the app's runtime", async () => {
     writeFileSync(path.join(binDir, "ggml-old-backend.dll"), "from v0.0.9");
     writeFileSync(path.join(binDir, "msvcp140.dll"), "runtime");
     const manager = new GpuBinaryManager();
     const spec = await servePackage(manager);
-    const read = stubSignatures(manager, (name) => ({
-      status: "Valid",
-      subject: name === "msvcp140.dll" ? MICROSOFT : JULSGAARD,
-    }));
+    const read = stubSignatures(manager, genuine);
 
     const result = await manager._runCudaDownload(spec);
 
@@ -316,6 +431,14 @@ describe("GpuBinaryManager engine install signature check", () => {
 });
 
 // Real PowerShell, real Authenticode: only where Windows can answer.
+const WINDOWS_POWERSHELL = path.join(
+  process.env.SystemRoot || "C:\\Windows",
+  "System32",
+  "WindowsPowerShell",
+  "v1.0",
+  "powershell.exe"
+);
+
 describe.runIf(realPlatform === "win32")(
   "GpuBinaryManager engine signature check on Windows",
   () => {
@@ -332,29 +455,33 @@ describe.runIf(realPlatform === "win32")(
       rmSync(tempDir, { recursive: true, force: true });
     });
 
-    it("refuses an unsigned engine", async () => {
+    it("refuses an engine with one byte changed", async () => {
+      const enginePath = path.join(tempDir, ENGINE);
+      const bytes = readFileSync(WINDOWS_POWERSHELL);
+      const middle = Math.floor(bytes.length / 2);
+      bytes[middle] = bytes[middle] ^ 0xff;
+      writeFileSync(enginePath, bytes);
+
+      const verdict = await new GpuBinaryManager().verifyCudaEngine(enginePath);
+
+      expect(verdict).toMatchObject({ ok: false, kind: "unsigned_engine", file: enginePath });
+      expect(verdict.message).toMatch(/no valid signature \((NotSigned|HashMismatch)\)/);
+    }, 60_000);
+
+    it("never starts a file Windows cannot read as signed code", async () => {
       const enginePath = path.join(tempDir, ENGINE);
       writeFileSync(enginePath, "MZ not really an engine");
 
       const verdict = await new GpuBinaryManager().verifyCudaEngine(enginePath);
 
-      expect(verdict).toMatchObject({ ok: false, kind: "unsigned_engine", file: enginePath });
       // Windows answers UnknownError for a file that is not a real PE image.
-      expect(verdict.message).toMatch(/no valid signature \((NotSigned|UnknownError)\)/);
+      expect(verdict).toMatchObject({ ok: false, file: enginePath });
+      expect(["unsigned_engine", "engine_check_failed"]).toContain(verdict.kind);
     }, 60_000);
 
     it("refuses an exe that Windows trusts but another publisher signed", async () => {
       const enginePath = path.join(tempDir, ENGINE);
-      copyFileSync(
-        path.join(
-          process.env.SystemRoot || "C:\\Windows",
-          "System32",
-          "WindowsPowerShell",
-          "v1.0",
-          "powershell.exe"
-        ),
-        enginePath
-      );
+      copyFileSync(WINDOWS_POWERSHELL, enginePath);
 
       const verdict = await new GpuBinaryManager().verifyCudaEngine(enginePath);
 
@@ -362,40 +489,35 @@ describe.runIf(realPlatform === "win32")(
       expect(verdict.message).toMatch(/signed by Microsoft Windows, not Julsgaard Products/);
     }, 60_000);
 
-    it("answers under PowerShell's Constrained Language Mode", () => {
+    it("answers under PowerShell's Constrained Language Mode", async () => {
       // WDAC and AppLocker PCs run PowerShell locked down: no .NET property
-      // setters, method calls or type casts outside the core types.
+      // setters, method calls or type casts outside the core types. The app's
+      // own command, with the lock switched on first.
       const unsigned = path.join(tempDir, "unsigned.dll");
       writeFileSync(unsigned, "MZ not really a library");
-      const powershell = path.join(
-        process.env.SystemRoot || "C:\\Windows",
-        "System32",
-        "WindowsPowerShell",
-        "v1.0",
-        "powershell.exe"
-      );
-      const script =
-        "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; " +
-        GpuBinaryManager.SIGNATURE_SCRIPT;
+      const manager = new GpuBinaryManager();
+      const command = manager.signatureCommand.bind(manager);
+      manager.signatureCommand = (files: string[]) => {
+        const { file, args, options } = command(files);
+        const script = args[args.length - 1];
+        return {
+          file,
+          args: [
+            ...args.slice(0, -1),
+            `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; ${script}`,
+          ],
+          options,
+        };
+      };
 
-      const stdout = execFileSync(
-        powershell,
-        ["-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          env: { ...process.env, PT_ENGINE_FILES: JSON.stringify([unsigned, powershell]) },
-          encoding: "utf8",
-          windowsHide: true,
-        }
-      );
+      const results = await manager.readAuthenticodeSignatures([unsigned, WINDOWS_POWERSHELL]);
 
-      const results = stdout
-        .split(/\r?\n/)
-        .filter((line) => line.trim())
-        .map((line) => GpuBinaryManager.readSignatureLine(line));
       expect(results).toHaveLength(2);
+      expect(results[0]).toMatchObject({ subject: null });
       expect(results[0].status).toMatch(/^(NotSigned|UnknownError)$/);
       expect(results[1]).toMatchObject({ status: "Valid" });
       expect(results[1].subject).toContain("O=Microsoft Corporation");
+      expect(results[1].issuer).toContain("O=Microsoft Corporation");
     }, 60_000);
   }
 );

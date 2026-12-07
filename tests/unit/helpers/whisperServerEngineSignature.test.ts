@@ -103,6 +103,23 @@ describe("WhisperServerManager CUDA engine signature gate", () => {
     expect(fallback.nextRetryAt).toEqual(expect.any(Number));
   });
 
+  it("stops retrying on a PC that will not run the check at all", async () => {
+    verifyCudaEngine.mockResolvedValue({
+      ok: false,
+      kind: "engine_check_blocked",
+      message: "This PC does not let PrivateTranscribe run Windows PowerShell: spawn UNKNOWN",
+      file: null,
+    });
+
+    await manager._doStart(modelPath);
+
+    expect(startWithBinary).toHaveBeenCalledTimes(1);
+    expect(startWithBinary).toHaveBeenCalledWith(cpuPath, modelPath, {}, expect.any(Function));
+    const fallback = manager.getEngineStatus().fallback;
+    expect(fallback.diagnostic.kind).toBe("engine_check_blocked");
+    expect(fallback.nextRetryAt).toBeNull();
+  });
+
   it("tries the engine again once it has been installed again", async () => {
     verifyCudaEngine.mockResolvedValueOnce({
       ok: false,
