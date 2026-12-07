@@ -28,7 +28,7 @@ vi.mock("electron", () => ({
 const GpuBinaryManager = require("../../../src/helpers/gpuBinaryManager");
 
 const ENGINE = "whisper-server-win32-x64-cuda.exe";
-// Subjects and issuers as Node's X509Certificate writes them.
+// Subjects and issuers as authenticodeSigner's describeCertificate writes them.
 const JULSGAARD = {
   subject: "C=DK\nL=Aalborg\nO=Julsgaard Products\nCN=Julsgaard Products",
   issuer: "C=US\nO=Microsoft Corporation\nCN=Microsoft ID Verified CS AOC CA 03",
@@ -206,7 +206,11 @@ describe("GpuBinaryManager engine signature check", () => {
     const manager = new GpuBinaryManager();
     manager.readAuthenticodeSignatures = vi
       .fn()
-      .mockRejectedValueOnce(new Error("spawn powershell.exe ENOENT"))
+      // What readAuthenticodeSignatures rejects with when PowerShell started
+      // and then ran past its timeout.
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Command failed: powershell.exe -NoProfile"), { blocked: false })
+      )
       .mockImplementation(async (files: string[]) =>
         files.map((file) => genuine(path.basename(file)))
       );
@@ -271,7 +275,8 @@ describe("GpuBinaryManager engine signature check", () => {
       kind: "engine_check_blocked",
     });
 
-    // PowerShell starts but its own policy refuses the script.
+    // A PowerShell that started and failed may work next time. Its message is
+    // translated, so it is never read for a reason, policy text included.
     execFile.mockImplementation(((
       _file: string,
       _args: string[],
@@ -285,20 +290,28 @@ describe("GpuBinaryManager engine signature check", () => {
       );
     }) as any);
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
-      kind: "engine_check_blocked",
+      kind: "engine_check_failed",
+    });
+  });
+
+  it("calls a PowerShell that cannot be found blocked, from a real spawn", async () => {
+    // A real spawn of a missing program, as on a PC whose Windows PowerShell
+    // feature was removed: Node reports ENOENT in every language.
+    const manager = new GpuBinaryManager();
+    const realCommand = manager.signatureCommand.bind(manager);
+    manager.signatureCommand = (files: string[]) => ({
+      ...realCommand(files),
+      file: path.join(tempDir, "no-such-powershell.exe"),
     });
 
-    // A check that ran and failed for another reason may work next time.
-    execFile.mockImplementation(((
-      _file: string,
-      _args: string[],
-      _options: unknown,
-      callback: (error: Error | null, stdout: string, stderr: string) => void
-    ) => {
-      callback(Object.assign(new Error("Command failed"), { code: 1 }), "", "Out of memory.");
-    }) as any);
+    const error = await manager
+      .readAuthenticodeSignatures([enginePath])
+      .catch((caught: any) => caught);
+    expect(error).toMatchObject({ blocked: true });
+    expect(error.message).toMatch(/ENOENT/);
     await expect(manager.verifyCudaEngine(enginePath)).resolves.toMatchObject({
-      kind: "engine_check_failed",
+      ok: false,
+      kind: "engine_check_blocked",
     });
   });
 

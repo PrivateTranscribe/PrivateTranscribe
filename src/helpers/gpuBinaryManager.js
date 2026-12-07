@@ -78,10 +78,11 @@ const SIGNATURE_CHECK_TIMEOUT_MS = 120_000;
 
 // How a spawn fails when the PC will not run PowerShell at all: AppLocker or
 // WDAC refuse it (Windows errors 1260 and 4551 reach Node as UNKNOWN or EPERM),
-// or the Windows PowerShell feature was removed (ENOENT).
+// or the Windows PowerShell feature was removed (ENOENT). These codes are the
+// same in every Windows language. A PowerShell that starts and then fails is
+// not read for a reason, since its messages are translated: that counts as a
+// check that could not finish, and it is tried again later.
 const SPAWN_REFUSED_CODES = new Set(["ENOENT", "EACCES", "EPERM", "UNKNOWN"]);
-const POLICY_BLOCK_TEXT =
-  /blocked by (?:group policy|your system administrator)|application control policy/i;
 
 async function sameBytes(a, b) {
   try {
@@ -407,9 +408,7 @@ class GpuBinaryManager {
         if (error) {
           // A string code means the process never started; a number is its
           // exit code.
-          const neverStarted =
-            typeof error.code === "string" && SPAWN_REFUSED_CODES.has(error.code);
-          const blocked = neverStarted || POLICY_BLOCK_TEXT.test(String(stderr || ""));
+          const blocked = typeof error.code === "string" && SPAWN_REFUSED_CODES.has(error.code);
           const message = `${error.message}${stderr ? `: ${String(stderr).trim()}` : ""}`;
           reject(Object.assign(new Error(message), { blocked }));
           return;

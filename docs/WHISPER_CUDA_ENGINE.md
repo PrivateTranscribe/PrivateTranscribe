@@ -217,14 +217,16 @@ would otherwise reach every GPU user:
 - `GpuBinaryManager.verifyCudaEngine()` asks Windows (`Get-AuthenticodeSignature`,
   one PowerShell call) for the signature of the exe and every DLL in
   `%APPDATA%\PrivateTranscribe\bin`, symbolic links included. PowerShell returns
-  each signer's certificate bytes, and Node's `X509Certificate` parses them
-  (`src/helpers/authenticodeSigner.js`). An engine file must be `Valid`, its
-  subject must hold exactly one `CN` and one `O` of `Julsgaard Products` and
-  `C=DK`, and its issuer must be Microsoft's Artifact Signing CA
-  (`CN=Microsoft ID Verified CS …`, `O=Microsoft Corporation`). A subject string
-  is never matched with `-like` or split on commas: a quoted `OU` can hold
-  `CN=Julsgaard Products`. The release workflows check their own signatures with
-  the same rule through `scripts/check-signer.js`.
+  each signer's certificate bytes, and `src/helpers/authenticodeSigner.js` reads
+  the subject and issuer straight from the DER, one attribute at a time. An
+  engine file must be `Valid`, its subject must hold exactly one `CN` and one
+  `O` of `Julsgaard Products` and `C=DK`, and its issuer must be Microsoft's
+  Artifact Signing CA (`CN=Microsoft ID Verified CS …`,
+  `O=Microsoft Corporation`). A formatted subject string is never matched: a
+  quoted `OU` can hold `CN=Julsgaard Products`, and Node prints a multi-valued
+  RDN (`OU=x+CN=Evil Corp`) as one line, which hides its `CN`. The release
+  workflows check their own signatures with the same rule through
+  `scripts/check-signer.js`.
 - A Visual C++ runtime file identical to the app's own copy in `resources/bin` is
   trusted without asking Windows. Any other runtime file must be `Valid`, with
   `O=Microsoft Corporation` in both subject and issuer. A dev build on a PC
@@ -245,10 +247,13 @@ would otherwise reach every GPU user:
     Settings card ("Not verified") ask for a reinstall.
   - `engine_check_failed`: Windows could not finish (`NotTrusted`,
     `UnknownError` and the rest, for example an offline PC without the signing
-    root), or PowerShell gave no usable answer. Normal retry backoff.
-  - `engine_check_blocked`: the PC will not run Windows PowerShell (AppLocker or
-    WDAC refuse the spawn, or a policy message on stderr). No retry timer; the
-    card says "Check blocked" and that an administrator can allow it.
+    root), or PowerShell started and gave no usable answer. Normal retry backoff.
+  - `engine_check_blocked`: Windows PowerShell never starts (AppLocker or WDAC
+    refuse the spawn, or the feature was removed), told by Node's spawn error
+    code, which is the same in every language. No retry timer; the card says
+    "Check blocked" and that an administrator can allow it. A PowerShell that
+    starts and is then stopped by a policy counts as `engine_check_failed`,
+    since its message is translated.
 - The full check reads about 1 GB and takes about five seconds. A definite
   verdict is kept in memory, keyed on each file's path, size and modified time,
   and the startup path in `main.js` starts it in the background, so a dictation

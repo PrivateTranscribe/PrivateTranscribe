@@ -2,7 +2,6 @@
 
 // Dependency free on purpose: the release workflows run
 // scripts/check-signer.js with no node_modules installed.
-const { X509Certificate } = require("crypto");
 
 // Paths travel in an environment variable and the script holds no double
 // quotes, so no file name can end up parsed as PowerShell. One JSON line per
@@ -11,9 +10,11 @@ const { X509Certificate } = require("crypto");
 // Cmdlets and property reads only: PCs under WDAC or AppLocker run PowerShell
 // in Constrained Language Mode, which refuses .NET setters, method calls and
 // casts such as [pscustomobject]. So the status arrives as its enum number and
-// the signer as its certificate's bytes, which Node parses below: a subject
-// string is ambiguous (a quoted OU can hold "CN=..."), and its non-ASCII
-// characters would reach Node through the console code page.
+// the signer as its certificate's bytes, whose names are read below straight
+// from the DER: a subject string is ambiguous (a quoted OU can hold "CN=...",
+// a multi-valued RDN another CN), its non-ASCII characters would reach Node
+// through the console code page, and the reading does not depend on how
+// Node's or Electron's TLS library formats a name.
 const SIGNATURE_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$files = @($env:PT_ENGINE_FILES | ConvertFrom-Json | ForEach-Object { $_ })",
@@ -58,17 +59,100 @@ const SIGNERS = {
   },
 };
 
-/** Undoes Node's RFC 4514 escapes: "\," and "\0A" style hex pairs. */
+// Attribute types by their DER-encoded object identifier.
+const ATTRIBUTE_NAMES = {
+  550403: "CN",
+  550406: "C",
+  550407: "L",
+  550408: "ST",
+  "55040a": "O",
+  "55040b": "OU",
+};
+
+/** One DER element at pos: its tag and where its content starts and ends. */
+function readElement(der, pos, limit = der.length) {
+  if (pos + 2 > limit) throw new Error("truncated certificate");
+  const tag = der[pos];
+  let length = der[pos + 1];
+  let start = pos + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count === 0 || count > 4 || start + count > limit) {
+      throw new Error("unreadable certificate length");
+    }
+    length = 0;
+    for (let i = 0; i < count; i += 1) length = length * 256 + der[start + i];
+    start += count;
+  }
+  const end = start + length;
+  if (end > limit) throw new Error("truncated certificate");
+  return { tag, start, end };
+}
+
+function childElements(der, parent, expectedTag) {
+  if (expectedTag !== undefined && parent.tag !== expectedTag) {
+    throw new Error("unexpected certificate structure");
+  }
+  const children = [];
+  for (let pos = parent.start; pos < parent.end;) {
+    const child = readElement(der, pos, parent.end);
+    children.push(child);
+    pos = child.end;
+  }
+  return children;
+}
+
+function decodeString(der, { tag, start, end }) {
+  const bytes = der.subarray(start, end);
+  if (tag === 0x0c) return bytes.toString("utf8"); // UTF8String
+  if (tag === 0x13 || tag === 0x16 || tag === 0x14) return bytes.toString("latin1");
+  if (tag === 0x1e) return Buffer.from(bytes).swap16().toString("utf16le"); // BMPString
+  return `#${bytes.toString("hex")}`; // never equal to a name the rules expect
+}
+
+/** Writes a value on one line: "\" and line breaks become \XX hex pairs. */
+function escapeValue(value) {
+  return value.replace(/[\\\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
 function unescapeValue(value) {
-  return value.replace(/\\([0-9A-Fa-f]{2}|.)/g, (_, escaped) =>
-    escaped.length === 2 ? String.fromCharCode(parseInt(escaped, 16)) : escaped
-  );
+  return value.replace(/\\([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 }
 
 /**
- * Node's multi-line name ("C=DK\nO=...\nCN=...") as attribute -> values. Node
- * escapes separators inside a value, so each line is one attribute.
+ * A Name read straight from the certificate's bytes, one "KEY=value" line per
+ * attribute. A multi-valued RDN (OU=x+CN=y) gives one line per attribute too,
+ * so a CN or O hidden inside one is counted like any other.
  */
+function nameText(der, name) {
+  const lines = [];
+  for (const rdn of childElements(der, name, 0x30)) {
+    for (const attribute of childElements(der, rdn, 0x31)) {
+      const [type, value] = childElements(der, attribute, 0x30);
+      if (!type || type.tag !== 0x06 || !value) throw new Error("unreadable certificate name");
+      const oid = der.subarray(type.start, type.end).toString("hex");
+      const key = ATTRIBUTE_NAMES[oid] || `OID.${oid}`;
+      lines.push(`${key}=${escapeValue(decodeString(der, value))}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** The subject and issuer of a DER certificate, as nameText lines. */
+function describeCertificate(der) {
+  const certificate = readElement(der, 0);
+  const [tbs] = childElements(der, certificate, 0x30);
+  const fields = childElements(der, tbs, 0x30);
+  // TBSCertificate: [0] version (optional), serial, signature, issuer,
+  // validity, subject, ...
+  const first = fields[0]?.tag === 0xa0 ? 1 : 0;
+  const issuer = fields[first + 2];
+  const subject = fields[first + 4];
+  if (!issuer || !subject) throw new Error("unexpected certificate structure");
+  return { subject: nameText(der, subject), issuer: nameText(der, issuer) };
+}
+
+/** nameText lines as attribute -> values. */
 function parseDistinguishedName(text) {
   const attributes = new Map();
   for (const line of String(text || "").split("\n")) {
@@ -89,9 +173,7 @@ function readSignatureLine(line) {
   let subject = null;
   let issuer = null;
   if (Array.isArray(bytes) && bytes.length > 0) {
-    const parsed = new X509Certificate(Buffer.from(bytes));
-    subject = parsed.subject;
-    issuer = parsed.issuer;
+    ({ subject, issuer } = describeCertificate(Buffer.from(bytes)));
   }
   return {
     status:
@@ -146,6 +228,7 @@ module.exports = {
   SIGNATURE_SCRIPT,
   SIGNATURE_STATUS_NAMES,
   SIGNERS,
+  describeCertificate,
   parseDistinguishedName,
   readSignatureLine,
   judgeSignature,

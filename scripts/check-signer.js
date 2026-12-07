@@ -9,22 +9,22 @@
 //
 // Exit 0 when the signer matches, 1 when it does not, 2 on bad usage.
 
-const { X509Certificate } = require("crypto");
-const { SIGNERS, judgeSignature } = require("../src/helpers/authenticodeSigner");
+const {
+  SIGNERS,
+  describeCertificate,
+  judgeSignature,
+} = require("../src/helpers/authenticodeSigner");
 
 function checkSigner(signerName, certificateBase64) {
   const signer = SIGNERS[signerName];
   if (!signer || !certificateBase64) return { code: 2, message: "usage" };
-  let certificate;
+  let names;
   try {
-    certificate = new X509Certificate(Buffer.from(certificateBase64, "base64"));
+    names = describeCertificate(Buffer.from(certificateBase64, "base64"));
   } catch (error) {
     return { code: 2, message: `not a certificate: ${error.message}` };
   }
-  const judged = judgeSignature(
-    { status: "Valid", subject: certificate.subject, issuer: certificate.issuer },
-    signer
-  );
+  const judged = judgeSignature({ status: "Valid", ...names }, signer);
   return judged.verdict === "ok"
     ? { code: 0, message: `signed by ${signer.label}` }
     : { code: 1, message: `The file ${judged.reason}` };

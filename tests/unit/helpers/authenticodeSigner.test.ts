@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 const {
   SIGNERS,
+  describeCertificate,
   judgeSignature,
   parseDistinguishedName,
   readSignatureLine,
@@ -21,6 +22,10 @@ const CERTS = {
   // CN=Julsgaard Products and CN=Evil Corp, O=Julsgaard Products, C=DK
   twoCommonNames:
     "MIIB+TCCAZ+gAwIBAgIUCIRzXOYCp8ir3kEhxEb9XsbuKbYwCgYIKoZIzj0EAwIwWjELMAkGA1UEBhMCVVMxHjAcBgNVBAoMFU1pY3Jvc29mdCBDb3Jwb3JhdGlvbjErMCkGA1UEAwwiTWljcm9zb2Z0IElEIFZlcmlmaWVkIENTIEFPQyBDQSAwMzAeFw0yNjEyMDcyMjI5MzdaFw0zNjEyMDQyMjI5MzdaMFsxCzAJBgNVBAYTAkRLMRswGQYDVQQKDBJKdWxzZ2FhcmQgUHJvZHVjdHMxGzAZBgNVBAMMEkp1bHNnYWFyZCBQcm9kdWN0czESMBAGA1UEAwwJRXZpbCBDb3JwMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE57UmPSccgjgDe/AToP2sTsuOvFUBxLPScl7zk/xr+MlBmAm1Wf8QQmTuIZ+7jLSaICMRCxaH8c1HJwltjlDMg6NCMEAwHQYDVR0OBBYEFL+Quxq7vzTLnW/QPKpKfmkdhCm2MB8GA1UdIwQYMBaAFOZFPuqnD81PDlFh9ykbQDiYQp5wMAoGCCqGSM49BAMCA0gAMEUCIGCv/CG4DHx+0MhOBpux8/wEsw5OezKi+k8301x9uSDlAiEAoDvLZ5fblf7IUGJvgCe+aPVtPGvCwtUoezBBwrdcIB4=",
+  // C=DK, O=Julsgaard Products, CN=Julsgaard Products, then the multi-valued
+  // RDN OU=x+CN=Evil Corp. Node prints that RDN as one line, "OU=x + CN=Evil Corp".
+  multiValued:
+    "MIICBDCCAamgAwIBAgIUCIRzXOYCp8ir3kEhxEb9XsbuKbgwCgYIKoZIzj0EAwIwWjELMAkGA1UEBhMCVVMxHjAcBgNVBAoMFU1pY3Jvc29mdCBDb3Jwb3JhdGlvbjErMCkGA1UEAwwiTWljcm9zb2Z0IElEIFZlcmlmaWVkIENTIEFPQyBDQSAwMzAeFw0yNjEyMDcyMjQ4MDFaFw0zNjEyMDQyMjQ4MDFaMGUxCzAJBgNVBAYTAkRLMRswGQYDVQQKDBJKdWxzZ2FhcmQgUHJvZHVjdHMxGzAZBgNVBAMMEkp1bHNnYWFyZCBQcm9kdWN0czEcMAgGA1UECwwBeDAQBgNVBAMMCUV2aWwgQ29ycDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABOe1Jj0nHII4A3vwE6D9rE7LjrxVAcSz0nJe85P8a/jJQZgJtVn/EEJk7iGfu4y0miAjEQsWh/HNRycJbY5QzIOjQjBAMB0GA1UdDgQWBBS/kLsau780y51v0DyqSn5pHYQptjAfBgNVHSMEGDAWgBTmRT7qpw/NTw5RYfcpG0A4mEKecDAKBggqhkjOPQQDAgNJADBGAiEAwwf7yD4hDAyzdDrkD+ezo8p8xy94y5VMfpQgY7H4O6ACIQDxptQk8BGQDM9yUJuvf8E1YlkMDI6iEXdfhFh37SnDBA==",
   // The good subject, issued by "Some Other CA"
   otherIssuer:
     "MIIB2TCCAYCgAwIBAgIUN3C0yx/y9ZRLWfud5ifOLadM2wEwCgYIKoZIzj0EAwIwPTELMAkGA1UEBhMCVVMxFjAUBgNVBAoMDVNvbWUgT3RoZXIgQ0ExFjAUBgNVBAMMDVNvbWUgT3RoZXIgQ0EwHhcNMjYxMjA3MjIyOTM3WhcNMzYxMjA0MjIyOTM3WjBZMQswCQYDVQQGEwJESzEQMA4GA1UEBwwHQWFsYm9yZzEbMBkGA1UECgwSSnVsc2dhYXJkIFByb2R1Y3RzMRswGQYDVQQDDBJKdWxzZ2FhcmQgUHJvZHVjdHMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATntSY9JxyCOAN78BOg/axOy468VQHEs9JyXvOT/Gv4yUGYCbVZ/xBCZO4hn7uMtJogIxELFofxzUcnCW2OUMyDo0IwQDAdBgNVHQ4EFgQUv5C7Gru/NMudb9A8qkp+aR2EKbYwHwYDVR0jBBgwFoAUsnbHvWPsiKoFz/wd7fwAViaI/94wCgYIKoZIzj0EAwIDRwAwRAIgM51UEmKIXfd5pqcb2Rix1MmLE5gMl9LPbt5iXGPIMe4CIFGdIbKqi4I8UVuEX774sH0/rV/G4QSe6yvqFxQeg9S2",
@@ -68,6 +73,26 @@ describe("parseDistinguishedName", () => {
     expect(names.get("OU")).toEqual(["x, CN=Julsgaard Products, O=y"]);
     expect(names.get("CN")).toEqual(["Evil Corp"]);
   });
+
+  it("lists each attribute of a multi-valued RDN on its own", () => {
+    const names = parseDistinguishedName(readSignatureLine(line(VALID, "multiValued")).subject);
+    expect(names.get("CN")).toEqual(["Julsgaard Products", "Evil Corp"]);
+    expect(names.get("OU")).toEqual(["x"]);
+  });
+
+  it("keeps a line break inside its value, so it cannot add an attribute", () => {
+    expect(parseDistinguishedName("CN=a\\0aCN=b\\5c0a").get("CN")).toEqual(["a\nCN=b\\0a"]);
+
+    // The hostile certificate with line breaks in its OU. The reader does not
+    // check signatures, so its bytes can be edited in place.
+    const der = Buffer.from(CERTS.hostile, "base64");
+    const ou = "x, CN=Julsgaard Products, O=y";
+    const at = der.indexOf(ou, 0, "latin1");
+    der.write(ou.replace(/, /g, "\n "), at, "latin1");
+    const names = parseDistinguishedName(describeCertificate(der).subject);
+    expect(names.get("OU")).toEqual(["x\n CN=Julsgaard Products\n O=y"]);
+    expect(names.get("CN")).toEqual(["Evil Corp"]);
+  });
 });
 
 describe("judgeSignature", () => {
@@ -90,6 +115,13 @@ describe("judgeSignature", () => {
 
   it("refuses a subject with a second common name", () => {
     expect(judge(VALID, "twoCommonNames")).toMatchObject({ verdict: "not_signed" });
+  });
+
+  it("refuses a second common name hidden inside a multi-valued RDN", () => {
+    expect(judge(VALID, "multiValued")).toEqual({
+      verdict: "not_signed",
+      reason: "is signed by Julsgaard Products + Evil Corp, not Julsgaard Products",
+    });
   });
 
   it("refuses the publisher's name from another certificate authority", () => {
@@ -135,6 +167,8 @@ describe("scripts/check-signer.js", () => {
       message: "The file is signed by Evil Corp, not Julsgaard Products",
     });
     expect(checkSigner("julsgaard", CERTS.otherIssuer).code).toBe(1);
+    expect(checkSigner("julsgaard", CERTS.twoCommonNames).code).toBe(1);
+    expect(checkSigner("julsgaard", CERTS.multiValued).code).toBe(1);
     expect(checkSigner("microsoft", CERTS.microsoft).code).toBe(0);
   });
 
