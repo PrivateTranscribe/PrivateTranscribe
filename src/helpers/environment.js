@@ -254,7 +254,7 @@ class EnvironmentManager {
     for (const envPath of candidates) {
       try {
         if (fs.existsSync(envPath)) {
-          const result = require("dotenv").config({ path: envPath });
+          const result = require("dotenv").config({ path: envPath, quiet: true });
           if (!result.error) break;
         }
       } catch {
