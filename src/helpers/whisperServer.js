@@ -1756,11 +1756,11 @@ class WhisperServerManager {
           }
         }
 
-        if (!fileMode) {
-          // Only the last piece of a dictation ends where speech ends; an
-          // earlier piece can still lose a credit Whisper closed it with.
+        if (!fileMode && index === chunks.length - 1) {
+          // Only the last piece of a dictation ends where the speech ends. An
+          // earlier piece ends at a cut in the middle of it.
           const cleaned = cleanDictationTail(result, {
-            speechEndSeconds: index === chunks.length - 1 ? speechEndSeconds : null,
+            speechEndSeconds,
             offsetSeconds: chunk.offsetSeconds || 0,
           });
           if (cleaned.dropped) {

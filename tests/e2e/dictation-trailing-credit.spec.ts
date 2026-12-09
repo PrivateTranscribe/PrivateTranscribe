@@ -19,8 +19,10 @@ import { startStubServer } from "./fixtures/local-stub-server";
 /**
  * Whisper writes a subtitle credit over the silence that ends a dictation:
  * "Det er fint. Danske tekster af Nicolai Winther." Danish
- * dictations ended with that line. The app now drops a final segment that
- * starts after the detected speech end, and a final sentence that is a credit.
+ * dictations ended with that line. The app now removes a credit line Whisper
+ * is known to invent from the end, and any other credit-shaped segment that
+ * starts after the detected speech end. A real word Whisper places after the
+ * speech end stays, and so does a spoken credit-shaped sentence.
  *
  * The real engine will not write a credit on cue, so the first part plays the
  * engine's answer with a stand-in, behind the app's own speech detection,
@@ -96,8 +98,8 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
     expect(real.toLowerCase()).toContain("banana");
     const live = () =>
       electronApp.evaluate(() => {
-        const manager = (globalThis as unknown as { __ptE2eLive: Record<string, any> })
-          .__ptE2eLive.whisperServer;
+        const manager = (globalThis as unknown as { __ptE2eLive: Record<string, any> }).__ptE2eLive
+          .whisperServer;
         return { port: manager.port as number, pid: (manager.process?.pid ?? null) as number };
       });
     const { port: realPort, pid } = await live();
@@ -106,21 +108,27 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
     // Each answer below is what whisper-server sends back, shaped like its
     // verbose_json: segment texts open with a space, the text breaks lines.
     const answers: Array<(seconds: number) => Array<[number, string]>> = [
-      // The credit as its own segment, over the padding after speech.
+      // A known credit as its own segment, over the padding after speech.
       (seconds) => [
         [0, ` ${SPOKEN}`],
         [seconds - 0.2, " Danske tekster af Nicolai Winther."],
       ],
-      // The credit inside the last segment, after a full stop.
+      // A known credit inside the last segment, after a full stop.
       () => [[0, ` ${SPOKEN} Subtitles by the Amara.org community`]],
       // The same words before real speech are speech, and stay.
       () => [[0, ` Danske tekster af Nicolai Winther. ${SPOKEN}`]],
-      // A closing no credit list knows, over the padding after speech. Only
-      // the speech end catches this one.
+      // A real word the speech detector missed, placed after the speech end.
       (seconds) => [
         [0, ` ${SPOKEN}`],
-        [seconds - 0.2, " Sådan."],
+        [seconds - 0.2, " Okay."],
       ],
+      // A credit no list knows, over the padding after speech.
+      (seconds) => [
+        [0, ` ${SPOKEN}`],
+        [seconds - 0.2, " Transcribed by Sarah Jensen."],
+      ],
+      // The same sentence inside the last segment could have been said.
+      () => [[0, ` ${SPOKEN} Transcribed by Sarah Jensen.`]],
     ];
     let answerIndex = 0;
     const engine = await startStubServer((request, reply) => {
@@ -171,16 +179,15 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       await engine.close();
       const dir = evidenceDir("dictation-trailing-credit");
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(
-        path.join(dir, "stand-in.json"),
-        JSON.stringify({ real, results }, null, 2)
-      );
+      fs.writeFileSync(path.join(dir, "stand-in.json"), JSON.stringify({ real, results }, null, 2));
     }
 
     expect(results[0]).toMatchObject({ text: SPOKEN });
     expect(results[1]).toMatchObject({ text: SPOKEN });
     expect(results[2]).toMatchObject({ text: `Danske tekster af Nicolai Winther. ${SPOKEN}` });
-    expect(results[3]).toMatchObject({ text: SPOKEN });
+    expect(results[3]).toMatchObject({ text: `${SPOKEN} Okay.` });
+    expect(results[4]).toMatchObject({ text: SPOKEN });
+    expect(results[5]).toMatchObject({ text: `${SPOKEN} Transcribed by Sarah Jensen.` });
   });
 });
 

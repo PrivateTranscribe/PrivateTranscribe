@@ -5,7 +5,7 @@
 ### Fixed
 
 - When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
-- Local Whisper no longer ends a dictation with a subtitle credit it wrote over the silence after you stopped talking, such as "Danske tekster af Nicolai Winther" or "Subtitles by the Amara.org community". Text Whisper places after the detected end of speech is dropped, and a last sentence that is a subtitle credit is removed. The AI cleanup prompt also asks for such a credit to be removed. A dictation that starts with a credit and goes on with real speech is no longer thrown away whole.
+- Local Whisper no longer ends a dictation with a subtitle credit it wrote over the silence after you stopped talking, such as "Danske tekster af Nicolai Winther" or "Subtitles by the Amara.org community". A credit line Whisper is known to invent is removed from the end, and another credit-shaped line goes only when Whisper placed it after the detected end of speech. A sentence you say that only looks like a credit, such as "Transcribed by Sarah Jensen", stays. The AI cleanup prompt also asks for such a credit to be removed. A dictation that starts with a credit and goes on with real speech is no longer thrown away whole.
 
 ## 0.27.0 - 2026-12-06
 

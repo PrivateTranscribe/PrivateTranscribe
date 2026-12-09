@@ -50,6 +50,12 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
     "Danske tekster af høj kvalitet er svære at lave.",
     "Undertekster af den slags skal vi have mange af.",
     "Tekster af og til lidt for meget",
+    // A whole dictation a user could really say, with a credit's shape.
+    "Text av Björn Ulvaeus.",
+    "Tekster af Benny Andersson.",
+    "Musik av Benny Andersson. Text av Björn Ulvaeus.",
+    "Thanks for the report. Transcribed by Sarah Jensen.",
+    "Vi bruger amara.org til undertekster i projektet.",
   ])("keeps real speech that opens like or follows a credit: %s", (text) => {
     expect(check(text)).toMatchObject({ isArtifact: false });
   });

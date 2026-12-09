@@ -39,7 +39,8 @@ const CREDIT_LINES: RegExp[] = [
   /^subs?\s+by\b/,
   /^transcription\s+by\b/,
   /^caption(s|ing|ed)?\s+by\b/,
-  /amara\.org/,
+  // A credit to the Amara.org community, not a sentence that names the site.
+  /^(subtitles?|untertitel|sous-titres|ondertiteld|sottotitoli|subt[ií]tulos|legendas|napisy)\b.*amara\.org/,
   /^sous-titres\b/,
   /^untertitel\b/,
   /^tekstet av\b/,
@@ -50,28 +51,21 @@ const CREDIT_LINES: RegExp[] = [
 
 /**
  * Credit openings that are also everyday Danish and Swedish: "Danske tekster
- * af høj kvalitet" is speech, "Danske tekster af Nicolai Winther" is a
- * credit. These count only when a short name follows, every word of it
- * capitalised or a number.
+ * af høj kvalitet" and "Text av Björn Ulvaeus" are speech. These count only
+ * with the name Whisper's training subtitles carry.
  */
 const NAMED_CREDIT_OPENINGS: RegExp[] = [
-  /^(danske\s+)?(under)?tekster af\s+/,
+  /^(danske\s+)?(under)?tekst(er|et|ning)?\s+(af|av|ved)\s+/,
   /^svensk\s+text(ning)?\s+av\s+/,
 ];
-const MAX_CREDIT_NAME_WORDS = 6;
+const KNOWN_CREDIT_NAME = /^nicolai winther$/;
 
 const isCreditSentence = (sentence: string) => {
   const lower = sentence.toLowerCase();
   if (CREDIT_LINES.some((pattern) => pattern.test(lower))) return true;
   for (const opening of NAMED_CREDIT_OPENINGS) {
     const match = opening.exec(lower);
-    if (!match) continue;
-    const name = sentence.slice(match[0].length).split(" ").filter(Boolean);
-    return (
-      name.length > 0 &&
-      name.length <= MAX_CREDIT_NAME_WORDS &&
-      name.every((word) => /^[\p{Lu}\p{N}]/u.test(word))
-    );
+    if (match) return KNOWN_CREDIT_NAME.test(lower.slice(match[0].length).replace(/\s+/g, " "));
   }
   return false;
 };

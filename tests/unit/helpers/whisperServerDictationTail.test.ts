@@ -22,9 +22,11 @@ const buildManager = (
     if (speechEndSample !== null) options.onSpeechPrepared?.({ speechEndSample });
     return Buffer.from("wav");
   });
-  manager._splitWavIntoTranscriptionChunks = vi.fn().mockReturnValue(
-    pieces.map((piece, index) => ({ buffer: Buffer.from(`piece-${index}`), ...piece }))
-  );
+  manager._splitWavIntoTranscriptionChunks = vi
+    .fn()
+    .mockReturnValue(
+      pieces.map((piece, index) => ({ buffer: Buffer.from(`piece-${index}`), ...piece }))
+    );
   return manager;
 };
 
@@ -51,7 +53,7 @@ describe("whisper-server dictation tail", () => {
     expect(manager._postInference.mock.calls[0][1]).toMatchObject({ wantSegments: true });
   });
 
-  it("measures the speech end only against the last piece of a long dictation", async () => {
+  it("cleans only the end of the last piece of a long dictation", async () => {
     const manager = buildManager(
       [
         { durationSeconds: 60, offsetSeconds: 0 },
@@ -61,24 +63,39 @@ describe("whisper-server dictation tail", () => {
     );
     manager._postInference = vi
       .fn()
-      // The first piece ends with a credit inside its last sentence; the
-      // speech end is far past it, so only the text rule applies there.
-      .mockResolvedValueOnce(
-        verbose([[0, " Første del. Subtitles by the Amara.org community"]])
-      )
+      // The first piece ends at a cut in the middle of the dictation, so a
+      // credit there is left alone, even a known one.
+      .mockResolvedValueOnce(verbose([[0, " Første del. Subtitles by the Amara.org community"]]))
       .mockResolvedValueOnce(
         verbose([
           [0, " Anden del, and then we ship it."],
-          [36, " Sådan."],
+          [36, " Undertekster af Rasmus Holm."],
         ])
       );
 
     const result = await manager.transcribe(Buffer.from("audio"), { language: "da" });
 
-    expect(result.text).toBe("Første del. Anden del, and then we ship it.");
+    expect(result.text).toBe(
+      "Første del. Subtitles by the Amara.org community Anden del, and then we ship it."
+    );
     // Only the last piece pays for segment times.
     expect(manager._postInference.mock.calls[0][1]).toMatchObject({ wantSegments: false });
     expect(manager._postInference.mock.calls[1][1]).toMatchObject({ wantSegments: true });
+  });
+
+  it("keeps a word Whisper placed after the detected speech end", async () => {
+    // Measured on the bundled engine: a quiet "Okay." the detector missed
+    // came as its own segment starting after the speech end.
+    const manager = buildManager([{ durationSeconds: 8, offsetSeconds: 0 }], 6.84 * SR);
+    const response = verbose([
+      [0, " Du kan se pyramiderne i mørket før showet begynder."],
+      [6.88, " Okay."],
+    ]);
+    manager._postInference = vi.fn().mockResolvedValue(response);
+
+    const result = await manager.transcribe(Buffer.from("audio"), { language: "da" });
+
+    expect(result.text).toBe(response.text);
   });
 
   it("keeps the text unchanged when the detector gave no speech end", async () => {

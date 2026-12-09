@@ -1,22 +1,27 @@
 /**
- * Remove a subtitle credit that Whisper wrote after real speech.
+ * Recognise a subtitle credit that Whisper wrote after real speech.
  *
  * Whisper learned from subtitled video, where a track often ends with a
  * credit line. Over the silence at the end of a dictation it can write one of
  * those lines after the words the user said: "Det er fint. Danske tekster af
  * Nicolai Winther." `nonSpeechArtifact.ts` drops a transcript that is a credit
- * from start to end; this removes one that trails real speech.
+ * from start to end; this module handles one that trails real speech.
  *
- * Three rules keep real speech safe:
- * - Only the last sentence is looked at, and only when a sentence end
- *   (`.`, `!`, `?`, `…`) or a segment break comes before it. The same words
- *   in the middle of a dictation are never touched.
- * - The whole last sentence has to be the credit: a credit opening plus a
- *   short attribution. Every word of that attribution is a name, a number or
- *   a linking word ("the", "af", "des"), as credits are. "Subtitles by Friday
- *   would be great." keeps its lowercase "would" and stays.
- * - The check does not depend on the detected language. A Danish credit
- *   after English speech goes as well.
+ * A person can say a sentence shaped like a credit ("Text av Björn Ulvaeus",
+ * "Transcribed by Sarah Jensen"), so the shape alone never removes text.
+ * There are two levels of evidence:
+ * - `isKnownCreditLine`: a credit naming who Whisper's training subtitles
+ *   name (Nicolai Winther, the Amara.org community, ZDF for funk). Nobody
+ *   dictates those, so `stripTrailingCredit` removes one from the end of a
+ *   dictation on the text alone.
+ * - `isCreditSentence`: any credit opening plus a short attribution of names,
+ *   numbers and linking words. `dictationTail.js` removes such a sentence
+ *   only when Whisper also placed it after the speech detector heard the
+ *   speech end.
+ *
+ * Only the end of a transcript is touched, and only after a sentence end
+ * (`.`, `!`, `?`, `…`) or a segment break. The check does not depend on the
+ * detected language: a Danish credit after English speech goes as well.
  *
  * Sources for the credit forms: real Danish dictations ("Danske
  * tekster af Nicolai Winther"), https://github.com/openai/whisper/discussions/928
@@ -58,15 +63,33 @@ const CREDIT_OPENINGS = [
   /^transcri(?:ption|bed)\s+by\s+/u,
 ];
 
+/** German broadcasters whose subtitle tracks Whisper repeats. */
+const BROADCASTER = "(?:wdr|zdf|swr|ard|ndr|mdr|br|hr|orf|srf)";
+
 /**
- * Broadcaster tags that stand alone as a whole sentence ("SWR 2021"), and the
- * Amara credit, which names a subtitling site nobody dictates. Matched against
- * the lowercased sentence.
+ * Credit lines that stand alone as a whole sentence ("SWR 2021",
+ * "Svensktextning.nu"). Matched against the lowercased sentence.
  */
 const WHOLE_SENTENCE_CREDITS = [
-  /^(?:wdr|zdf|swr|ndr|mdr)\s+\d{4}$/u,
+  new RegExp(String.raw`^${BROADCASTER}\s+\d{4}$`, "u"),
   /^svensktextning(?:\.nu)?$/u,
-  /\bamara\.?\s?org\b/u,
+];
+
+/**
+ * Who the credits in Whisper's training subtitles name. A credit opening
+ * followed by one of these is a known invention. Matched against the
+ * lowercased attribution.
+ */
+const KNOWN_ATTRIBUTIONS = [
+  /^nicolai\s+winther$/u,
+  // "the Amara.org community", "der Amara.org-Community", "la communauté
+  // d'Amara.org", "de Amara.org gemeenschap", "comunità Amara.org"
+  /^(?:\S+\s+){0,3}(?:d')?amara\.org(?:[-\s]\S+)?$/u,
+  new RegExp(String.raw`^${BROADCASTER}(?:\s+für\s+funk)?(?:,?\s+\d{4})?$`, "u"),
+  /^castingwords$/u,
+  /^stephanie\s+geiges$/u,
+  /^(?:the\s+)?imperial\s+news\s+network$/u,
+  /^st'?\s*501$/u,
 ];
 
 /** Lowercase words a credit's attribution may hold besides names and numbers. */
@@ -134,24 +157,56 @@ const isAttributionWord = (word) => {
   return LINKING_WORDS.has(bare.toLowerCase());
 };
 
-/** Whether one sentence, on its own, is a subtitle credit. */
-function isCreditSentence(sentence) {
+/**
+ * The credit opening a sentence starts with, and the attribution after it.
+ * Null when the sentence opens with none.
+ */
+function splitCredit(sentence) {
   const original = trimSentence(sentence);
-  if (!original) return false;
+  if (!original) return null;
   const lower = original.toLowerCase();
-
-  if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(lower))) return true;
-
   for (const opening of CREDIT_OPENINGS) {
     const match = opening.exec(lower);
-    if (!match) continue;
-    const attribution = original.slice(match[0].length).trim();
-    if (!attribution) return false;
-    const words = attribution.split(/\s+/u);
-    if (words.length > MAX_ATTRIBUTION_WORDS) return false;
-    return words.every(isAttributionWord);
+    if (match) return { lower, attribution: original.slice(match[0].length).trim() };
   }
-  return false;
+  return { lower, attribution: null };
+}
+
+/**
+ * Whether one sentence has the shape of a subtitle credit: an opening plus a
+ * short attribution of names, numbers and linking words. "Subtitles by Friday
+ * would be great." keeps its lowercase "would" and is no credit. A spoken
+ * "Transcribed by Sarah Jensen." has the shape too, which is why the shape
+ * alone never removes text.
+ */
+function isCreditSentence(sentence) {
+  const credit = splitCredit(sentence);
+  if (!credit) return false;
+  if (isKnownCreditLine(sentence)) return true;
+  if (!credit.attribution) return false;
+  const words = credit.attribution.split(/\s+/u);
+  if (words.length > MAX_ATTRIBUTION_WORDS) return false;
+  return words.every(isAttributionWord);
+}
+
+/** Whether one sentence is a credit line Whisper is known to invent. */
+function isKnownCreditLine(sentence) {
+  const credit = splitCredit(sentence);
+  if (!credit) return false;
+  if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(credit.lower))) return true;
+  if (!credit.attribution) return false;
+  const attribution = credit.attribution.toLowerCase().replace(/\s+/gu, " ");
+  return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
+}
+
+/** Whether every sentence of `text`, and there is at least one, is credit-shaped. */
+function isCreditText(text) {
+  if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text)) return false;
+  return text
+    .trim()
+    .split(/(?<=[.!?…])\s+/u)
+    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence))
+    .every(isCreditSentence);
 }
 
 /**
@@ -173,7 +228,7 @@ function splitLastSentence(text) {
 }
 
 /**
- * Remove every subtitle credit from the end of a transcript that also holds
+ * Remove every known credit line from the end of a transcript that also holds
  * real speech. A transcript that is nothing but a credit is returned as it
  * is; `classifyNonSpeechArtifact` drops that one with its own log reason.
  */
@@ -182,7 +237,7 @@ function stripTrailingCredit(text) {
   let current = text;
   for (;;) {
     const split = splitLastSentence(current);
-    if (!split || !isCreditSentence(split.last)) return current;
+    if (!split || !isKnownCreditLine(split.last)) return current;
     const before = split.before.replace(/\s+$/u, "");
     // Keep the speech even if all that is left of it is punctuation-free.
     if (!/[\p{L}\p{N}]/u.test(before)) return current;
@@ -190,4 +245,4 @@ function stripTrailingCredit(text) {
   }
 }
 
-module.exports = { stripTrailingCredit, isCreditSentence };
+module.exports = { stripTrailingCredit, isCreditSentence, isKnownCreditLine, isCreditText };

@@ -9,25 +9,8 @@ const response = (segments: Array<[number, number, string]>) => ({
 });
 
 describe("cleanDictationTail", () => {
-  // Measured on the bundled engine (large-v3, FLEURS Danish clip 3 plus 3 s
-  // of room noise): the invented repeat starts after the 14.46 s of speech.
-  const danish = response([
-    [0, 7.0, " De østafrikanske øer ligger i det indiske ocean ude for Afrikas"],
-    [7.0, 8.08, " østkyst."],
-    [16.18, 17.46, " Afrikas østkyst"],
-  ]);
-
-  test("drops a final segment that starts after the speech ended", () => {
-    const { result, dropped } = cleanDictationTail(danish, { speechEndSeconds: 14.46 });
-    expect(result.text).toBe(
-      " De østafrikanske øer ligger i det indiske ocean ude for Afrikas\n østkyst.\n"
-    );
-    expect(result.segments).toHaveLength(2);
-    expect(dropped).toMatchObject({ segments: 1, creditRemoved: false });
-  });
-
-  test("drops a credit segment at the speech end", () => {
-    const { result } = cleanDictationTail(
+  test("drops a credit segment that starts at the speech end", () => {
+    const { result, dropped } = cleanDictationTail(
       response([
         [0, 3.2, " Det er fint for mig."],
         [3.4, 5.0, " Danske tekster af Nicolai Winther."],
@@ -35,36 +18,70 @@ describe("cleanDictationTail", () => {
       { speechEndSeconds: 3.4 }
     );
     expect(result.text).toBe(" Det er fint for mig.\n");
+    expect(result.segments).toHaveLength(1);
+    expect(dropped).toMatchObject({ segments: 1 });
   });
 
-  test("keeps every segment that starts before the speech end", () => {
-    const { result, dropped } = cleanDictationTail(danish, { speechEndSeconds: 16.5 });
-    expect(result).toBe(danish);
-    expect(dropped).toBeNull();
+  test("drops an unlisted credit only when it starts after the speech end", () => {
+    const late = response([
+      [0, 3.2, " Thanks for the report."],
+      [3.5, 5.0, " Transcribed by Sarah Jensen."],
+    ]);
+    expect(cleanDictationTail(late, { speechEndSeconds: 3.4 }).result.text).toBe(
+      " Thanks for the report.\n"
+    );
+    // Spoken: the detector heard it, so it ends after the sentence.
+    expect(cleanDictationTail(late, { speechEndSeconds: 5.0 }).dropped).toBeNull();
+    // Inside the last real segment it is never cut, whatever the timing.
+    const inside = response([[0, 5.0, " Thanks for the report. Transcribed by Sarah Jensen."]]);
+    expect(cleanDictationTail(inside, { speechEndSeconds: 3.4 }).dropped).toBeNull();
+    expect(cleanDictationTail(inside).dropped).toBeNull();
+  });
+
+  test("keeps a word Whisper placed after the speech end", () => {
+    // Measured on the bundled engine: a quiet "Okay." the detector missed
+    // came as its own segment starting 0.04 s after the speech end.
+    const quiet = response([
+      [0, 6.74, " Du kan se pyramiderne i mørket før showet begynder."],
+      [6.88, 7.12, " Okay."],
+    ]);
+    expect(cleanDictationTail(quiet, { speechEndSeconds: 6.84 }).dropped).toBeNull();
+    // Measured too: a repeat Whisper invented over room noise is no credit,
+    // so it stays for the reader to see.
+    const repeat = response([
+      [0, 7.0, " De østafrikanske øer ligger i det indiske ocean ude for Afrikas"],
+      [7.0, 8.08, " østkyst."],
+      [16.18, 17.46, " Afrikas østkyst"],
+    ]);
+    expect(cleanDictationTail(repeat, { speechEndSeconds: 14.46 }).dropped).toBeNull();
   });
 
   test("never empties a dictation, even when the detector ended speech early", () => {
-    const { result } = cleanDictationTail(danish, { speechEndSeconds: 0 });
-    expect(result.segments).toHaveLength(1);
-    expect(result.text).toBe(
-      " De østafrikanske øer ligger i det indiske ocean ude for Afrikas\n"
+    const { result } = cleanDictationTail(
+      response([
+        [0, 2, " Undertekster af Rasmus Holm."],
+        [2, 4, " Subtitles by Rasmus Holm."],
+      ]),
+      { speechEndSeconds: 0 }
     );
+    expect(result.segments).toHaveLength(1);
+    expect(result.text).toBe(" Undertekster af Rasmus Holm.\n");
   });
 
   test("places a later piece's segments at its offset in the dictation", () => {
     const piece = response([
       [0, 4.0, " Første del af det sidste stykke."],
-      [5.5, 6.0, " Sådan."],
+      [5.5, 6.0, " Tekster af Rasmus Holm."],
     ]);
-    expect(
-      cleanDictationTail(piece, { speechEndSeconds: 95, offsetSeconds: 90 }).result.text
-    ).toBe(" Første del af det sidste stykke.\n");
+    expect(cleanDictationTail(piece, { speechEndSeconds: 95, offsetSeconds: 90 }).result.text).toBe(
+      " Første del af det sidste stykke.\n"
+    );
     expect(cleanDictationTail(piece, { speechEndSeconds: 96, offsetSeconds: 90 }).dropped).toBe(
       null
     );
   });
 
-  test("strips a credit inside the last segment when no speech end is known", () => {
+  test("strips a known credit inside the last segment when no speech end is known", () => {
     const { result, dropped } = cleanDictationTail({
       text: " Vi ses i morgen. Danske tekster af Nicolai Winther.\n",
     });

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-const { stripTrailingCredit, isCreditSentence } = require("../../../src/utils/subtitleCredit");
+const {
+  stripTrailingCredit,
+  isCreditSentence,
+  isKnownCreditLine,
+  isCreditText,
+} = require("../../../src/utils/subtitleCredit");
 
 // One sentence per language: Danish, English, and a mix that switches
 // between inside one dictation.
@@ -9,8 +14,8 @@ const SPEECH = {
   mixed: "Vi pusher fixet til main i morgen. Then I'll write the release notes.",
 };
 
-// Credits Whisper writes over silence. The one seen in real Danish dictation first, then the
-// forms from openai/whisper discussion 928 and the Bag of Hallucinations list.
+// Credit lines Whisper is known to write over silence. The one seen in real Danish dictation
+// first, then the forms from openai/whisper discussion 928 and the Bag of Hallucinations list.
 const CREDITS = [
   "Danske tekster af Nicolai Winther.",
   "Tekster af Nicolai Winther",
@@ -42,9 +47,9 @@ describe("stripTrailingCredit", () => {
 
   test("treats whisper.cpp's segment line break as a sentence end", () => {
     // The credit is often its own segment, with no full stop before it.
-    expect(
-      stripTrailingCredit(" Det er fint for mig\n Danske tekster af Nicolai Winther.\n")
-    ).toBe(" Det er fint for mig");
+    expect(stripTrailingCredit(" Det er fint for mig\n Danske tekster af Nicolai Winther.\n")).toBe(
+      " Det er fint for mig"
+    );
   });
 
   test("removes a credit Whisper wrote twice", () => {
@@ -75,6 +80,14 @@ describe("stripTrailingCredit", () => {
     `${SPEECH.english} Untertitel für Videos sind wichtig.`,
     // A long attribution is a sentence, not a credit.
     `${SPEECH.english} Subtitles by Anna Bo Carl Dan Erik Finn Gert Hans.`,
+    // Sentences a user could really say that have a credit's shape. Text alone
+    // never removes them; dictationTail.js needs Whisper to place one after
+    // the speech end as well.
+    "Musik av Benny Andersson. Text av Björn Ulvaeus.",
+    "Thanks for the report. Transcribed by Sarah Jensen.",
+    "Tak for hjælpen. Vi bruger amara.org til undertekster i projektet.",
+    `${SPEECH.danish} Undertekster af Rasmus Holm.`,
+    `${SPEECH.english} Untertitel von ZDF sind gut.`,
   ])("keeps %s", (text) => {
     expect(stripTrailingCredit(text)).toBe(text);
   });
@@ -91,8 +104,49 @@ describe("stripTrailingCredit", () => {
   });
 });
 
-describe("isCreditSentence", () => {
+describe("isKnownCreditLine", () => {
   test.each(CREDITS)("recognises %s", (credit) => {
+    expect(isKnownCreditLine(credit)).toBe(true);
+  });
+
+  test.each([
+    "Text av Björn Ulvaeus.",
+    "Transcribed by Sarah Jensen.",
+    "Vi bruger amara.org til undertekster i projektet.",
+    "Undertekster af Rasmus Holm.",
+  ])("does not know %s", (sentence) => {
+    expect(isKnownCreditLine(sentence)).toBe(false);
+  });
+});
+
+describe("isCreditSentence", () => {
+  test.each([
+    ...CREDITS,
+    // Credit-shaped, though nobody knows them as Whisper's.
+    "Text av Björn Ulvaeus.",
+    "Transcribed by Sarah Jensen.",
+    "Undertekster af Rasmus Holm.",
+  ])("recognises the shape of %s", (credit) => {
     expect(isCreditSentence(credit)).toBe(true);
+  });
+
+  test.each([
+    "Okay.",
+    "Sådan.",
+    "Subtitles by Friday would be great.",
+    "Vi bruger amara.org til undertekster i projektet.",
+  ])("finds no credit in %s", (sentence) => {
+    expect(isCreditSentence(sentence)).toBe(false);
+  });
+});
+
+describe("isCreditText", () => {
+  test("needs every sentence to be a credit", () => {
+    expect(isCreditText(" Undertekster af Rasmus Holm. Subtitles by Rasmus Holm.")).toBe(true);
+    expect(isCreditText(" Okay. Undertekster af Rasmus Holm.")).toBe(false);
+  });
+
+  test.each([null, undefined, "", " . "])("finds no credit in %s", (value) => {
+    expect(isCreditText(value)).toBe(false);
   });
 });
