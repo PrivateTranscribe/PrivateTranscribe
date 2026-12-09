@@ -139,7 +139,9 @@
     "uuid": "^14.0.0",
     "@huggingface/transformers": {
       "sharp": "$sharp"
-    }
+    },
+    "tar": "^8.0.2",
+    "node-gyp": "13.2.0"
   },
   "engines": {
     "node": ">=22.12.0"
