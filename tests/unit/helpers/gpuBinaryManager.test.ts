@@ -8,6 +8,8 @@ import {
   statSync,
   writeFileSync,
 } from "fs";
+import { createServer } from "http";
+import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -207,5 +209,95 @@ describe("GpuBinaryManager CUDA package install", () => {
       )
     ).rejects.toThrow(/Unsafe path/);
     expect(existsSync(path.join(tempDir, "evil.dll"))).toBe(false);
+  });
+});
+
+// The published v0.0.10 packages, hashed from the update CDN on 2026-12-06.
+// The Windows zip's nine files are byte-identical to an engine installed on
+// 2026-08-14 and each carries a valid, timestamped Julsgaard Products
+// signature. The Linux zip has the CDN download as its only source.
+const PUBLISHED_V0_0_10 = {
+  "win32-x64": "74572df07e5598075d209d0ba89e3bc6dbd06be66fa772fd8a40204d954ce5ef",
+  "linux-x64": "733044122eb918b99ece0c2939ac4c93e9b98715d242724e61db0bd48d21c302",
+};
+
+describe("GpuBinaryManager pinned package hashes", () => {
+  let tempDir: string | null = null;
+
+  afterEach(() => {
+    if (tempDir) {
+      rmSync(tempDir, { recursive: true, force: true });
+      tempDir = null;
+    }
+  });
+
+  it("pins a SHA-256 for every CUDA package it can install", () => {
+    for (const [key, spec] of Object.entries(GpuBinaryManager.CUDA_BINARIES) as Array<
+      [string, { sha256: string | null }]
+    >) {
+      expect(spec.sha256, key).toMatch(/^[a-f0-9]{64}$/);
+    }
+  });
+
+  it("pins the hashes of the published v0.0.10 packages", () => {
+    const manager = new GpuBinaryManager();
+    expect(manager.getExpectedCudaBinaryVersion()).toBe("v0.0.10");
+    for (const [key, sha256] of Object.entries(PUBLISHED_V0_0_10)) {
+      expect(GpuBinaryManager.CUDA_BINARIES[key].sha256, key).toBe(sha256);
+    }
+  });
+
+  it("refuses to download a package that has no pinned hash", async () => {
+    tempDir = mkdtempSync(path.join(tmpdir(), "pt-cuda-unpinned-"));
+    const manager = new GpuBinaryManager();
+    manager.getBinDir = () => tempDir;
+    const spec = {
+      ...GpuBinaryManager.CUDA_BINARIES["win32-x64"],
+      sha256: null,
+      // Port 9 (discard) refuses at once, so a build without the refusal fails
+      // fast here instead of fetching the real 780 MB package.
+      remoteUrl: "http://127.0.0.1:9/whisper-server-win32-x64-cuda.zip",
+    };
+
+    const result = await manager._runCudaDownload(spec);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/no pinned SHA-256/i);
+    expect(readdirSync(tempDir!)).toEqual([]);
+  });
+
+  it("installs nothing when the downloaded package does not match its pin", async () => {
+    tempDir = mkdtempSync(path.join(tmpdir(), "pt-cuda-mismatch-"));
+    const packageDir = path.join(tempDir, "package");
+    const binDir = path.join(tempDir, "bin");
+    mkdirSync(packageDir);
+    mkdirSync(binDir);
+    writeFileSync(path.join(packageDir, "whisper-server-win32-x64-cuda.exe"), "planted exe");
+    writeFileSync(path.join(packageDir, "ggml-cuda.dll"), "planted dll");
+    const archivePath = path.join(tempDir, "served.zip");
+    createStoreOnlyZip(packageDir, archivePath);
+    const body = readFileSync(archivePath);
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-length": body.length });
+      res.end(body);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      const manager = new GpuBinaryManager();
+      manager.getBinDir = () => binDir;
+      const result = await manager._runCudaDownload({
+        ...GpuBinaryManager.CUDA_BINARIES["win32-x64"],
+        remoteUrl: `http://127.0.0.1:${port}/whisper-server-win32-x64-cuda.zip`,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/SHA-256/);
+      expect(readdirSync(binDir)).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

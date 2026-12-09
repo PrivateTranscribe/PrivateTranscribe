@@ -1,6 +1,6 @@
 # Whisper CUDA Engine Notes
 
-Last updated: 2026-11-09
+Last updated: 2026-12-06
 
 This documents the CUDA engine fixes shipped in PrivateTranscribe `0.8.2` → `0.8.4`, and the important lessons for future agents/devs.
 
@@ -171,8 +171,11 @@ Release checklist for a new engine version:
 1. Run the `Build CUDA Binary` workflow with `engine_version: vX.Y.Z` and `upload_to_r2: true` (uploads both packages + manifest).
 2. Bump `BINARY_VERSION` in `gpuBinaryManager.js` to the same value, and set each
    package's `sha256` in `CUDA_BINARIES` to the SHA-256 the workflow wrote to its job
-   summary. The app checks the zip against it before extracting. `v0.0.10` predates
-   this step, so its `sha256` is `null` and its zip goes unchecked.
+   summary. The app checks the zip against it before extracting and refuses a
+   package with no pin. `v0.0.10` predates the job summary, so its two hashes were
+   taken from the CDN on 2026-12-06. The Windows zip's files matched an engine
+   installed in August byte for byte and all carry a valid, timestamped Julsgaard
+   Products signature; the Linux zip has the CDN download as its only source.
 3. Ship the app release; its CUDA auto-update installs the new engine.
 
 Always publish a _new_ version rather than overwriting an existing one. Installs
@@ -204,6 +207,66 @@ days, and an expired signature is worth no more than none to SAC).
 
 Signing strongly improves SAC's verdict but is not a documented guarantee; verify
 a new engine on a machine with SAC actually enabled before calling it fixed.
+
+### The app checks the signature before it runs the engine
+
+Since 2026-12-06 (#140) the app itself holds the engine to its signature, because
+the engine is native code fetched at runtime and a write to the update bucket
+would otherwise reach every GPU user:
+
+- `GpuBinaryManager.verifyCudaEngine()` asks Windows (`Get-AuthenticodeSignature`,
+  one PowerShell call) for the signature of the exe and every DLL in
+  `%APPDATA%\PrivateTranscribe\bin`, symbolic links included. PowerShell returns
+  each signer's certificate bytes, and `src/helpers/authenticodeSigner.js` reads
+  the subject and issuer straight from the DER, one attribute at a time. An
+  engine file must be `Valid`, its subject must hold exactly one `CN` and one
+  `O` of `Julsgaard Products` and `C=DK`, and its issuer must be Microsoft's
+  Artifact Signing CA (`CN=Microsoft ID Verified CS …`,
+  `O=Microsoft Corporation`). A formatted subject string is never matched: a
+  quoted `OU` can hold `CN=Julsgaard Products`, and Node prints a multi-valued
+  RDN (`OU=x+CN=Evil Corp`) as one line, which hides its `CN`. The release
+  workflows check their own signatures with the same rule through
+  `scripts/check-signer.js`.
+- A Visual C++ runtime file identical to the app's own copy in `resources/bin` is
+  trusted without asking Windows. Any other runtime file must be `Valid`, with
+  `O=Microsoft Corporation` in both subject and issuer. A dev build on a PC
+  without Visual Studio copies System32's runtime, which only a Windows catalog
+  signs, and a Windows update can drop that catalog entry; release builds ship
+  Visual Studio's Authenticode copies.
+- The PowerShell script uses cmdlets and property reads only, so it also answers
+  under Constrained Language Mode (WDAC and AppLocker PCs). A unit test runs the
+  app's own command locked down. Keep it that way: no `[Console]` setters,
+  `.ToString()` or `[pscustomobject]` casts. The app removes `PSModulePath` before
+  it spawns: with PowerShell 7's modules on it (GitHub's runners), the cmdlet's
+  module fails to load (electron-builder#7127).
+- `whisperServer.js` runs it before every CUDA spawn, after `provideCudaRuntime()`.
+  Only a passing check starts the engine. Otherwise dictation falls back to the
+  CPU engine with one of three fallback kinds:
+  - `unsigned_engine`: Windows says a file is `NotSigned` or `HashMismatch`, or a
+    valid signature comes from another signer. No retry timer; the toast and the
+    Settings card ("Not verified") ask for a reinstall.
+  - `engine_check_failed`: Windows could not finish (`NotTrusted`,
+    `UnknownError` and the rest, for example an offline PC without the signing
+    root), or PowerShell started and gave no usable answer. Normal retry backoff.
+  - `engine_check_blocked`: Windows PowerShell never starts (AppLocker or WDAC
+    refuse the spawn, or the feature was removed), told by Node's spawn error
+    code, which is the same in every language. No retry timer; the card says
+    "Check blocked" and that an administrator can allow it. A PowerShell that
+    starts and is then stopped by a policy counts as `engine_check_failed`,
+    since its message is translated.
+- The full check reads about 1 GB and takes about five seconds. A definite
+  verdict is kept in memory, keyed on each file's path, size and modified time,
+  and the startup path in `main.js` starts it in the background, so a dictation
+  rarely waits on it.
+- Install runs the same check after extracting. It deletes the package only on
+  `unsigned_engine`; on the other two kinds it keeps the files, since the pinned
+  hash already proved them, and the check runs again before the first start.
+  Install also deletes engine libraries the new package does not carry. v0.0.8
+  to v0.0.10 ship the same nine names, so this only catches a foreign DLL.
+- An engine of `v0.0.9` or older is never started: its version file does not
+  match `BINARY_VERSION`, so the startup auto-update replaces it first and the
+  card says "Update available" until it has.
+- Linux has no Authenticode; there the pinned package hash is the only check.
 
 If both versioned packages already exist but the manifest is missing or stale, run the separate `Publish CUDA Manifest` workflow with the existing engine version. It verifies that both Windows and Linux packages exist in R2 before publishing, then verifies the manifest through the public CDN. Do not rebuild 800 MB packages solely to recover this small metadata file.
 

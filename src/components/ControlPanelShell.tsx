@@ -23,6 +23,7 @@ import SettingsPageWrapper from "./pages/SettingsPageWrapper";
 import type { SettingsSectionType } from "./SettingsPage";
 
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal";
+import { describeEngineFallback } from "../utils/gpuSetupMessages";
 
 export default function ControlPanelShell() {
   const [requestedPage, setActivePage] = useState<PageId>("home");
@@ -135,14 +136,12 @@ export default function ControlPanelShell() {
     const unsubscribe = window.electronAPI?.onWhisperEngineFallbackChanged?.(
       (_event: unknown, data: { active?: boolean; recovered?: boolean; kind?: string }) => {
         if (data?.active) {
-          // A Windows block is permanent until the user acts, so it must not
-          // promise an automatic retry that will never succeed.
-          const blockedByOs = data.kind === "blocked_by_os";
+          // A Windows block or a failed signature check is permanent until the
+          // user acts, so it must not promise an automatic retry.
+          const { title, description } = describeEngineFallback(data.kind);
           toast({
-            title: blockedByOs ? "Windows blocked the GPU engine" : "Transcribing on CPU",
-            description: blockedByOs
-              ? "Windows stopped the GPU engine from starting — usually Smart App Control or antivirus. Dictation continues on CPU, just slower. Updating PrivateTranscribe, or allowing the engine in your antivirus, restores GPU speed."
-              : "The GPU engine could not start — this can happen during a graphics driver update. Dictation still works, just slower. The GPU will be retried automatically.",
+            title,
+            description,
             variant: "destructive",
             duration: 10000,
           });

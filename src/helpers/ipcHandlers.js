@@ -24,6 +24,7 @@ const { buildExcludedPids } = require("./readAloudDucking");
 const { checkReadAloudLanguage } = require("./readAloudLanguageGuard");
 const { ConverseSession } = require("./converseSession");
 const { checkFolderTrust, trustFolder, forgetFolder } = require("./converseAgent");
+const { resolveConverseStartOptions, assertConverseTestHooks } = require("./converseStartGuard");
 const audioDuckingManager = require("./audioDuckingManager");
 const mediaController = require("./mediaController");
 const micWatcher = require("./micWatcher");
@@ -1619,6 +1620,7 @@ class IPCHandlers {
     // out, no microphone involved. The future mic path transcribes first and
     // calls exactly this, so a headless test exercises the real loop.
     ipcMain.handle("converse-start", async (_event, options = {}) => {
+      // The renderer picks the folder; a --settings file is for test runs only.
       const {
         model,
         cwd,
@@ -1627,7 +1629,7 @@ class IPCHandlers {
         permissionRelay,
         strictMcpConfig = false,
         settingsFile = null,
-      } = options || {};
+      } = resolveConverseStartOptions(options);
 
       // Default ON for every real session. The relay was proven fail-closed
       // before anything could reach it: with it off, the CLI has no
@@ -1745,10 +1747,12 @@ class IPCHandlers {
       return state;
     });
 
-    // The user's standing or per-question answer to the harness's permission
-    // questions. Tonight the caller is the e2e spec (and later the voice/UI
-    // prompt); the relay itself denies anything left unanswered.
+    // A standing answer to every permission question. Only the e2e spec uses
+    // it, and a standing "allow" would skip the user's say on each tool call,
+    // so it is refused outside a test run. The user answers each question
+    // through converse-permission-answer; the relay denies the unanswered.
     ipcMain.handle("converse-permission-auto-answer", async (_event, behavior) => {
+      assertConverseTestHooks();
       if (!this.converseSession) {
         throw Object.assign(new Error("Converse is not running"), { code: "converse-not-started" });
       }

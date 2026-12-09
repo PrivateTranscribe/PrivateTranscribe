@@ -24,6 +24,9 @@ export function describeDownloadError(
       ? "The disk is full. The GPU engine needs about 1 GB free."
       : "The disk is full. Free some space, then try again.";
   }
+  if (/signature check/i.test(raw)) {
+    return "The GPU engine did not carry PrivateTranscribe's signature, so it was not installed.";
+  }
   if (/sha-?256|checksum|corrupt|too small/i.test(raw)) {
     return "The download arrived damaged. Trying again fetches a fresh copy.";
   }
@@ -48,6 +51,15 @@ export function describeGpuCheckFailure(start: StartResult, engine: EngineStatus
   if (diagnostic?.kind === "blocked_by_os") {
     return "Windows blocked the GPU engine, usually Smart App Control or antivirus.";
   }
+  if (diagnostic?.kind === "unsigned_engine") {
+    return "The GPU engine on this PC failed its signature check, so it was not started. Download the engine again.";
+  }
+  if (diagnostic?.kind === "engine_check_failed") {
+    return "Windows could not finish checking the GPU engine's signature, so it was not started. Try again later; it can take Windows a while to update its certificates.";
+  }
+  if (diagnostic?.kind === "engine_check_blocked") {
+    return "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine was not started.";
+  }
   if (diagnostic?.kind === "missing_dll_or_runtime") {
     return "A file the GPU engine needs is missing. Downloading the engine again usually fixes this.";
   }
@@ -58,4 +70,48 @@ export function describeGpuCheckFailure(start: StartResult, engine: EngineStatus
     return `Whisper did not start: ${start.reason || "no reason given"}.`;
   }
   return "Whisper ran on the processor instead of the graphics card. The NVIDIA driver may be too old for the GPU engine, or the card may lack memory for this model.";
+}
+
+/**
+ * The toast both windows show when dictation falls back from the graphics card
+ * to the processor. Only a passing driver hiccup gets the promise of an
+ * automatic retry: a Windows block or a failed signature check needs the user.
+ */
+export function describeEngineFallback(kind?: string | null): {
+  title: string;
+  description: string;
+} {
+  if (kind === "unsigned_engine") {
+    return {
+      title: "GPU engine not started",
+      description:
+        "A file in the GPU engine failed its signature check, so PrivateTranscribe did not run it. Dictation continues on CPU, just slower. Reinstall the engine in Settings to restore GPU speed.",
+    };
+  }
+  if (kind === "engine_check_failed") {
+    return {
+      title: "Transcribing on CPU",
+      description:
+        "Windows could not finish checking the GPU engine's signature, so it was not started. Dictation still works, just slower. The check runs again later.",
+    };
+  }
+  if (kind === "engine_check_blocked") {
+    return {
+      title: "GPU check cannot run on this PC",
+      description:
+        "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. Dictation continues on CPU, just slower. An administrator can allow Windows PowerShell to restore GPU speed.",
+    };
+  }
+  if (kind === "blocked_by_os") {
+    return {
+      title: "Windows blocked the GPU engine",
+      description:
+        "Windows stopped the GPU engine from starting — usually Smart App Control or antivirus. Dictation continues on CPU, just slower. Updating PrivateTranscribe, or allowing the engine in your antivirus, restores GPU speed.",
+    };
+  }
+  return {
+    title: "Transcribing on CPU",
+    description:
+      "The GPU engine could not start — this can happen during a graphics driver update. Dictation still works, just slower. The GPU will be retried automatically.",
+  };
 }

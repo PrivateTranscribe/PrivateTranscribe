@@ -35,7 +35,12 @@ type PermissionLogEntry = {
   answeredWith: "allow" | "deny" | null;
 };
 
-test.use({ seedKokoroModel: true });
+test.use({
+  seedKokoroModel: true,
+  // The --settings file and the standing answers this spec injects are refused
+  // outside a test run.
+  appEnv: { PRIVATETRANSCRIBE_DIAG_ENABLE_CONVERSE_TEST: "1" },
+});
 
 test.describe("converse permission relay (live)", () => {
   test.setTimeout(180_000);
@@ -69,7 +74,13 @@ test.describe("converse permission relay (live)", () => {
           // deliberately: the only server that may answer here is the app's own
           // relay, so whatever the machine has configured cannot influence the
           // decision this test measures.
-          { model: "haiku", cwd: workDir, permissionRelay: true, strictMcpConfig: true, settingsFile }
+          {
+            model: "haiku",
+            cwd: workDir,
+            permissionRelay: true,
+            strictMcpConfig: true,
+            settingsFile,
+          }
         );
         expect(started.agentMode, "session must run live").toBe("live");
 
