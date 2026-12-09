@@ -1551,6 +1551,7 @@ class WhisperServerManager {
         diarize = false,
         vad = false,
         longSessionChunk = false,
+        longSessionFinalChunk = false,
         trimTrailingSilence = false,
         speechPieces = true,
         onProgress,
@@ -1659,12 +1660,16 @@ class WhisperServerManager {
       const explicitLanguage = language && language !== "auto" ? language : null;
       let lockedLanguage = explicitLanguage;
 
+      // A dictation ends where its last piece ends. A long dictation arrives
+      // as one call per chunk, cut at a pause, and only its final chunk does.
+      const endsDictation = (index) =>
+        !fileMode && index === chunks.length - 1 && (!longSessionChunk || longSessionFinalChunk);
+
       // Segment times cost about a third more decode time (0.35 s against
       // 0.27 s per Turbo request on a GPU, measured 7 Dec 2026), so a known
       // language asks for them only where they are used: the last piece of a
       // dictation, which is the one that ends where speech ends.
-      const wantsSegments = (index) =>
-        !fileMode && index === chunks.length - 1 && Number.isFinite(speechEndSeconds);
+      const wantsSegments = (index) => endsDictation(index) && Number.isFinite(speechEndSeconds);
 
       const results = [];
       for (let index = 0; index < chunks.length; index += 1) {
@@ -1789,9 +1794,9 @@ class WhisperServerManager {
           }
         }
 
-        if (!fileMode && index === chunks.length - 1) {
-          // Only the last piece of a dictation ends where the speech ends. An
-          // earlier piece ends at a cut in the middle of it.
+        if (endsDictation(index)) {
+          // Only the end of a dictation is cleaned. An earlier piece or chunk
+          // ends at a cut in the middle of it.
           const cleaned = cleanDictationTail(result, {
             speechEndSeconds,
             offsetSeconds: chunk.offsetSeconds || 0,

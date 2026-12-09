@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WhisperServerManager from "../../../src/helpers/whisperServer";
+const { createPcm16WavBuffer } = require("../../../src/helpers/wavPcm");
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,7 +21,8 @@ const buildManager = (
   manager._scheduleIdleCheck = vi.fn();
   manager._convertToWav = vi.fn(async (_audio: Buffer, _name: string, options: any) => {
     if (speechEndSample !== null) options.onSpeechPrepared?.({ speechEndSample });
-    return Buffer.from("wav");
+    // Real samples: a long-session chunk with none is skipped before decoding.
+    return createPcm16WavBuffer(Buffer.alloc(SR * 2));
   });
   manager._splitWavIntoTranscriptionChunks = vi
     .fn()
@@ -96,6 +98,34 @@ describe("whisper-server dictation tail", () => {
     const result = await manager.transcribe(Buffer.from("audio"), { language: "da" });
 
     expect(result.text).toBe(response.text);
+  });
+
+  it("cleans a long-session chunk only when it ends the dictation", async () => {
+    const answer = () =>
+      verbose([
+        [0, " Vi tager den efter frokost."],
+        [4.4, " Danske tekster af Nicolai Winther."],
+      ]);
+
+    // A chunk cut at a pause, with more of the dictation after it.
+    const middle = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
+    middle._postInference = vi.fn().mockResolvedValue(answer());
+    const kept = await middle.transcribe(Buffer.from("audio"), {
+      language: "da",
+      longSessionChunk: true,
+    });
+    expect(kept.text).toContain("Danske tekster af Nicolai Winther.");
+    expect(middle._postInference.mock.calls[0][1]).toMatchObject({ wantSegments: false });
+
+    const last = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
+    last._postInference = vi.fn().mockResolvedValue(answer());
+    const cleaned = await last.transcribe(Buffer.from("audio"), {
+      language: "da",
+      longSessionChunk: true,
+      longSessionFinalChunk: true,
+    });
+    expect(cleaned.text).toBe(" Vi tager den efter frokost.\n");
+    expect(last._postInference.mock.calls[0][1]).toMatchObject({ wantSegments: true });
   });
 
   it("keeps the text unchanged when the detector gave no speech end", async () => {
