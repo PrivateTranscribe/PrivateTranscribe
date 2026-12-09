@@ -158,8 +158,8 @@ const isAttributionWord = (word) => {
 };
 
 /**
- * The credit opening a sentence starts with, and the attribution after it.
- * Null when the sentence opens with none.
+ * A sentence lowercased, and the attribution after its credit opening: null
+ * when it opens with none. Null altogether for an empty sentence.
  */
 function splitCredit(sentence) {
   const original = trimSentence(sentence);
