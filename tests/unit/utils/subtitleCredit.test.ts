@@ -36,6 +36,19 @@ const CREDITS = [
   "Closed captioning provided by the Imperial News Network",
   "Ondertiteld door de Amara.org gemeenschap",
   "Sottotitoli creati dalla comunità Amara.org",
+  "Sottotitoli e revisione a cura di QTSS",
+  "Sous-titres par l'Amara.org",
+  "Untertitelung im Auftrag des ZDF, 2021",
+  "Subtítulos realizados por la comunidad de Amara.org",
+  "Legendas pela comunidade Amara.org",
+  "Napisy stworzone przez społeczność Amara.org",
+  "Transcribed by https://otter.ai",
+  "Translated by Amara.org Community",
+  "Transcription by ESO, translation by",
+  "Subtitles by SteamTeamExtra",
+  "Closed captioning provided by Muhsen",
+  "Captions by GetTranscribed.com",
+  "Captioned by Cotter Captioning Services",
 ];
 
 describe("stripTrailingCredit", () => {

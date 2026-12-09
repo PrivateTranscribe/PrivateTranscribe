@@ -61,6 +61,7 @@ const CREDIT_OPENINGS = [
   /^subs\s+by\s+/u,
   /^(?:closed\s+)?caption(?:s|ing|ed)?\s+(?:by|provided\s+by)\s+/u,
   /^transcri(?:ption|bed)\s+by\s+/u,
+  /^translated\s+by\s+/u,
 ];
 
 /** German broadcasters whose subtitle tracks Whisper repeats. */
@@ -76,20 +77,33 @@ const WHOLE_SENTENCE_CREDITS = [
 ];
 
 /**
- * Who the credits in Whisper's training subtitles name. A credit opening
- * followed by one of these is a known invention. Matched against the
- * lowercased attribution.
+ * Who the credits in Whisper's training subtitles name: every attribution
+ * after one of the openings above in openai/whisper discussion 928 and the
+ * Bag of Hallucinations lists, plus the Danish line seen in real dictation.
+ * A credit opening followed by one of these is a known invention. Matched
+ * against the lowercased attribution.
  */
 const KNOWN_ATTRIBUTIONS = [
   /^nicolai\s+winther$/u,
   // "the Amara.org community", "der Amara.org-Community", "la communauté
-  // d'Amara.org", "de Amara.org gemeenschap", "comunità Amara.org"
-  /^(?:\S+\s+){0,3}(?:d')?amara\.org(?:[-\s]\S+)?$/u,
+  // de l'Amara.org", "de Amara.org gemeenschap", "comunità Amara.org"
+  /^(?:\S+\s+){0,3}(?:[dl]')?amara\.org(?:[-\s]\S+)?$/u,
   new RegExp(String.raw`^${BROADCASTER}(?:\s+für\s+funk)?(?:,?\s+\d{4})?$`, "u"),
-  /^castingwords$/u,
-  /^stephanie\s+geiges$/u,
-  /^(?:the\s+)?imperial\s+news\s+network$/u,
   /^st'?\s*501$/u,
+  /^qtss$/u,
+  /^stephanie\s+geiges$/u,
+  /^(?:https?:\/\/)?(?:www\.)?otter\.ai$/u,
+  /^castingwords$/u,
+  /^eso(?:,?\s+translat(?:ion|ed)\s+by)?$/u,
+  /^(?:the\s+)?imperial\s+news\s+network$/u,
+  /^steamteamextra$/u,
+  /^muhsen$/u,
+  /^nicosubs$/u,
+  /^kris\s?brandhagen\.com$/u,
+  /^cotter\s+captioning\s+services$/u,
+  /^gettranscribed\.com$/u,
+  /^subtitle\s+workshop$/u,
+  /^fignyafsyakaya$/u,
 ];
 
 /** Lowercase words a credit's attribution may hold besides names and numbers. */
