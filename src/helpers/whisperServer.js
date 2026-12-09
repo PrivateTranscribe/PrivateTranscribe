@@ -1661,7 +1661,7 @@ class WhisperServerManager {
       let lockedLanguage = explicitLanguage;
 
       // A dictation ends where its last piece ends. A long dictation arrives
-      // as one call per chunk, cut at a pause, and only its final chunk does.
+      // as one call per chunk, and only its final chunk does.
       const endsDictation = (index) =>
         !fileMode && index === chunks.length - 1 && (!longSessionChunk || longSessionFinalChunk);
 
@@ -1794,11 +1794,14 @@ class WhisperServerManager {
           }
         }
 
-        if (endsDictation(index)) {
-          // Only the end of a dictation is cleaned. An earlier piece or chunk
-          // ends at a cut in the middle of it.
+        // A piece inside one call ends at a cut in the middle of the speech,
+        // so only the last piece is cleaned. A long dictation's chunk is
+        // usually cut at a pause, and its final chunk can be silence the trim
+        // empties, so every chunk loses a known credit line at its end. The speech-end
+        // rule needs the true end and runs on the final chunk only.
+        if (!fileMode && index === chunks.length - 1) {
           const cleaned = cleanDictationTail(result, {
-            speechEndSeconds,
+            speechEndSeconds: endsDictation(index) ? speechEndSeconds : null,
             offsetSeconds: chunk.offsetSeconds || 0,
           });
           if (cleaned.dropped) {

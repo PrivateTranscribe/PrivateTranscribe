@@ -100,25 +100,46 @@ describe("whisper-server dictation tail", () => {
     expect(result.text).toBe(response.text);
   });
 
-  it("cleans a long-session chunk only when it ends the dictation", async () => {
-    const answer = () =>
-      verbose([
-        [0, " Vi tager den efter frokost."],
-        [4.4, " Danske tekster af Nicolai Winther."],
-      ]);
-
-    // A chunk cut at a pause, with more of the dictation after it.
+  it("strips a known credit from every long-session chunk, timing only from the last", async () => {
+    // A chunk cut at a pause, with more of the dictation after it. It loses a
+    // known credit, but the speech end is no evidence there: an unlisted
+    // credit after it stays, and no segment times are asked for.
     const middle = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
-    middle._postInference = vi.fn().mockResolvedValue(answer());
+    middle._postInference = vi.fn().mockResolvedValue(
+      verbose([
+        [0, " Vi tager den efter frokost. Danske tekster af Nicolai Winther."],
+        [4.4, " Undertekster af Rasmus Holm."],
+      ])
+    );
     const kept = await middle.transcribe(Buffer.from("audio"), {
       language: "da",
       longSessionChunk: true,
     });
-    expect(kept.text).toContain("Danske tekster af Nicolai Winther.");
+    expect(kept.text).toBe(
+      " Vi tager den efter frokost. Danske tekster af Nicolai Winther.\n Undertekster af Rasmus Holm.\n"
+    );
     expect(middle._postInference.mock.calls[0][1]).toMatchObject({ wantSegments: false });
 
+    const knownAtEnd = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
+    knownAtEnd._postInference = vi
+      .fn()
+      .mockResolvedValue(
+        verbose([[0, " Vi tager den efter frokost. Danske tekster af Nicolai Winther."]])
+      );
+    const stripped = await knownAtEnd.transcribe(Buffer.from("audio"), {
+      language: "da",
+      longSessionChunk: true,
+    });
+    expect(stripped.text).toBe(" Vi tager den efter frokost.");
+
+    // The chunk that ends the dictation gets the speech-end rule too.
     const last = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
-    last._postInference = vi.fn().mockResolvedValue(answer());
+    last._postInference = vi.fn().mockResolvedValue(
+      verbose([
+        [0, " Vi tager den efter frokost."],
+        [4.4, " Undertekster af Rasmus Holm."],
+      ])
+    );
     const cleaned = await last.transcribe(Buffer.from("audio"), {
       language: "da",
       longSessionChunk: true,
