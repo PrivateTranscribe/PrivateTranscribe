@@ -201,8 +201,13 @@ jobs:
               throw "Invalid Authenticode signature for $($artifact.Name): $($signature.StatusMessage)"
             }
 
+            # The app's own signer rule: one CN and one O of Julsgaard Products,
+            # issued by Microsoft's Artifact Signing CA. A subject string match
+            # would also accept a quoted OU that contains "CN=Julsgaard Products".
             $subject = $signature.SignerCertificate.Subject
-            if ($subject -notlike "*CN=$env:EXPECTED_PUBLISHER*") {
+            $certificate = [Convert]::ToBase64String($signature.SignerCertificate.RawData)
+            node scripts/check-signer.js julsgaard $certificate
+            if ($LASTEXITCODE -ne 0) {
               throw "Unexpected signing publisher for $($artifact.Name): $subject"
             }
 
@@ -219,6 +224,12 @@ jobs:
       # stay on it until they reinstall by hand.
       - name: Verify the official-build flag
         run: node scripts/verify-official-build.js dist/win-unpacked/resources/app.asar
+
+      # electron-updater checks an update's signature only when app-update.yml
+      # names a publisherName. Without it every installed copy would apply
+      # whatever the update feed serves.
+      - name: Verify the update publisher
+        run: node scripts/verify-update-publisher.js dist/win-unpacked/resources/app-update.yml
 
       # latest.yml names the installer the updater fetches, so it decides the
       # R2 keys. GitHub renames asset files with spaces, so the release copies

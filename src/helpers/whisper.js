@@ -300,6 +300,18 @@ class WhisperManager {
     return this.gpuBinaryManager.isCudaBinaryUpToDate();
   }
 
+  /** Starts the engine's signature check in the background; never throws. */
+  prepareCudaEngineCheck() {
+    const binaryPath = this.gpuBinaryManager.getCudaBinaryPath();
+    if (!binaryPath || this.serverManager.forceCpu) return;
+    // The runtime goes in first, as before a start, so the check covers the
+    // same files the start will find and its verdict is reused.
+    this.gpuBinaryManager
+      .provideCudaRuntime()
+      .then(() => this.gpuBinaryManager.verifyCudaEngine(binaryPath))
+      .catch(() => {});
+  }
+
   async getLatestAvailableCudaVersion() {
     return this.gpuBinaryManager.fetchLatestAvailableVersion();
   }
@@ -361,6 +373,9 @@ class WhisperManager {
       expectedVersion,
       forceCpu: this.serverManager.forceCpu,
       engineStatus: this.serverManager.getEngineStatus?.() || null,
+      // The last signature verdict, so Settings can name an engine that will
+      // not start before a dictation finds out. Null until the first check.
+      engineSignature: installed ? this.gpuBinaryManager.getLastEngineSignatureVerdict() : null,
     };
   }
 

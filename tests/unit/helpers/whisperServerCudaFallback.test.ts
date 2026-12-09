@@ -23,6 +23,8 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     provideCudaRuntime = vi
       .spyOn(GpuBinaryManager.prototype, "provideCudaRuntime")
       .mockResolvedValue(null);
+    // The fake engines here carry no signature; the check has its own tests.
+    vi.spyOn(GpuBinaryManager.prototype, "verifyCudaEngine").mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
