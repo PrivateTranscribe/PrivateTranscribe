@@ -101,6 +101,11 @@ describe("stripTrailingCredit", () => {
     "Tak for hjælpen. Vi bruger amara.org til undertekster i projektet.",
     `${SPEECH.danish} Undertekster af Rasmus Holm.`,
     `${SPEECH.english} Untertitel von ZDF sind gut.`,
+    // A broadcaster or the Amara site named in real speech.
+    "Rename the folder. HR 2025.",
+    "Ring til dem. Subtitles by HR.",
+    "Vi så det. ARD 2024.",
+    "Thanks. Transcribed by a friend at Amara.org.",
   ])("keeps %s", (text) => {
     expect(stripTrailingCredit(text)).toBe(text);
   });

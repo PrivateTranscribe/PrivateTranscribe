@@ -64,17 +64,11 @@ const CREDIT_OPENINGS = [
   /^translated\s+by\s+/u,
 ];
 
-/** German broadcasters whose subtitle tracks Whisper repeats. */
-const BROADCASTER = "(?:wdr|zdf|swr|ard|ndr|mdr|br|hr|orf|srf)";
-
 /**
  * Credit lines that stand alone as a whole sentence ("SWR 2021",
  * "Svensktextning.nu"). Matched against the lowercased sentence.
  */
-const WHOLE_SENTENCE_CREDITS = [
-  new RegExp(String.raw`^${BROADCASTER}\s+\d{4}$`, "u"),
-  /^svensktextning(?:\.nu)?$/u,
-];
+const WHOLE_SENTENCE_CREDITS = [/^swr\s+\d{4}$/u, /^svensktextning(?:\.nu)?$/u];
 
 /**
  * Who the credits in Whisper's training subtitles name: every attribution
@@ -83,12 +77,39 @@ const WHOLE_SENTENCE_CREDITS = [
  * A credit opening followed by one of these is a known invention. Matched
  * against the lowercased attribution.
  */
+const AMARA_LEAD_WORDS = [
+  "the",
+  "der",
+  "de",
+  "do",
+  "das",
+  "di",
+  "la",
+  "les",
+  "par",
+  "communauté",
+  "comunidad",
+  "comunidade",
+  "comunità",
+  "społeczność",
+  "społeczności",
+  "soustitres",
+  "sous-titres",
+  "sottotitoli",
+  "canale",
+].join("|");
+
 const KNOWN_ATTRIBUTIONS = [
   /^nicolai\s+winther$/u,
   // "the Amara.org community", "der Amara.org-Community", "la communauté
   // de l'Amara.org", "de Amara.org gemeenschap", "comunità Amara.org"
-  /^(?:\S+\s+){0,3}(?:[dl]')?amara\.org(?:[-\s]\S+)?$/u,
-  new RegExp(String.raw`^${BROADCASTER}(?:\s+für\s+funk)?(?:,?\s+\d{4})?$`, "u"),
+  new RegExp(
+    String.raw`^(?:(?:${AMARA_LEAD_WORDS})\s+){0,3}(?:[dl]')?amara\.org(?:[-\s](?:community|gemeenschap))?$`,
+    "u"
+  ),
+  // "Untertitel im Auftrag des ZDF für funk, 2017", "Copyright WDR 2021"
+  /^zdf(?:\s+für\s+funk)?,?\s+\d{4}$/u,
+  /^wdr\s+\d{4}$/u,
   /^st'?\s*501$/u,
   /^qtss$/u,
   /^stephanie\s+geiges$/u,
