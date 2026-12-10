@@ -122,6 +122,35 @@ function modelName(setting: RetiredModelSetting, modelId: string): string {
 }
 
 /**
+ * Everything a move does besides saving the new model: forgets the OpenAI
+ * endpoint remembered for a cleanup model, and leaves the notice the Control
+ * Panel shows once. A start and a settings import both call it, so an import
+ * behaves like a start.
+ */
+export function recordRetiredModelMove(
+  setting: RetiredModelSetting,
+  from: string,
+  to: string,
+  storage?: ModelStorage
+): void {
+  const store = storage ?? globalThis.localStorage;
+  if (!store) return;
+  const write = storage
+    ? (key: string, value: string) => store.setItem(key, value)
+    : writeLocalStorageValue;
+  if (setting === "reasoning") forgetOpenAiEndpoint(store);
+  write(
+    RETIRED_MODEL_NOTICES_KEY,
+    addRetiredModelMove(store, {
+      setting,
+      fromName: modelName(setting, from.trim()),
+      toName: modelName(setting, to),
+    })
+  );
+  console.info(`[models] Moved saved ${STORAGE_KEYS[setting].model} from ${from} to ${to}`);
+}
+
+/**
  * Moves every saved model that its provider shut down to its replacement, so
  * cleanup and cloud transcription keep working without a visit to settings.
  * Both windows run this at startup, before anything reads the saved model.
@@ -150,16 +179,7 @@ export function moveRetiredModels(
       if (replacement === saved) continue;
       write(keys.model, replacement);
       changes[keys.model] = replacement;
-      if (setting === "reasoning") forgetOpenAiEndpoint(store);
-      write(
-        RETIRED_MODEL_NOTICES_KEY,
-        addRetiredModelMove(store, {
-          setting,
-          fromName: modelName(setting, saved.trim()),
-          toName: modelName(setting, replacement),
-        })
-      );
-      console.info(`[models] Moved saved ${keys.model} from ${saved} to ${replacement}`);
+      recordRetiredModelMove(setting, saved, replacement, storage);
     }
   } catch (error) {
     // A move that cannot run must not stop the app from starting.

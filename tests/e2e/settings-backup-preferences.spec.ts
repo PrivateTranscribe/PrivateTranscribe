@@ -278,6 +278,13 @@ test("a backup saved with a shut-down OpenAI model imports with its replacement"
   controlPanel,
 }) => {
   await seedPreferences(controlPanel);
+  // What the old fallback stored after a shut-down model's 404.
+  await controlPanel.evaluate(() =>
+    localStorage.setItem(
+      "openAiEndpointPreference",
+      JSON.stringify({ "https://api.openai.com/v1": "chat" })
+    )
+  );
   await importSettings(controlPanel, {
     useReasoningModel: true,
     reasoningProvider: "openai",
@@ -285,6 +292,15 @@ test("a backup saved with a shut-down OpenAI model imports with its replacement"
   });
   expect(await controlPanel.evaluate(() => localStorage.getItem("reasoningModel"))).toBe(
     "gpt-6-luna"
+  );
+  // The import moves it as a start does: said once, endpoint forgotten.
+  await expect(
+    controlPanel.getByText(
+      "OpenAI retired GPT-5 Nano, so PrivateTranscribe switched to GPT-6 Luna. You can choose another model in AI Enhancement."
+    )
+  ).toBeVisible();
+  expect(await controlPanel.evaluate(() => localStorage.getItem("openAiEndpointPreference"))).toBe(
+    "{}"
   );
 
   // A custom endpoint may still serve the name, so its model stays.

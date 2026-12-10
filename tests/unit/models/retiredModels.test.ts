@@ -224,7 +224,7 @@ describe("retired models", () => {
       {
         title: "Cloud transcription now uses GPT Transcribe",
         description:
-          "OpenAI retired Whisper, so PrivateTranscribe switched to GPT Transcribe. You can choose another model in Settings.",
+          "OpenAI retired Whisper, so PrivateTranscribe switched to GPT Transcribe. You can choose another model in Dictation.",
       },
     ]);
     expect(takeRetiredModelMoves(storage)).toEqual([]);

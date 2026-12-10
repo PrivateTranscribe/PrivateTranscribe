@@ -1332,6 +1332,16 @@ class WindowManager {
       this.controlPanelWindow = null;
     });
 
+    // The renderer cannot tell: its document reports "visible" while the
+    // window is minimised or hidden to the tray. A notice waits for this.
+    const notifyControlPanelShown = () => {
+      if (!this.isControlPanelShown()) return;
+      this.controlPanelWindow.webContents.send("control-panel-shown");
+    };
+    this.controlPanelWindow.on("show", notifyControlPanelShown);
+    this.controlPanelWindow.on("restore", notifyControlPanelShown);
+    this.controlPanelWindow.on("focus", notifyControlPanelShown);
+
     // Set up menu for control panel to ensure text input works
     MenuManager.setupControlPanelMenu(this.controlPanelWindow);
 
@@ -1360,6 +1370,12 @@ class WindowManager {
 
     await this.loadControlPanel();
     await this.initializeHotkey(this.controlPanelWindow);
+  }
+
+  /** Whether the Control Panel is on screen: shown, and not minimised. */
+  isControlPanelShown() {
+    const win = this.controlPanelWindow;
+    return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
   }
 
   /**

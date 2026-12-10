@@ -91,6 +91,7 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
   controlPanel,
   relaunchElectronApp,
 }) => {
+  test.setTimeout(180_000);
   // What a user who picked GPT-5 Mini before OpenAI shut it down on
   // 11 December 2026 has on disk.
   await unlockTesterAccess(controlPanel);
@@ -116,6 +117,41 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
   ).toBeVisible();
   await capture(page, "retired-model-notice");
   expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBeNull();
+
+  // The Control Panel starts minimised, or hidden in the tray, and its page
+  // still reports "visible" there, so a toast would time out unseen. A move
+  // made while it is off screen waits until the window is shown.
+  const notice = "Cloud transcription now uses GPT Transcribe";
+  const queue = JSON.stringify([
+    { setting: "transcription", fromName: "Whisper", toName: "GPT Transcribe" },
+  ]);
+  const panelWindow = (action: "minimize" | "hide") =>
+    electronApp.evaluate(({ BrowserWindow }, act) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes("panel=true")
+      );
+      win?.[act]();
+    }, action);
+  for (const action of ["minimize", "hide"] as const) {
+    await panelWindow(action);
+    // Written as this window's hourly check writes it.
+    await page.evaluate((value) => {
+      localStorage.setItem("retiredModelNotices", value);
+      window.dispatchEvent(
+        new CustomEvent("privatetranscribe-local-storage-change", {
+          detail: { key: "retiredModelNotices", value },
+        })
+      );
+    }, queue);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBe(queue);
+    await expect(page.getByText(notice)).toHaveCount(0);
+
+    await page.evaluate(() => window.electronAPI.openControlPanel());
+    await expect(page.getByText(notice)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBeNull();
+    await page.getByText(notice).waitFor({ state: "detached", timeout: 20_000 });
+  }
 
   // Stands in for api.openai.com, which refuses a model it has shut down.
   await page.evaluate(() => {

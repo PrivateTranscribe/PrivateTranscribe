@@ -21,7 +21,7 @@ export function describeRetiredModelMove(move: RetiredModelMove): {
   if (move.setting === "transcription") {
     return {
       title: `Cloud transcription now uses ${move.toName}`,
-      description: `OpenAI retired ${move.fromName}, so PrivateTranscribe switched to ${move.toName}. You can choose another model in Settings.`,
+      description: `OpenAI retired ${move.fromName}, so PrivateTranscribe switched to ${move.toName}. You can choose another model in Dictation.`,
     };
   }
   return {

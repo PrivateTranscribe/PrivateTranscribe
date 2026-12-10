@@ -81,7 +81,7 @@ import {
   resolveImportedMusicDuckLevel,
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
-import { replaceRetiredModel } from "../models/retiredModels";
+import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
 
 /**
  * The Settings tabs, and nothing else.
@@ -1787,7 +1787,9 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           ? undefined
           : checkedValue(field, resolveImportedBaseUrl);
 
-      // A file saved before its model shut down would bring the dead model back.
+      // A file saved before its model shut down would bring the dead model back,
+      // so it moves as at a start, notice included. The setters below save it on
+      // the next render, too late for moveRetiredModels to read it back.
       const importedModel = (
         setting: "reasoning" | "transcription",
         modelField: string,
@@ -1796,7 +1798,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       ): string | undefined => {
         const model = safeIdentifier(modelField);
         if (model === undefined) return undefined;
-        return replaceRetiredModel(setting, model, provider ?? localStorage.getItem(providerKey));
+        const replacement = replaceRetiredModel(
+          setting,
+          model,
+          provider ?? localStorage.getItem(providerKey)
+        );
+        if (replacement !== model) recordRetiredModelMove(setting, model, replacement);
+        return replacement;
       };
       const importedTranscriptionProvider = safeIdentifier("cloudTranscriptionProvider");
       const importedReasoningProvider = safeIdentifier("reasoningProvider");

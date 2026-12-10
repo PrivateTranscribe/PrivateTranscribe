@@ -501,8 +501,7 @@ export default function ReasoningModelSelector({
         return;
       }
 
-      const provider =
-        REASONING_PROVIDERS[selectedCloudProvider as keyof typeof REASONING_PROVIDERS];
+      const provider = pickableProviders[selectedCloudProvider];
       if (provider?.models?.length > 0) {
         setReasoningModel(provider.models[0].value);
       }
@@ -544,7 +543,7 @@ export default function ReasoningModelSelector({
       return;
     }
 
-    const providerData = REASONING_PROVIDERS[provider as keyof typeof REASONING_PROVIDERS];
+    const providerData = pickableProviders[provider];
     if (providerData?.models?.length > 0) {
       setReasoningModel(providerData.models[0].value);
     }
@@ -577,12 +576,19 @@ export default function ReasoningModelSelector({
       selectedCloudProvider !== "custom" &&
       !reasoningModel
     ) {
-      const first = REASONING_PROVIDERS[selectedCloudProvider]?.models.find(
+      const first = pickableProviders[selectedCloudProvider]?.models.find(
         (model) => !model.deprecated
       );
       if (first) setReasoningModel(first.value);
     }
-  }, [useReasoningModel, selectedMode, selectedCloudProvider, reasoningModel, setReasoningModel]);
+  }, [
+    useReasoningModel,
+    selectedMode,
+    selectedCloudProvider,
+    reasoningModel,
+    setReasoningModel,
+    pickableProviders,
+  ]);
 
   const currentCloudModel = selectedCloudModels.find((model) => model.value === reasoningModel);
   const cloudModelPicker = (
