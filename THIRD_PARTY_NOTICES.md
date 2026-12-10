@@ -63,11 +63,11 @@ Licence text: GNU General Public License v3.0, under "Full licence texts" at the
 
 Electron contains Chromium, Node.js, V8 and many other open-source projects. Their licences are listed in LICENSES.chromium.html, installed next to PrivateTranscribe.exe; that list covers ANGLE, which Electron builds into PrivateTranscribe.exe, vk_swiftshader.dll (SwiftShader), vulkan-1.dll (Vulkan Loader), Chromium's FFmpeg in ffmpeg.dll and Crashpad's crash-reporting helper electron_wer.dll. d3dcompiler_47.dll and dxcompiler.dll are Microsoft files that come with Electron's Windows build; LICENSES.chromium.html does not name them.
 
-- Version: 45.5.0
+- Version: 45.6.0
 - Licence: `MIT`
 - Copyright (c) Electron contributors
 - Copyright (c) 2013-2020 GitHub Inc.
-- Source: <https://github.com/electron/electron/tree/v45.5.0>
+- Source: <https://github.com/electron/electron/tree/v45.6.0>
 - Files: `../PrivateTranscribe.exe`, `../*.dll`, `../*.pak`, `../locales/*.pak`, `../*.bin`, `../icudtl.dat`, `../vk_swiftshader_icd.json`, `../LICENSE.electron.txt`, `../LICENSES.chromium.html`
 
 ```text
@@ -1158,7 +1158,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `stringify-entities@4.0.4`: `MIT`, <https://github.com/wooorm/stringify-entities>, licence text 74
 - `style-to-js@1.1.21`: `MIT`, <https://github.com/remarkablemark/style-to-js>, licence text 99
 - `style-to-object@1.0.14`: `MIT`, <https://github.com/remarkablemark/style-to-object>, licence text 100
-- `tailwind-merge@3.7.1`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
+- `tailwind-merge@3.7.3`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
 - `tar@7.5.24`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 96
 - `tiny-typed-emitter@2.1.0`: `MIT`, <https://github.com/binier/tiny-typed-emitter>, licence text 102
 - `tinyld@1.3.4`: `MIT`, <https://github.com/komodojp/tinyld>, licence text 103
@@ -5034,7 +5034,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 101
 
-Used by `tailwind-merge@3.7.1`.
+Used by `tailwind-merge@3.7.3`.
 
 ```text
 MIT License
