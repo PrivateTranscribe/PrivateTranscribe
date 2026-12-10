@@ -26,6 +26,12 @@ import { DEFAULT_KOKORO_VOICE_ID } from "../models/kokoroVoices";
 /** Sentences to synthesize ahead of the one playing, so seams stay gapless. */
 const LOOKAHEAD = 2;
 
+/**
+ * Played sentences kept for a skip back without synthesizing them again.
+ * Older ones are freed: decoded audio is about 5.8 MB a minute.
+ */
+const KEEP_BEHIND = 2;
+
 /** The slice of audio one level reading averages over, in seconds. */
 const LEVEL_WINDOW_S = 0.025;
 
@@ -403,6 +409,19 @@ export class ReadAloudPlayer {
     return job;
   }
 
+  /** Free the audio of sentences more than KEEP_BEHIND behind the one playing. */
+  releasePlayed() {
+    for (const i of this.cache.keys()) {
+      if (i < this.index - KEEP_BEHIND) this.cache.delete(i);
+    }
+    // The first sentence's two halves hold the same audio as its cache entry.
+    if (this.index > KEEP_BEHIND && (this.firstChunks || this.chunkCache.size)) {
+      this.firstChunks = null;
+      this.chunkTailAt = null;
+      this.chunkCache.clear();
+    }
+  }
+
   prefetch() {
     for (let k = 1; k <= LOOKAHEAD; k++) {
       this.ensure(this.index + k, { priority: "prefetch" })?.catch?.(() => {
@@ -560,6 +579,7 @@ export class ReadAloudPlayer {
 
     this.index = Math.max(0, i);
     this.offset = off;
+    this.releasePlayed();
 
     const ctx = this.getContext();
     if (!ctx) {
@@ -729,6 +749,8 @@ export class ReadAloudPlayer {
     this.playing = false;
     this.stopSource();
     this.status = "finished";
+    // Nothing plays this audio again: the next read starts with speak().
+    this.clearCache();
   }
 
   stop() {
@@ -741,6 +763,7 @@ export class ReadAloudPlayer {
     this.index = 0;
     this.offset = 0;
     this.status = "stopped";
+    this.clearCache();
   }
 
   clearCache() {
