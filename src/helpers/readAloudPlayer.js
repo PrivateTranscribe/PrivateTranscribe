@@ -699,6 +699,15 @@ export class ReadAloudPlayer {
     await this.playFrom(0, 0, { useFirstChunks: true });
   }
 
+  /**
+   * True while a new text is being split. The sentences on hand are still the
+   * previous text's, so play and skip would start or synthesize old audio into
+   * the new read. The new read starts on its own once its sentences arrive.
+   */
+  splittingNewText() {
+    return Boolean(this.splitRequest) && this.splitRequest === this.readRequest;
+  }
+
   pause() {
     if (!this.playing) return;
     this.offset = this.elapsed();
@@ -709,21 +718,19 @@ export class ReadAloudPlayer {
   }
 
   resume() {
-    if (this.playing || !this.sentences.length) return;
+    if (this.playing || !this.sentences.length || this.splittingNewText()) return;
     this.playFrom(this.index, this.offset);
   }
 
   toggle() {
-    if (!this.sentences.length) return;
+    if (!this.sentences.length || this.splittingNewText()) return;
     if (this.playing) this.pause();
     else this.playFrom(this.index, this.offset);
   }
 
   seek(delta) {
     if (!this.sentences.length) return;
-    // The sentences on hand are the previous text's until the split lands;
-    // skipping in them would synthesize old audio into the new read.
-    if (this.splitRequest && this.splitRequest === this.readRequest) return;
+    if (this.splittingNewText()) return;
     const target = Math.min(Math.max(this.index + delta, 0), this.sentences.length - 1);
     // A sentence still being prepared counts as playing: the listener is
     // waiting for audio, and a skip moves that wait to the new sentence.
