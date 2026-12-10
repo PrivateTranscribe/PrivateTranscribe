@@ -273,3 +273,26 @@ test("an import reports a refused base URL and out-of-range values instead of cl
     llamaIdle: "240",
   });
 });
+
+test("a backup saved with a shut-down OpenAI model imports with its replacement", async ({
+  controlPanel,
+}) => {
+  await seedPreferences(controlPanel);
+  await importSettings(controlPanel, {
+    useReasoningModel: true,
+    reasoningProvider: "openai",
+    reasoningModel: "gpt-5-nano",
+  });
+  expect(await controlPanel.evaluate(() => localStorage.getItem("reasoningModel"))).toBe(
+    "gpt-6-luna"
+  );
+
+  // A custom endpoint may still serve the name, so its model stays.
+  await importSettings(controlPanel, {
+    reasoningProvider: "custom",
+    reasoningModel: "gpt-5-nano",
+  });
+  expect(await controlPanel.evaluate(() => localStorage.getItem("reasoningModel"))).toBe(
+    "gpt-5-nano"
+  );
+});
