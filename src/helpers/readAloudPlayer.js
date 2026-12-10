@@ -305,12 +305,13 @@ export class ReadAloudPlayer {
         const entry = { buffer, synthMs, seconds: samples.length / sampleRate, wordTimings };
         // A synth started before the cache was invalidated must not repopulate it.
         if (epoch === this.epoch) this.cache.set(i, entry);
-        this.inflight.delete(i);
+        // Only this job's own entry: after a Stop a newer job may hold the slot.
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.inflight.delete(i);
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         // A synth from a superseded press (stale epoch, or any late failure
         // after the listener moved on) must not paint the current read as
         // broken.
@@ -396,12 +397,12 @@ export class ReadAloudPlayer {
             .filter((word) => word.endTime > word.startTime),
         };
         if (epoch === this.epoch) this.chunkCache.set(key, entry);
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         throw err;
       });
 
@@ -618,9 +619,16 @@ export class ReadAloudPlayer {
       } else {
         entry = await this.ensure(this.index);
       }
-    } catch {
-      if (gen === this.generation) this.startPending = false;
-      return; // status/error already set by ensure()
+    } catch (err) {
+      if (gen !== this.generation) return;
+      this.startPending = false;
+      // ensure() has set the error already; a failed chunk of the first
+      // sentence has not, and would leave the pill on "Preparing".
+      if (this.status !== "error") {
+        this.error = String(err?.message || err);
+        this.status = "error";
+      }
+      return;
     }
     if (gen !== this.generation || !entry) return;
 
