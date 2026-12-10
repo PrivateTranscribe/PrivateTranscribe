@@ -8,6 +8,7 @@ import {
   endLeftoverEngines,
   historyTexts,
   readMainLog,
+  readPastes,
   recordPastes,
   recordingHalo,
   tapMainLog,
@@ -22,7 +23,9 @@ import { startStubServer } from "./fixtures/local-stub-server";
  * dictations ended with that line. The app now removes a credit line Whisper
  * is known to invent from the end, and any other credit-shaped segment that
  * starts after the detected speech end. A real word Whisper places after the
- * speech end stays, and so does a spoken credit-shaped sentence.
+ * speech end stays, and so does a spoken credit-shaped sentence. A
+ * dictation that is nothing but a known credit is dropped, while one that
+ * only opens like a credit ("Subtitles by Friday would be great.") pastes.
  *
  * The real engine will not write a credit on cue, so the first part plays the
  * engine's answer with a stand-in, behind the app's own speech detection,
@@ -129,7 +132,12 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       ],
       // The same sentence inside the last segment could have been said.
       () => [[0, ` ${SPOKEN} Transcribed by Sarah Jensen.`]],
+      // A whole dictation that only opens like a credit is speech.
+      () => [[0, " Subtitles by Friday would be great."]],
+      // A known credit and nothing else is dropped, and nothing pastes.
+      () => [[0, " Subtitles by the Amara.org community."]],
     ];
+    const DROPPED_ANSWER = 7;
     let answerIndex = 0;
     const engine = await startStubServer((request, reply) => {
       if (request.method !== "POST") return reply.json({ status: "ok" });
@@ -156,9 +164,26 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
         ).__ptE2eLive.whisperServer.port = port;
       }, engine.port);
 
+      let historyCount = 1;
       for (answerIndex = 0; answerIndex < answers.length; answerIndex++) {
+        const pastesBefore = (await readPastes(electronApp)).length;
         await dictate(electronApp, overlayWindow, BANANA_RECORD_MS);
-        const text = await nextHistoryText(controlPanel, answerIndex + 2);
+        if (answerIndex === DROPPED_ANSWER) {
+          await expect
+            .poll(() => engine.requests.filter((request) => request.method === "POST").length, {
+              timeout: 120_000,
+            })
+            .toBe(answerIndex + 1);
+          await controlPanel.waitForTimeout(3000);
+          results.push({
+            answer: answerIndex,
+            historyCount: (await historyTexts(controlPanel)).length,
+            newPastes: (await readPastes(electronApp)).length - pastesBefore,
+          });
+          continue;
+        }
+        historyCount += 1;
+        const text = await nextHistoryText(controlPanel, historyCount);
         results.push({ answer: answerIndex, text });
       }
       const posts = engine.requests.filter((request) => request.method === "POST");
@@ -188,6 +213,8 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
     expect(results[3]).toMatchObject({ text: `${SPOKEN} Okay.` });
     expect(results[4]).toMatchObject({ text: SPOKEN });
     expect(results[5]).toMatchObject({ text: `${SPOKEN} Transcribed by Sarah Jensen.` });
+    expect(results[6]).toMatchObject({ text: "Subtitles by Friday would be great." });
+    expect(results[7]).toMatchObject({ historyCount: 8, newPastes: 0 });
   });
 });
 

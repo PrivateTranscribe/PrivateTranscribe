@@ -15,10 +15,14 @@
  * speech sit at the same amplitude. The text itself is the only signal left.
  *
  * The rules below need different amounts of evidence because they carry
- * different risks. Nobody dictates an annotation or a subtitle credit, so
- * those are dropped on sight. A short stock phrase IS something a person might
- * say, so that needs the recording's length to corroborate it.
+ * different risks. Nobody dictates an annotation, so one is dropped on sight.
+ * A credit is dropped only when it names who Whisper's training subtitles
+ * name, because a person can say "Subtitles by Friday would be great." A
+ * short stock phrase IS something a person might say, so that needs the
+ * recording's length to corroborate it.
  */
+
+import creditData from "../config/subtitleCredits.json";
 
 /** Whisper's own subtitle annotations. */
 const ANNOTATION_ONLY = /^[([][^)\]]*[)\]]$/;
@@ -27,47 +31,64 @@ const ANNOTATION_ONLY = /^[([][^)\]]*[)\]]$/;
 const NO_WORDS = /^[^\p{L}\p{N}]+$/u;
 
 /**
- * Subtitle credits. These are unmistakable: the phrasing only exists because
- * the training data ended with it, and no dictation produces one. A
- * transcript is dropped only when every sentence in it is a credit, so a
- * sentence that merely mentions subtitles is untouched. A credit after real
- * speech is removed earlier, in the main process, by `stripTrailingCredit` in
- * `subtitleCredit.js`; keep the languages of the two lists in step.
+ * Subtitle credits Whisper is known to invent: a credit opening plus an
+ * attribution its training subtitles name ("Subtitles by the Amara.org
+ * community", "Danske tekster af Nicolai Winther"), or a whole known line
+ * ("SWR 2021"). The list is shared with `subtitleCredit.js`, which removes
+ * the same lines from the end of real speech in the main process.
  */
-const CREDIT_LINES: RegExp[] = [
-  /^subtitle(s|d)?\s+(by|from|provided by)\b/,
-  /^subs?\s+by\b/,
-  /^transcription\s+by\b/,
-  /^caption(s|ing|ed)?\s+by\b/,
-  // A credit to the Amara.org community, not a sentence that names the site.
-  /^(subtitles?|untertitel|sous-titres|ondertiteld|sottotitoli|subt[ií]tulos|legendas|napisy)\b.*amara\.org/,
-  /^sous-titres\b/,
-  /^untertitel\b/,
-  /^tekstet av\b/,
-  /^svensktextning\b/,
-  /^copyright\s+(wdr|zdf|swr)\b/,
-  /^字幕/,
-];
+const compile = (sources: string[]) => sources.map((source) => new RegExp(source, "u"));
+const CREDIT_OPENINGS = compile(creditData.creditOpenings);
+const WHOLE_SENTENCE_CREDITS = compile(creditData.wholeSentenceCredits);
+const KNOWN_ATTRIBUTIONS = compile(creditData.knownAttributions);
 
-/**
- * Credit openings that are also everyday Danish and Swedish: "Danske tekster
- * af høj kvalitet" and "Text av Björn Ulvaeus" are speech. These count only
- * with the name Whisper's training subtitles carry.
- */
-const NAMED_CREDIT_OPENINGS: RegExp[] = [
-  /^(danske\s+)?(under)?tekst(er|et|ning)?\s+(af|av|ved)\s+/,
-  /^svensk\s+text(ning)?\s+av\s+/,
-];
-const KNOWN_CREDIT_NAME = /^nicolai winther$/;
+/** Strip the punctuation that ends a sentence or wraps a quote. */
+const trimSentence = (text: string) =>
+  text
+    .trim()
+    .replace(/^["'“”‘’«»\-–—\s]+/u, "")
+    .replace(/[.!?,;:…"'“”‘’«»\-–—\s]+$/u, "")
+    .trim();
 
-const isCreditSentence = (sentence: string) => {
-  const lower = sentence.toLowerCase();
-  if (CREDIT_LINES.some((pattern) => pattern.test(lower))) return true;
-  for (const opening of NAMED_CREDIT_OPENINGS) {
+/** Whether one sentence is a known credit line. Mirrors `isKnownCreditLine`. */
+const isKnownCreditLine = (sentence: string) => {
+  const original = trimSentence(sentence);
+  if (!original) return false;
+  const lower = original.toLowerCase();
+  if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(lower))) return true;
+  for (const opening of CREDIT_OPENINGS) {
     const match = opening.exec(lower);
-    if (match) return KNOWN_CREDIT_NAME.test(lower.slice(match[0].length).replace(/\s+/g, " "));
+    if (!match) continue;
+    const attribution = original.slice(match[0].length).trim().toLowerCase().replace(/\s+/gu, " ");
+    return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
   }
   return false;
+};
+
+/** A credit line runs to about a dozen words, so a run past four is speech. */
+const MAX_CREDIT_RUN_WORDS = 48;
+
+/**
+ * Whether a sentence is one or more known credit lines back to back. The
+ * local engine joins its segments with a space, so a credit Whisper wrote
+ * twice arrives without a full stop between the two.
+ */
+const isKnownCreditRun = (sentence: string) => {
+  const words = sentence.trim().split(/\s+/u);
+  if (words.length > MAX_CREDIT_RUN_WORDS) return false;
+  const fromIndex = new Map<number, boolean>();
+  const runFrom = (start: number): boolean => {
+    if (start === words.length) return true;
+    const known = fromIndex.get(start);
+    if (known !== undefined) return known;
+    let result = false;
+    for (let end = start + 1; end <= words.length && !result; end += 1) {
+      result = isKnownCreditLine(words.slice(start, end).join(" ")) && runFrom(end);
+    }
+    fromIndex.set(start, result);
+    return result;
+  };
+  return runFrom(0);
 };
 
 /**
@@ -111,17 +132,15 @@ const STOCK_PHRASES = new Set([
  */
 export const STOCK_PHRASE_MIN_DURATION_SECONDS = 4;
 
-/** Strip the punctuation around a sentence and collapse its white space. */
-const tidy = (text: string) =>
+/** Strip the punctuation and casing that separate "Thank you." from "thank you". */
+const normalize = (text: string) =>
   text
     .trim()
+    .toLowerCase()
     .replace(/^["'“”‘’\-–—\s]+/, "")
     .replace(/[.!?,;:…"'“”‘’\-–—\s]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
-
-/** Strip the punctuation and casing that separate "Thank you." from "thank you". */
-const normalize = (text: string) => tidy(text).toLowerCase();
 
 export interface NonSpeechArtifactCheck {
   isArtifact: boolean;
@@ -148,13 +167,12 @@ export function classifyNonSpeechArtifact(
   }
 
   const normalized = normalize(trimmed);
-  // The credit patterns look at how a sentence opens, so each sentence is
-  // checked on its own. A credit followed by real speech is speech.
-  const sentences = tidy(trimmed)
-    .split(/(?<=[.!?…])\s+/u)
-    .map(tidy)
-    .filter(Boolean);
-  if (sentences.length > 0 && sentences.every(isCreditSentence)) {
+  // Each sentence or line is checked on its own, and every one must be a
+  // known credit. A credit next to anything else is speech.
+  const sentences = trimmed
+    .split(/\n+|(?<=[.!?…。])\s+/u)
+    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
+  if (sentences.length > 0 && sentences.every(isKnownCreditRun)) {
     return { isArtifact: true, reason: "subtitle-credit" };
   }
 

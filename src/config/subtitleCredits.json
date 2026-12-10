@@ -1,0 +1,51 @@
+{
+  "description": "Subtitle credits Whisper invents over silence, as regular expression sources with the u flag, matched against lowercased text. Read by src/utils/subtitleCredit.js in the main process and src/utils/nonSpeechArtifact.ts in the renderer. Sources: real Danish dictations, https://github.com/openai/whisper/discussions/928 and the Bag of Hallucinations lists (MIT), https://github.com/DSP-AGH/ICASSP2025_Whisper_Hallucination",
+  "creditOpenings": [
+    "^(?:danske\\s+)?(?:under)?tekst(?:er|ning)\\s+(?:af|ved)\\s+",
+    "^(?:danske\\s+)?(?:under)?tekst(?:er|ning)\\s*:\\s*",
+    "^danske\\s+tekster\\s*:?\\s*",
+    "^(?:norsk\\s+)?tekst(?:et|ing)\\s+(?:av|ved)\\s+",
+    "^norsk\\s+tekst(?:ing)?\\s*:?\\s*",
+    "^svensk\\s+text(?:ning)?\\s*(?:av|:)?\\s*",
+    "^text(?:ning)?\\s+av\\s+",
+    "^untertitel(?:ung)?\\s+(?:von|der|des|im\\s+auftrag\\s+(?:des|der|von)|aufgrund\\s+der)\\s+",
+    "^copyright\\s+(?=(?:wdr|zdf|swr|ard|ndr|mdr|br|hr|orf|srf)\\b)",
+    "^sous-titr(?:es|age)(?:\\s+(?:réalisés|realises|faits?)\\s+(?:para|par|pour))?\\s*(?:par\\s+)?",
+    "^ondertitel(?:s|d|ing)(?:\\s+ingediend)?\\s+door\\s+",
+    "^subt[ií]tul(?:os|ado)(?:\\s+(?:realizados|creados|hechos))?(?:\\s+en\\s+español)?\\s+(?:por|de)\\s+",
+    "^sottotitoli(?:\\s+(?:creati|e\\s+revisione))?\\s+(?:dalla|a\\s+cura\\s+di|di|al)\\s+",
+    "^legendas\\s+(?:pela|por)\\s+",
+    "^napisy\\s+(?:stworzone|wykonane|robione)\\s+przez\\s+",
+    "^(?:english\\s+)?subtitle(?:s|d)?\\s+(?:by|from|provided\\s+by)\\s+",
+    "^subs\\s+by\\s+",
+    "^(?:closed\\s+)?caption(?:s|ing|ed)?\\s+(?:by|provided\\s+by)\\s+",
+    "^transcri(?:ption|bed)\\s+by\\s+",
+    "^translated\\s+by\\s+"
+  ],
+  "wholeSentenceCredits": [
+    "^swr\\s+\\d{4}$",
+    "^svensktextning(?:\\.nu)?$",
+    "^字幕由amara\\.org社区提供$"
+  ],
+  "knownAttributions": [
+    "^nicolai\\s+winther$",
+    "^(?:(?:the|der|de|do|das|di|la|les|par|communauté|comunidad|comunidade|comunità|społeczność|społeczności|soustitres|sous-titres|sottotitoli|canale)\\s+){0,3}(?:[dl]')?amara\\.org(?:[-\\s](?:community|gemeenschap))?$",
+    "^zdf(?:\\s+für\\s+funk)?,?\\s+\\d{4}$",
+    "^wdr\\s+\\d{4}$",
+    "^st'?\\s*501$",
+    "^qtss$",
+    "^stephanie\\s+geiges$",
+    "^(?:https?:\\/\\/)?(?:www\\.)?otter\\.ai$",
+    "^castingwords$",
+    "^eso(?:,?\\s+translat(?:ion|ed)\\s+by)?$",
+    "^(?:the\\s+)?imperial\\s+news\\s+network$",
+    "^steamteamextra$",
+    "^muhsen$",
+    "^nicosubs$",
+    "^kris\\s?brandhagen\\.com$",
+    "^cotter\\s+captioning\\s+services$",
+    "^gettranscribed\\.com$",
+    "^subtitle\\s+workshop$",
+    "^fignyafsyakaya$"
+  ]
+}

@@ -20,7 +20,6 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
 
   test.each([
     "Subtitles by the Amara.org community",
-    "Subs by www.zeoranger.co.uk",
     "Transcription by ESO, translated by —",
     "Sous-titres réalisés par la communauté d'Amara.org",
     "Undertekster af Nicolai Winther",
@@ -29,12 +28,43 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
     "Tekster af Nicolai Winther",
     "Svensk text av Nicolai Winther",
     "Copyright WDR 2021",
+    // Sourced lines a looser rule used to catch, now listed by name.
+    "Sous-titres réalisés para la communauté d'Amara.org",
+    "Subtítulos en español de Amara.org",
+    "字幕由Amara.org社区提供",
+    "Untertitel im Auftrag des ZDF für funk, 2017",
   ])("drops the subtitle credit %s", (text) => {
     expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
   });
 
   test("keeps a real sentence that happens to mention subtitles", () => {
     expect(check("Can you add subtitles by Friday please?")).toMatchObject({ isArtifact: false });
+  });
+
+  test.each([
+    // whisper.cpp writes a line break between segments, and the local
+    // engine's result turns it into a space before it reaches this check.
+    "Subtitles by the Amara.org community\nSubtitles by the Amara.org community",
+    "Subtitles by the Amara.org community Subtitles by the Amara.org community",
+    "Danske tekster af Nicolai Winther Danske tekster af Nicolai Winther",
+  ])("drops a credit Whisper wrote twice: %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test.each([
+    "Subtitles by Friday would be great.",
+    "Untertitel sind wichtig für uns.",
+    "Sous-titres en français, s'il te plaît.",
+    "Transcription by hand takes hours.",
+    "Captions by default are off.",
+    "Subs by the pool at noon.",
+    "Tekstet av en venn.",
+    "字幕太小了",
+    // A credit shape naming nobody on the list pastes. This one was a test
+    // case here, and no source lists it as something Whisper invents.
+    "Subs by www.zeoranger.co.uk",
+  ])("keeps a whole dictation that opens like a credit: %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: false });
   });
 
   test("drops a transcript that is two credits", () => {

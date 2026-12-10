@@ -4,8 +4,9 @@
  * Whisper learned from subtitled video, where a track often ends with a
  * credit line. Over the silence at the end of a dictation it can write one of
  * those lines after the words the user said: "Det er fint. Danske tekster af
- * Nicolai Winther." `nonSpeechArtifact.ts` drops a transcript that is a credit
- * from start to end; this module handles one that trails real speech.
+ * Nicolai Winther." This module handles a credit that trails real speech;
+ * `nonSpeechArtifact.ts` drops a transcript that is nothing but known credit
+ * lines, from the same list in `src/config/subtitleCredits.json`.
  *
  * A person can say a sentence shaped like a credit ("Text av Björn Ulvaeus",
  * "Transcribed by Sarah Jensen"), so the shape alone never removes text.
@@ -29,103 +30,35 @@
  * https://github.com/DSP-AGH/ICASSP2025_Whisper_Hallucination
  */
 
+// The credit patterns live in JSON because the renderer's
+// nonSpeechArtifact.ts reads the same list, and it cannot load this file.
+const creditData = require("../config/subtitleCredits.json");
+
+const compile = (sources) => sources.map((source) => new RegExp(source, "u"));
+
 /**
- * Openings of a credit line. Each is followed by an attribution, checked
- * separately. Matched against the lowercased sentence.
+ * Openings of a credit line in Danish, Norwegian, Swedish, German, French,
+ * Dutch, Spanish, Italian, Portuguese, Polish and English. Each is followed
+ * by an attribution, checked separately. Matched against the lowercased
+ * sentence.
  */
-const CREDIT_OPENINGS = [
-  // Danish
-  /^(?:danske\s+)?(?:under)?tekst(?:er|ning)\s+(?:af|ved)\s+/u,
-  /^(?:danske\s+)?(?:under)?tekst(?:er|ning)\s*:\s*/u,
-  /^danske\s+tekster\s*:?\s*/u,
-  // Norwegian
-  /^(?:norsk\s+)?tekst(?:et|ing)\s+(?:av|ved)\s+/u,
-  /^norsk\s+tekst(?:ing)?\s*:?\s*/u,
-  // Swedish
-  /^svensk\s+text(?:ning)?\s*(?:av|:)?\s*/u,
-  /^text(?:ning)?\s+av\s+/u,
-  // German
-  /^untertitel(?:ung)?\s+(?:von|der|des|im\s+auftrag\s+(?:des|der|von)|aufgrund\s+der)\s+/u,
-  /^copyright\s+(?=(?:wdr|zdf|swr|ard|ndr|mdr|br|hr|orf|srf)\b)/u,
-  // French
-  /^sous-titr(?:es|age)(?:\s+(?:réalisés|realises|faits?)\s+(?:par|para|pour))?\s*(?:par\s+)?/u,
-  // Dutch
-  /^ondertitel(?:s|d|ing)(?:\s+ingediend)?\s+door\s+/u,
-  // Spanish, Italian, Portuguese, Polish
-  /^subt[ií]tul(?:os|ado)(?:\s+(?:realizados|creados|hechos))?\s+(?:por|de)\s+/u,
-  /^sottotitoli(?:\s+(?:creati|e\s+revisione))?\s+(?:dalla|a\s+cura\s+di|di|al)\s+/u,
-  /^legendas\s+(?:pela|por)\s+/u,
-  /^napisy\s+(?:stworzone|wykonane|robione)\s+przez\s+/u,
-  // English
-  /^(?:english\s+)?subtitle(?:s|d)?\s+(?:by|from|provided\s+by)\s+/u,
-  /^subs\s+by\s+/u,
-  /^(?:closed\s+)?caption(?:s|ing|ed)?\s+(?:by|provided\s+by)\s+/u,
-  /^transcri(?:ption|bed)\s+by\s+/u,
-  /^translated\s+by\s+/u,
-];
+const CREDIT_OPENINGS = compile(creditData.creditOpenings);
 
 /**
  * Credit lines that stand alone as a whole sentence ("SWR 2021",
- * "Svensktextning.nu"). Matched against the lowercased sentence.
+ * "Svensktextning.nu", the Chinese Amara.org line).
  */
-const WHOLE_SENTENCE_CREDITS = [/^swr\s+\d{4}$/u, /^svensktextning(?:\.nu)?$/u];
+const WHOLE_SENTENCE_CREDITS = compile(creditData.wholeSentenceCredits);
 
 /**
  * Who the credits in Whisper's training subtitles name: every attribution
  * after one of the openings above in openai/whisper discussion 928 and the
- * Bag of Hallucinations lists, plus the Danish line seen in real dictation.
- * A credit opening followed by one of these is a known invention. Matched
- * against the lowercased attribution.
+ * Bag of Hallucinations lists, in the form they write it ("the Amara.org
+ * community", "ZDF für funk, 2017", "WDR 2021", QTSS, otter.ai), plus Nicolai
+ * Winther from real Danish dictation. Matched against the lowercased
+ * attribution.
  */
-const AMARA_LEAD_WORDS = [
-  "the",
-  "der",
-  "de",
-  "do",
-  "das",
-  "di",
-  "la",
-  "les",
-  "par",
-  "communauté",
-  "comunidad",
-  "comunidade",
-  "comunità",
-  "społeczność",
-  "społeczności",
-  "soustitres",
-  "sous-titres",
-  "sottotitoli",
-  "canale",
-].join("|");
-
-const KNOWN_ATTRIBUTIONS = [
-  /^nicolai\s+winther$/u,
-  // "the Amara.org community", "der Amara.org-Community", "la communauté
-  // de l'Amara.org", "de Amara.org gemeenschap", "comunità Amara.org"
-  new RegExp(
-    String.raw`^(?:(?:${AMARA_LEAD_WORDS})\s+){0,3}(?:[dl]')?amara\.org(?:[-\s](?:community|gemeenschap))?$`,
-    "u"
-  ),
-  // "Untertitel im Auftrag des ZDF für funk, 2017", "Copyright WDR 2021"
-  /^zdf(?:\s+für\s+funk)?,?\s+\d{4}$/u,
-  /^wdr\s+\d{4}$/u,
-  /^st'?\s*501$/u,
-  /^qtss$/u,
-  /^stephanie\s+geiges$/u,
-  /^(?:https?:\/\/)?(?:www\.)?otter\.ai$/u,
-  /^castingwords$/u,
-  /^eso(?:,?\s+translat(?:ion|ed)\s+by)?$/u,
-  /^(?:the\s+)?imperial\s+news\s+network$/u,
-  /^steamteamextra$/u,
-  /^muhsen$/u,
-  /^nicosubs$/u,
-  /^kris\s?brandhagen\.com$/u,
-  /^cotter\s+captioning\s+services$/u,
-  /^gettranscribed\.com$/u,
-  /^subtitle\s+workshop$/u,
-  /^fignyafsyakaya$/u,
-];
+const KNOWN_ATTRIBUTIONS = compile(creditData.knownAttributions);
 
 /** Lowercase words a credit's attribution may hold besides names and numbers. */
 const LINKING_WORDS = new Set([
