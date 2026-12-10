@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
@@ -12,6 +13,7 @@ vi.mock("electron", () => ({
 
 const WhisperServerManager = require("../../../src/helpers/whisperServer");
 const GpuBinaryManager = require("../../../src/helpers/gpuBinaryManager");
+const debugLogger = require("../../../src/helpers/debugLogger");
 
 describe("WhisperServerManager CUDA startup fallback", () => {
   let tempDir: string | null = null;
@@ -528,75 +530,116 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     const cudaPath = "C:\\bin\\whisper-server-win32-x64-cuda.exe";
     const cpuPath = "C:\\bin\\whisper-server-win32-x64.exe";
 
-    it("notifies when the CPU fallback engages and when CUDA recovers", async () => {
+    // What whisper.cpp printed on 11 Dec 2026, with the v0.0.10 CUDA engine
+    // and no visible CUDA device. It stayed up and answered /health.
+    const CPU_LINES = [
+      "ggml_cuda_init: failed to initialize CUDA: no CUDA-capable device is detected",
+      "whisper_model_load:          CPU total size =   147.37 MB",
+      "whisper_backend_init_gpu: device 0: CPU (type: 0)",
+      "whisper_backend_init_gpu: no GPU found",
+    ].join("\n");
+    const GPU_LINES = [
+      "whisper_model_load:        CUDA0 total size =   147.37 MB",
+      "whisper_backend_init_gpu: using CUDA0 backend",
+    ].join("\n");
+
+    /**
+     * Runs the real _startWithBinary with a fake process. The engine prints
+     * `print(binary)` on stderr before its health check answers, as whisper.cpp
+     * does while it loads the model; a CUDA start dies while `cudaFails()`.
+     */
+    function launchFakeEngine(
+      manager: any,
+      print: (binary: string) => string,
+      cudaFails: () => boolean = () => false
+    ) {
+      vi.spyOn(manager, "findAvailablePort").mockResolvedValue(1);
+      vi.spyOn(manager, "getFFmpegPath").mockReturnValue(null);
+      vi.spyOn(manager, "startHealthCheck").mockImplementation(() => {});
+      vi.spyOn(manager, "_scheduleIdleCheck").mockImplementation(() => {});
+      vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
+      vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+      vi.spyOn(manager, "_spawnServer").mockImplementation((binary: string) => {
+        const child: any = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.pid = undefined;
+        child.exitCode = 0;
+        child.killed = binary === cudaPath && cudaFails();
+        child.output = print(binary);
+        // A crashed engine closes, so stop() has nothing to wait for.
+        if (child.killed) queueMicrotask(() => child.emit("close", 1));
+        return child;
+      });
+      vi.spyOn(manager, "checkHealth").mockImplementation(async () => {
+        const child = manager.process;
+        if (child && !child.printed) {
+          child.printed = true;
+          if (child.output) child.stderr.emit("data", Buffer.from(child.output));
+        }
+        return true;
+      });
+    }
+
+    function newManagerWithEvents() {
       tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
       const modelPath = path.join(tempDir, "ggml-test.bin");
       writeFileSync(modelPath, "model");
-
       const manager = new WhisperServerManager();
-      const events: Array<{ active?: boolean; recovered?: boolean }> = [];
-      manager.onEngineFallbackChanged = (payload: { active?: boolean; recovered?: boolean }) =>
-        events.push(payload);
+      const events: Array<Record<string, unknown>> = [];
+      manager.onEngineFallbackChanged = (payload: Record<string, unknown>) => events.push(payload);
+      return { manager, events, modelPath };
+    }
 
+    it("notifies when the CPU fallback engages and when CUDA recovers", async () => {
+      const { manager, events, modelPath } = newManagerWithEvents();
       let cudaFails = true;
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
-        if (serverBinary === cudaPath && cudaFails) {
-          throw Object.assign(new Error("whisper-server process died during startup"), {
-            exitCode: 1,
-          });
-        }
-        // What the real engine prints while it loads the model.
-        manager.observedBackend = serverBinary === cudaPath ? "cuda" : "cpu";
-      });
-      vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
-      vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+      launchFakeEngine(
+        manager,
+        (binary) => (binary === cudaPath ? GPU_LINES : CPU_LINES),
+        () => cudaFails
+      );
 
       await manager._doStart(modelPath);
       expect(events).toHaveLength(1);
-      expect(events[0].active).toBe(true);
       expect(events[0]).toMatchObject({
+        active: true,
         reason: "cuda_startup_failure",
         failureCount: 1,
       });
 
       cudaFails = false;
       await manager._doStart(modelPath);
+      expect(manager.observedBackend).toBe("cuda");
       expect(events).toHaveLength(2);
       expect(events[1]).toMatchObject({ active: false, recovered: true });
     });
 
-    for (const [said, backend] of [
-      ["that it runs on the CPU", "cpu"],
-      ["nothing about its backend", null],
+    for (const [said, output] of [
+      ["that it runs on the CPU", CPU_LINES],
+      ["nothing about its backend", ""],
     ] as const) {
       it(`does not claim GPU restored when the CUDA engine starts and says ${said}`, async () => {
-        tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
-        const modelPath = path.join(tempDir, "ggml-test.bin");
-        writeFileSync(modelPath, "model");
-
-        const manager = new WhisperServerManager();
-        const events: Array<{ active?: boolean; recovered?: boolean }> = [];
-        manager.onEngineFallbackChanged = (payload: { active?: boolean; recovered?: boolean }) =>
-          events.push(payload);
-
+        const { manager, events, modelPath } = newManagerWithEvents();
         let cudaFails = true;
-        vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
-          if (serverBinary === cudaPath && cudaFails) {
-            throw Object.assign(new Error("whisper-server process died during startup"), {
-              exitCode: 1,
-            });
-          }
-          manager.observedBackend = serverBinary === cudaPath ? backend : "cpu";
-        });
-        vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
-        vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+        launchFakeEngine(
+          manager,
+          (binary) => (binary === cudaPath ? output : CPU_LINES),
+          () => cudaFails
+        );
 
         await manager._doStart(modelPath);
         expect(events).toEqual([expect.objectContaining({ active: true })]);
 
+        const warn = vi.spyOn(debugLogger, "warn");
         cudaFails = false;
         await manager._doStart(modelPath);
+        expect(manager.observedBackend).toBe(output ? "cpu" : null);
         expect(events.filter((e) => e.recovered)).toHaveLength(0);
+        // A silent engine leaves a trace in the log, since no notice says it.
+        expect(
+          warn.mock.calls.some(([message]: [string]) => /printed no backend line/.test(message))
+        ).toBe(!output);
       });
     }
 
@@ -665,27 +708,13 @@ describe("WhisperServerManager CUDA startup fallback", () => {
     });
 
     it("re-notifies when the fallback engages again after a recovery", async () => {
-      tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
-      const modelPath = path.join(tempDir, "ggml-test.bin");
-      writeFileSync(modelPath, "model");
-
-      const manager = new WhisperServerManager();
-      const events: Array<{ active?: boolean; recovered?: boolean }> = [];
-      manager.onEngineFallbackChanged = (payload: { active?: boolean; recovered?: boolean }) =>
-        events.push(payload);
-
+      const { manager, events, modelPath } = newManagerWithEvents();
       let cudaFails = true;
-      vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
-        if (serverBinary === cudaPath && cudaFails) {
-          throw Object.assign(new Error("whisper-server process died during startup"), {
-            exitCode: 1,
-          });
-        }
-        // What the real engine prints while it loads the model.
-        manager.observedBackend = serverBinary === cudaPath ? "cuda" : "cpu";
-      });
-      vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
-      vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+      launchFakeEngine(
+        manager,
+        (binary) => (binary === cudaPath ? GPU_LINES : CPU_LINES),
+        () => cudaFails
+      );
 
       await manager._doStart(modelPath); // fail → engaged
       cudaFails = false;

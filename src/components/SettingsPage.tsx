@@ -387,30 +387,41 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     refreshStatus();
   }, [refreshStatus]);
 
-  // The same hardware check the Dashboard's GPU card reads. Read once: the
-  // detector caches its answer, and Transcription settings can run it again.
+  // The same hardware check the Dashboard's GPU card reads. The detector caches
+  // its answer, so a visit reads it once; "Refresh status" clears the cache and
+  // checks again, for a driver installed since. On a PC where setup skipped the
+  // check, the first visit waits seconds for it, so until it answers the
+  // download is not offered as the main action.
   const [hardware, setHardware] = useState<{
     category: HardwareGpuCategory;
     gpuName: string | null;
   } | null>(null);
+  const [hardwareSettled, setHardwareSettled] = useState(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    let cancelled = false;
-    window.electronAPI
-      ?.detectHardware?.()
-      .then((result) => {
-        const category = result?.success
-          ? result.detection?.recommendations?.gpuCategory
-          : undefined;
-        if (cancelled || !category) return;
-        setHardware({ category, gpuName: result?.detection?.gpu?.model?.trim() || null });
-      })
-      .catch(() => {
-        /* without an answer the card stays as it was */
-      });
+    mounted.current = true;
     return () => {
-      cancelled = true;
+      mounted.current = false;
     };
   }, []);
+  const detectHardware = useCallback(async (clearCache: boolean) => {
+    try {
+      if (clearCache) await window.electronAPI?.clearHardwareCache?.();
+      const result = await window.electronAPI?.detectHardware?.();
+      const category = result?.success ? result.detection?.recommendations?.gpuCategory : undefined;
+      if (!mounted.current) return;
+      setHardware(
+        category ? { category, gpuName: result?.detection?.gpu?.model?.trim() || null } : null
+      );
+    } catch {
+      /* without an answer the card stays as it was */
+    } finally {
+      if (mounted.current) setHardwareSettled(true);
+    }
+  }, []);
+  useEffect(() => {
+    detectHardware(false);
+  }, [detectHardware]);
 
   useEffect(() => {
     const interval = setInterval(refreshStatus, 30000);
@@ -499,15 +510,17 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const byteLabel = downloadBytes.total
     ? `${formatBytes(downloadBytes.downloaded)} / ${formatBytes(downloadBytes.total)}`
     : "";
-  // The check found no NVIDIA card, so the engine cannot help and the download
-  // is no longer the card's main action. Only a definite answer counts: while
-  // the check runs, when it fails, and when it found an NVIDIA card whose
-  // driver did not answer (nvidia_no_cuda), the card stays as it was. The
-  // check can miss a card, so the download stays one click away.
-  const noNvidiaFound =
-    isSupported &&
-    !isInstalled &&
-    (hardware?.category === "non_nvidia_gpu" || hardware?.category === "cpu_only");
+  // The check named a graphics card that is not NVIDIA, so the engine cannot
+  // help and the download is no longer the card's main action. Only that
+  // positive answer counts. "cpu_only" is also what a failed check returns,
+  // and "nvidia_no_cuda" is an NVIDIA card whose driver did not answer, so
+  // both keep the card as it was. A hybrid laptop whose NVIDIA card has no
+  // driver lists only its other card, so the download stays one click away.
+  const noNvidiaFound = isSupported && !isInstalled && hardware?.category === "non_nvidia_gpu";
+  // The check has not answered yet. Until it does, nothing is the main action
+  // and the helper line keeps its space, so the card neither offers the
+  // 750 MB download in green nor jumps when the answer lands.
+  const awaitingHardware = isSupported && !isInstalled && !hardwareSettled;
 
   const badge = !isSupported ? (
     <Badge variant="secondary">Unsupported</Badge>
@@ -534,7 +547,7 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
         ? "Installing the GPU engine. This takes a moment for a package this size."
         : `Downloading the GPU engine, ${downloadProgress}%${byteLabel ? ` (${byteLabel})` : ""}. Quitting PrivateTranscribe pauses it and it resumes next launch.`
       : noNvidiaFound
-        ? `${hardware?.gpuName ? `This PC's graphics card is ${hardware.gpuName}.` : "No graphics card was found on this PC."} The GPU engine needs an NVIDIA card, so local Whisper runs on your CPU.`
+        ? `${hardware?.gpuName || "This PC's graphics card"} is not an NVIDIA card, so local Whisper runs on your CPU.`
         : autoUpdateFailed
           ? "The automatic engine update did not finish. Retry it here."
           : needsUpdate
@@ -643,6 +656,7 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
                 onClick={handleDownloadCuda}
                 variant={
                   !noNvidiaFound &&
+                  !awaitingHardware &&
                   (needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck)
                     ? "default"
                     : "outline"
@@ -653,7 +667,7 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
               >
                 <Download className="w-3.5 h-3.5" />
                 {noNvidiaFound
-                  ? "Download anyway"
+                  ? "Download GPU engine anyway"
                   : autoUpdateFailed
                     ? "Retry update"
                     : needsUpdate
@@ -663,16 +677,27 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
                         : "Reinstall GPU engine"}
               </Button>
             )}
-            <Button onClick={refreshStatus} variant="ghost" size="sm" className="gap-1.5">
+            <Button
+              onClick={() => {
+                refreshStatus();
+                detectHardware(true);
+              }}
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+            >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh status
             </Button>
           </div>
 
-          {noNvidiaFound && downloadState !== "downloading" && (
-            <p className="text-[13px] text-muted-foreground leading-relaxed">
-              The check can miss an NVIDIA card whose driver did not answer. If this PC has one,
-              download the engine anyway (about 750 MB).
+          {(noNvidiaFound || awaitingHardware) && downloadState !== "downloading" && (
+            <p
+              className={`text-[13px] text-muted-foreground leading-relaxed ${noNvidiaFound ? "" : "invisible"}`}
+              aria-hidden={!noNvidiaFound}
+            >
+              If this PC also has an NVIDIA card without its driver, install the NVIDIA driver, or
+              download the GPU engine anyway (about 750 MB).
             </p>
           )}
 

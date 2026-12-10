@@ -1019,6 +1019,12 @@ class WhisperServerManager {
         // whisper.cpp prints that line while it loads the model, before its
         // health check answers, so it is known by now.
         const recovered = this.cudaDisabledForSession && this.observedBackend === "cuda";
+        if (this.cudaDisabledForSession && this.observedBackend === null) {
+          // Nobody is told the GPU is back, so leave a trace of why.
+          debugLogger.warn("CUDA engine started after a failure but printed no backend line", {
+            cudaPath: serverBinary,
+          });
+        }
         this.cudaDisabledForSession = false;
         this._cudaDisabledAt = null;
         this._cudaFailureCount = 0;

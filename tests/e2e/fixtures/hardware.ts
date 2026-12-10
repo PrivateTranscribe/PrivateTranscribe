@@ -32,9 +32,16 @@ function vendorOf(gpu: FakeGpu) {
 
 /**
  * Replaces detect-hardware with this PC's real answer, edited to show `gpu`.
- * Call it before the page that reads the hardware mounts.
+ * Call it before the page that reads the hardware mounts. With `hold`, every
+ * answer waits for releaseHardware(), like a cold check that wakes a sleeping
+ * graphics card.
  */
-export async function fakeGpu(app: ElectronApplication, page: Page, gpu: FakeGpu) {
+export async function fakeGpu(
+  app: ElectronApplication,
+  page: Page,
+  gpu: FakeGpu,
+  { hold = false }: { hold?: boolean } = {}
+) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const real: any = await page.evaluate(() => (window as any).electronAPI.detectHardware());
   const d = real.detection;
@@ -53,8 +60,25 @@ export async function fakeGpu(app: ElectronApplication, page: Page, gpu: FakeGpu
       recommendations: { ...(d.recommendations || {}), gpuCategory: gpu.gpuCategory },
     },
   };
-  await app.evaluate(({ ipcMain }, result) => {
-    ipcMain.removeHandler("detect-hardware");
-    ipcMain.handle("detect-hardware", async () => result);
-  }, fake);
+  await app.evaluate(
+    ({ ipcMain }, { result, hold }) => {
+      const g = globalThis as any;
+      g.__ptHardwareGate = hold
+        ? new Promise((resolve) => {
+            g.__ptReleaseHardware = resolve;
+          })
+        : null;
+      ipcMain.removeHandler("detect-hardware");
+      ipcMain.handle("detect-hardware", async () => {
+        if (g.__ptHardwareGate) await g.__ptHardwareGate;
+        return result;
+      });
+    },
+    { result: fake, hold }
+  );
+}
+
+/** Lets a held detect-hardware answer through. */
+export async function releaseHardware(app: ElectronApplication) {
+  await app.evaluate(() => (globalThis as any).__ptReleaseHardware?.());
 }
