@@ -42,8 +42,8 @@ describe("ordinary-word lists", () => {
     expect(ORDINARY_WORDS.en.has("mark")).toBe(true);
   });
 
-  it.each(["søren", "peter", "john", "lars", "mette", "anna", "kristian"])(
-    "never list the plain given name %s",
+  it.each(["søren", "peter", "john", "lars", "mette", "anna", "kristian", "slack", "cursor"])(
+    "never list the name %s, which the dictionary should keep capitalising",
     (name) => {
       for (const set of Object.values(ORDINARY_WORDS)) expect(set.has(name)).toBe(false);
     }
