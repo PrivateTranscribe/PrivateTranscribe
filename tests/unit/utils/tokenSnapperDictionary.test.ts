@@ -148,6 +148,21 @@ describe("snapTranscript saved names that are also ordinary words", () => {
     expect(snapIn("I will go", ["Will"], ["xx"])).toBe("I will go");
   });
 
+  it("leaves 'it' as dictated when the acronym IT is saved", () => {
+    expect(snapIn("it is late", ["IT"], ["en"])).toBe("it is late");
+  });
+
+  it("keeps whatever casing the engine gave 'the IT department'", () => {
+    expect(snapIn("the IT department", ["IT"], ["en"])).toBe("the IT department");
+    expect(snapIn("tell us about the it department", ["IT", "US"], ["en"])).toBe(
+      "tell us about the it department"
+    );
+  });
+
+  it("still snaps an acronym that is not an ordinary word", () => {
+    expect(snapIn("the http server", ["HTTP"], ["en"])).toBe("the HTTP server");
+  });
+
   // Decision, not an oversight: a word with an inner capital or several spoken
   // words is saved to get exactly that spelling, so its spoken form snaps even
   // when it is made of ordinary words.

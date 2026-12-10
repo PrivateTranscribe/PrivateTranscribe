@@ -185,6 +185,8 @@ const inferSpanCorrectionPairs = (insertedText, correctedText) => {
  *   (`languages`, see ordinaryWords.js). Then the engine's own casing stands:
  *   "hans bil" stays as dictated with `Hans` saved, and a "Hans" the engine
  *   capitalised stays "Hans".
+ * - An all-caps word ("IT", "US") follows the same rule: "it is late" stays
+ *   as dictated with `IT` saved.
  * - A word with an inner capital, a digit, punctuation or several spoken words
  *   ("OpenCode", "user_id", "HTTPServer") always snaps, even when its spoken
  *   form is ordinary words ("open code"): the user saved it to get exactly

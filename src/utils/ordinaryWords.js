@@ -1,5 +1,5 @@
 /**
- * Ordinary words that are also names, per dictation language.
+ * Ordinary words that are also names or acronyms, per dictation language.
  *
  * snapTranscript capitalises a saved plain name ("Søren") wherever it was
  * dictated in lower case. When the name is also an everyday word ("hans" is
@@ -108,6 +108,13 @@ const DANISH = [
   "hammer",
   "greve",
   "vest",
+  // Words that are also acronyms a user may save in capitals (AT, SKAT).
+  "at",
+  "de",
+  "og",
+  "en",
+  "er",
+  "skat",
 ];
 
 const ENGLISH = [
@@ -270,6 +277,17 @@ const ENGLISH = [
   "frost",
   "steel",
   "banks",
+  // Words that are also acronyms a user may save in capitals (IT, US, ID).
+  "it",
+  "us",
+  "id",
+  "am",
+  "as",
+  "or",
+  "me",
+  "ad",
+  "add",
+  "aid",
 ];
 
 /** @type {Record<string, ReadonlySet<string>>} */
@@ -281,11 +299,15 @@ export const ORDINARY_WORDS = Object.freeze({
 const ALL_ORDINARY_WORDS = new Set(Object.values(ORDINARY_WORDS).flatMap((set) => [...set]));
 const LANGUAGE_OF = new Map(Object.entries(ORDINARY_WORDS).map(([code, set]) => [set, code]));
 const MERGED = new Map();
+const PLAIN_NAME = /^\p{Lu}\p{Ll}+$/u;
+const ALL_CAPS = /^\p{Lu}{2,}$/u;
 
 /**
  * Whether a saved dictionary word should leave the engine's casing alone: it is
  * a plain name (one word, its only capital the first letter, as "Hans" or
- * "Søren") and its lower-case form is an ordinary word in `languages`.
+ * "Søren") or an all-caps word ("IT", "US"), and its lower-case form is an
+ * ordinary word in `languages`. So "it is late" stays as dictated with IT
+ * saved, and "the IT department" keeps whatever the engine wrote.
  *
  * A word with an inner capital, a digit, punctuation or a space ("OpenCode",
  * "user_id", "Claude Code") never qualifies: the user saved it to get exactly
@@ -302,7 +324,7 @@ const MERGED = new Map();
 export function keepsEngineCasing(word, languages) {
   if (typeof word !== "string") return false;
   const trimmed = word.trim();
-  if (!/^\p{Lu}\p{Ll}+$/u.test(trimmed)) return false;
+  if (!PLAIN_NAME.test(trimmed) && !ALL_CAPS.test(trimmed)) return false;
   const words = languages instanceof Set ? languages : ordinaryWordsFor(languages);
   return words.has(trimmed.toLowerCase());
 }

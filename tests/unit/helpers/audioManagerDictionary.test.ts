@@ -161,6 +161,19 @@ describe("AudioManager custom dictionary", () => {
     expect(manager.applyDictionaryReplacements("hans bil og søren")).toBe("hans bil og Søren");
   });
 
+  it("leaves an all-caps word that spells an ordinary word as the engine wrote it", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["IT", "US", "HTTP"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("it is late")).toBe("it is late");
+    expect(manager.applyDictionaryReplacements("the IT department told us")).toBe(
+      "the IT department told us"
+    );
+    expect(manager.applyDictionaryReplacements("the http server")).toBe("the HTTP server");
+  });
+
   it("capitalises a name that is ordinary only in a language the user does not speak", () => {
     localStorageMock.setItem("customDictionary", JSON.stringify(["Hans"]));
     localStorageMock.setItem("spokenLanguages", JSON.stringify(["en"]));

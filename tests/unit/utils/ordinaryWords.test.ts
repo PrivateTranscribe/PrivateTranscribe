@@ -23,12 +23,20 @@ describe("keepsEngineCasing", () => {
   });
 
   // Decision, not an oversight: these were saved to get exactly that spelling.
-  it.each(["OpenCode", "Claude Code", "HANS", "hans", "Hans2", "user_id"])(
-    "by decision is false for %s, which is not a plain name",
+  it.each(["OpenCode", "Claude Code", "hans", "Hans2", "user_id"])(
+    "by decision is false for %s, which is neither a plain name nor all caps",
     (word) => {
       expect(keepsEngineCasing(word, ["da", "en"])).toBe(false);
     }
   );
+
+  it("is true for an all-caps word that spells an ordinary word", () => {
+    expect(keepsEngineCasing("IT", ["en"])).toBe(true);
+    expect(keepsEngineCasing("US", ["en"])).toBe(true);
+    expect(keepsEngineCasing("HANS", ["da"])).toBe(true);
+    expect(keepsEngineCasing("HTTP", ["en"])).toBe(false);
+    expect(keepsEngineCasing("IT", ["da"])).toBe(false);
+  });
 
   it("is false for a non-string", () => {
     expect(keepsEngineCasing(42, ["da"])).toBe(false);
