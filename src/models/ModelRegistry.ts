@@ -150,7 +150,9 @@ export interface RetiredModel {
   /** The provider that served it. A custom endpoint may serve the same name, so its choice stays. */
   provider: string;
   id: string;
-  /** The provider's shutdown date, YYYY-MM-DD, compared in UTC. */
+  /** How the list named it, for the notice that says it was moved. */
+  name: string;
+  /** The provider's shutdown date, YYYY-MM-DD, compared in UTC. A wrong PC clock moves it early or late. */
   shutdown: string;
   replacementId: string;
 }
@@ -290,14 +292,15 @@ export interface ReasoningProvider {
 
 export type ReasoningProviders = Record<string, ReasoningProvider>;
 
-function buildReasoningProviders(): ReasoningProviders {
+/** The cleanup models a user can pick on `today`, by provider. */
+export function getReasoningProviders(today: Date = new Date()): ReasoningProviders {
   const providers: ReasoningProviders = {};
 
   for (const cloudProvider of modelRegistry.getCloudProviders()) {
     providers[cloudProvider.id] = {
       name: cloudProvider.name,
       models: cloudProvider.models
-        .filter((m) => !isShutDown("reasoning", cloudProvider.id, m.id))
+        .filter((m) => !isShutDown("reasoning", cloudProvider.id, m.id, today))
         .map((m) => ({
           value: m.id,
           label: m.name,
@@ -323,7 +326,8 @@ function buildReasoningProviders(): ReasoningProviders {
   return providers;
 }
 
-export const REASONING_PROVIDERS = buildReasoningProviders();
+/** The lists as on the day the app started. A picker reads getReasoningProviders instead. */
+export const REASONING_PROVIDERS = getReasoningProviders();
 
 export interface ReasoningModelWithProvider extends ReasoningModel {
   provider: string;
@@ -370,10 +374,13 @@ export function getModelProvider(modelId: string, selectedProvider?: string | nu
   return model?.provider || "openai";
 }
 
-export function getTranscriptionProviders(): TranscriptionProviderData[] {
+/** The cloud transcription models a user can pick on `today`, by provider. */
+export function getTranscriptionProviders(today: Date = new Date()): TranscriptionProviderData[] {
   return modelRegistry.getTranscriptionProviders().map((provider) => ({
     ...provider,
-    models: provider.models.filter((model) => !isShutDown("transcription", provider.id, model.id)),
+    models: provider.models.filter(
+      (model) => !isShutDown("transcription", provider.id, model.id, today)
+    ),
   }));
 }
 

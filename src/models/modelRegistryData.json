@@ -515,6 +515,7 @@
       "setting": "reasoning",
       "provider": "openai",
       "id": "gpt-4.1-nano",
+      "name": "GPT-4.1 Nano",
       "shutdown": "2026-10-23",
       "replacementId": "gpt-6-luna"
     },
@@ -522,6 +523,7 @@
       "setting": "reasoning",
       "provider": "openai",
       "id": "gpt-5-mini",
+      "name": "GPT-5 Mini",
       "shutdown": "2026-12-11",
       "replacementId": "gpt-6-luna"
     },
@@ -529,27 +531,15 @@
       "setting": "reasoning",
       "provider": "openai",
       "id": "gpt-5-nano",
+      "name": "GPT-5 Nano",
       "shutdown": "2026-12-11",
-      "replacementId": "gpt-6-luna"
-    },
-    {
-      "setting": "reasoning",
-      "provider": "openai",
-      "id": "gpt-4.1",
-      "shutdown": "2027-01-14",
-      "replacementId": "gpt-6-luna"
-    },
-    {
-      "setting": "reasoning",
-      "provider": "openai",
-      "id": "gpt-4.1-mini",
-      "shutdown": "2027-01-14",
       "replacementId": "gpt-6-luna"
     },
     {
       "setting": "transcription",
       "provider": "openai",
       "id": "whisper-1",
+      "name": "Whisper",
       "shutdown": "2027-02-26",
       "replacementId": "gpt-transcribe"
     },
@@ -557,6 +547,7 @@
       "setting": "transcription",
       "provider": "openai",
       "id": "gpt-4o-transcribe",
+      "name": "GPT-4o Transcribe",
       "shutdown": "2027-02-26",
       "replacementId": "gpt-transcribe"
     },
@@ -564,6 +555,7 @@
       "setting": "transcription",
       "provider": "openai",
       "id": "gpt-4o-mini-transcribe",
+      "name": "GPT-4o Mini Transcribe",
       "shutdown": "2027-02-26",
       "replacementId": "gpt-transcribe"
     }

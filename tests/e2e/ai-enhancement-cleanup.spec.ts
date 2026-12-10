@@ -107,6 +107,15 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
     ipcMain.handle("get-openai-key", () => "e2e-fake-key");
   });
   expect(await page.evaluate(() => localStorage.getItem("reasoningModel"))).toBe("gpt-6-luna");
+  // Users pay with their own key, so the move is said once, by name.
+  await expect(page.getByText("AI cleanup now uses GPT-6 Luna")).toBeVisible();
+  await expect(
+    page.getByText(
+      "OpenAI retired GPT-5 Mini, so PrivateTranscribe switched to GPT-6 Luna. You can choose another model in AI Enhancement."
+    )
+  ).toBeVisible();
+  await capture(page, "retired-model-notice");
+  expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBeNull();
 
   // Stands in for api.openai.com, which refuses a model it has shut down.
   await page.evaluate(() => {

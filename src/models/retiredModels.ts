@@ -1,9 +1,11 @@
+import { API_ENDPOINTS } from "../config/constants";
 import { writeLocalStorageValue } from "../hooks/useLocalStorage";
+import { RETIRED_MODEL_NOTICES_KEY, addRetiredModelMove } from "../utils/retiredModelNotice";
 import {
   getCloudModel,
   getModelProvider,
   getRetiredModels,
-  getTranscriptionModels,
+  modelRegistry,
   type RetiredModel,
   type RetiredModelSetting,
 } from "./ModelRegistry";
@@ -12,15 +14,46 @@ export { getRetiredModels, type RetiredModel, type RetiredModelSetting };
 
 const RETIRED_MODELS = getRetiredModels();
 
+/** Where ReasoningService remembers which OpenAI endpoint an address answers on. */
+const OPENAI_ENDPOINT_PREF_KEY = "openAiEndpointPreference";
+
+/**
+ * Forgets the endpoint remembered for OpenAI's own address. Until this fix a
+ * shut-down model's 404 made the app use chat completions there for good, so
+ * a moved choice starts again from the Responses API.
+ */
+function forgetOpenAiEndpoint(store: ModelStorage): void {
+  const raw = store.getItem(OPENAI_ENDPOINT_PREF_KEY);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !(API_ENDPOINTS.OPENAI_BASE in parsed)) return;
+    delete parsed[API_ENDPOINTS.OPENAI_BASE];
+    store.setItem(OPENAI_ENDPOINT_PREF_KEY, JSON.stringify(parsed));
+  } catch {
+    // An unreadable value is ignored by ReasoningService as well.
+  }
+}
+
 /** The localStorage keys that hold each kind of saved model, and its provider. */
 const STORAGE_KEYS: Record<RetiredModelSetting, { model: string; provider: string }> = {
   reasoning: { model: "reasoningModel", provider: "reasoningProvider" },
   transcription: { model: "cloudTranscriptionModel", provider: "cloudTranscriptionProvider" },
 };
 
+/**
+ * Whether the registry still lists the model at all. Reads the registry itself,
+ * not the lists a user picks from: those drop a model on its shutdown date by
+ * the real clock, which is not the date a caller asks about.
+ */
 function isStillOffered(row: RetiredModel): boolean {
   if (row.setting === "reasoning") return getCloudModel(row.id) !== undefined;
-  return getTranscriptionModels(row.provider).some((model) => model.id === row.id);
+  return modelRegistry
+    .getTranscriptionProviders()
+    .some(
+      (provider) =>
+        provider.id === row.provider && provider.models.some((model) => model.id === row.id)
+    );
 }
 
 function resolvesToProvider(
@@ -42,7 +75,8 @@ function isoDate(today: Date): string {
  * The model a saved choice should be using. A row applies once its shutdown
  * date has come, or straight away when the model is no longer in the list a
  * user picks from, so a row can be added ahead of its date. A replacement that
- * itself retired later is followed to the end of the chain.
+ * itself retired later is followed to the end of the chain. The date is the
+ * PC's clock, so a PC set to the wrong date moves a dated model early or late.
  */
 export function replaceRetiredModel(
   setting: RetiredModelSetting,
@@ -73,10 +107,25 @@ export function replaceRetiredModel(
 
 type ModelStorage = Pick<Storage, "getItem" | "setItem">;
 
+/** The name a list shows for a model, retired or current. */
+function modelName(setting: RetiredModelSetting, modelId: string): string {
+  const row = RETIRED_MODELS.find(
+    (candidate) => candidate.setting === setting && candidate.id === modelId
+  );
+  if (row?.name) return row.name;
+  if (setting === "reasoning") return getCloudModel(modelId)?.name ?? modelId;
+  for (const provider of modelRegistry.getTranscriptionProviders()) {
+    const model = provider.models.find((candidate) => candidate.id === modelId);
+    if (model) return model.name;
+  }
+  return modelId;
+}
+
 /**
  * Moves every saved model that its provider shut down to its replacement, so
  * cleanup and cloud transcription keep working without a visit to settings.
  * Both windows run this at startup, before anything reads the saved model.
+ * Each move also waits as a notice until the Control Panel shows it once.
  * Returns the keys it changed and their new values.
  */
 export function moveRetiredModels(
@@ -101,6 +150,15 @@ export function moveRetiredModels(
       if (replacement === saved) continue;
       write(keys.model, replacement);
       changes[keys.model] = replacement;
+      if (setting === "reasoning") forgetOpenAiEndpoint(store);
+      write(
+        RETIRED_MODEL_NOTICES_KEY,
+        addRetiredModelMove(store, {
+          setting,
+          fromName: modelName(setting, saved.trim()),
+          toName: modelName(setting, replacement),
+        })
+      );
       console.info(`[models] Moved saved ${keys.model} from ${saved} to ${replacement}`);
     }
   } catch (error) {

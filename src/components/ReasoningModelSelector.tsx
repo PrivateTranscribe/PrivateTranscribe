@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import LocalModelPicker, { type LocalProvider } from "./LocalModelPicker";
 import { ProviderTabs } from "./ui/ProviderTabs";
 import { API_ENDPOINTS, buildApiUrl, normalizeBaseUrl } from "../config/constants";
-import { REASONING_PROVIDERS } from "../models/ModelRegistry";
+import { REASONING_PROVIDERS, getReasoningProviders } from "../models/ModelRegistry";
+import { useCurrentDay } from "../hooks/useCurrentDay";
 import { modelRegistry } from "../models/ModelRegistry";
 import { getProviderIcon, isMonochromeProvider } from "../utils/providerIcons";
 import { isValidApiUrl } from "../helpers/urlValidation";
@@ -335,20 +336,24 @@ export default function ReasoningModelSelector({
     }));
   }, []);
 
+  // A window left open across a shutdown date stops offering the model.
+  const today = useCurrentDay();
+  const pickableProviders = useMemo(() => getReasoningProviders(new Date(today)), [today]);
+
   const openaiModelOptions = useMemo<CloudModelOption[]>(() => {
     const iconUrl = getProviderIcon("openai");
-    return REASONING_PROVIDERS.openai.models.map((model) => ({
+    return pickableProviders.openai.models.map((model) => ({
       ...model,
       icon: iconUrl,
       invertInDark: true,
     }));
-  }, []);
+  }, [pickableProviders]);
 
   const selectedCloudModels = useMemo<CloudModelOption[]>(() => {
     if (selectedCloudProvider === "openai") return openaiModelOptions;
     if (selectedCloudProvider === "custom") return displayedCustomModels;
 
-    const provider = REASONING_PROVIDERS[selectedCloudProvider as keyof typeof REASONING_PROVIDERS];
+    const provider = pickableProviders[selectedCloudProvider];
     if (!provider?.models) return [];
 
     const iconUrl = getProviderIcon(selectedCloudProvider);
@@ -358,7 +363,7 @@ export default function ReasoningModelSelector({
       icon: iconUrl,
       invertInDark,
     }));
-  }, [selectedCloudProvider, openaiModelOptions, displayedCustomModels]);
+  }, [selectedCloudProvider, openaiModelOptions, displayedCustomModels, pickableProviders]);
 
   const handleApplyCustomBase = useCallback(() => {
     const trimmedBase = customBaseInput.trim();

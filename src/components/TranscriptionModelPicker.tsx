@@ -41,6 +41,7 @@ import {
   pickReplacementWhisperModel,
 } from "../utils/whisperReplacementModel";
 import { useParakeetSetup, PARAKEET_FALLBACK_LINE } from "../hooks/useParakeetSetup";
+import { useCurrentDay } from "../hooks/useCurrentDay";
 import {
   PARAKEET_DOWNLOAD_MB,
   PARAKEET_MODEL_ID,
@@ -465,7 +466,9 @@ export default function TranscriptionModelPicker({
   const { confirmDialog, showConfirmDialog, hideConfirmDialog } = useDialogs();
   const colorScheme: ColorScheme = variant === "settings" ? "purple" : "blue";
   const styles = useMemo(() => MODEL_PICKER_COLORS[colorScheme], [colorScheme]);
-  const cloudProviders = useMemo(() => getTranscriptionProviders(), []);
+  // A window left open across a shutdown date stops offering the model.
+  const today = useCurrentDay();
+  const cloudProviders = useMemo(() => getTranscriptionProviders(new Date(today)), [today]);
   const availableCloudProviderTabs = useMemo(
     () =>
       variant === "onboarding"
