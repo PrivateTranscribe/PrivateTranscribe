@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
@@ -237,6 +238,17 @@ function summarise(name: string, start: Snapshot, end: Snapshot) {
   };
 }
 
+/** Idle and total CPU time of the whole machine, all cores, in ms. */
+function machineCpu() {
+  let idle = 0;
+  let total = 0;
+  for (const cpu of os.cpus()) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
+  }
+  return { idle, total };
+}
+
 async function measure(
   name: string,
   seconds: number,
@@ -245,10 +257,18 @@ async function measure(
   panel: Page
 ) {
   const start = await snapshot(app, overlay, panel);
+  const pcBefore = machineCpu();
   // One plain wait: no polling, screenshots or evaluates inside the window.
   await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  const pcAfter = machineCpu();
   const end = await snapshot(app, overlay, panel);
-  const result = summarise(name, start, end);
+  const result = {
+    ...summarise(name, start, end),
+    // How busy the whole PC was meanwhile, all cores, for judging the noise.
+    pcBusyPercent:
+      Math.round((1 - (pcAfter.idle - pcBefore.idle) / (pcAfter.total - pcBefore.total)) * 1000) /
+      10,
+  };
   console.log(`[measure] ${JSON.stringify(result)}`);
   return result;
 }
