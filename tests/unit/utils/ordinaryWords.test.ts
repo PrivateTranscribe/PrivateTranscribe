@@ -1,0 +1,73 @@
+/**
+ * Guards the hand-written ordinary-word lists behind #154. A word missing from
+ * a list only behaves as before the fix; a given name listed by mistake stops
+ * that name being capitalised, so the lists stay lower case and name-free.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  ORDINARY_WORDS,
+  keepsEngineCasing,
+  ordinaryWordsFor,
+} from "../../../src/utils/ordinaryWords";
+
+describe("keepsEngineCasing", () => {
+  it("is true for a plain name that is an ordinary word in the user's languages", () => {
+    expect(keepsEngineCasing("Hans", ["da"])).toBe(true);
+    expect(keepsEngineCasing(" Will ", ["en"])).toBe(true);
+    expect(keepsEngineCasing("Will", ordinaryWordsFor(["en"]))).toBe(true);
+  });
+
+  it("is false for a name that is not an ordinary word, or not in these languages", () => {
+    expect(keepsEngineCasing("Søren", ["da"])).toBe(false);
+    expect(keepsEngineCasing("Hans", ["en"])).toBe(false);
+  });
+
+  // Decision, not an oversight: these were saved to get exactly that spelling.
+  it.each(["OpenCode", "Claude Code", "HANS", "hans", "Hans2", "user_id"])(
+    "by decision is false for %s, which is not a plain name",
+    (word) => {
+      expect(keepsEngineCasing(word, ["da", "en"])).toBe(false);
+    }
+  );
+
+  it("is false for a non-string", () => {
+    expect(keepsEngineCasing(42, ["da"])).toBe(false);
+  });
+});
+
+describe("ordinary-word lists", () => {
+  it("hold the words from the issue", () => {
+    expect(ORDINARY_WORDS.da.has("hans")).toBe(true);
+    expect(ORDINARY_WORDS.en.has("will")).toBe(true);
+    expect(ORDINARY_WORDS.en.has("mark")).toBe(true);
+  });
+
+  it.each(["søren", "peter", "john", "lars", "mette", "anna", "kristian"])(
+    "never list the plain given name %s",
+    (name) => {
+      for (const set of Object.values(ORDINARY_WORDS)) expect(set.has(name)).toBe(false);
+    }
+  );
+
+  it("hold single lower-case words only", () => {
+    for (const set of Object.values(ORDINARY_WORDS)) {
+      for (const word of set) expect(word).toMatch(/^\p{Ll}+$/u);
+    }
+  });
+
+  it("pick the lists for the given languages, or all of them when none is known", () => {
+    expect(ordinaryWordsFor(["da"]).has("hans")).toBe(true);
+    expect(ordinaryWordsFor(["da"]).has("will")).toBe(false);
+    expect(ordinaryWordsFor([" EN "]).has("will")).toBe(true);
+    for (const languages of [undefined, [], ["xx"], ["constructor"], "da"]) {
+      const words = ordinaryWordsFor(languages);
+      expect(words.has("hans") && words.has("will")).toBe(true);
+    }
+  });
+
+  it("merge two languages once, not on every dictation", () => {
+    const merged = ordinaryWordsFor(["da", "en"]);
+    expect(merged.has("hans") && merged.has("will")).toBe(true);
+    expect(ordinaryWordsFor(["da", "en"])).toBe(merged);
+  });
+});
