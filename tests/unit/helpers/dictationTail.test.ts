@@ -9,23 +9,63 @@ const response = (segments: Array<[number, number, string]>) => ({
 });
 
 describe("cleanDictationTail", () => {
-  test("drops a credit segment that starts at the speech end", () => {
-    const { result, dropped } = cleanDictationTail(
+  test("drops a credit segment that starts over the silence after the speech end", () => {
+    const { result, dropped, removedText } = cleanDictationTail(
       response([
         [0, 3.2, " Det er fint for mig."],
-        [3.4, 5.0, " Danske tekster af Nicolai Winther."],
+        [3.8, 5.0, " Danske tekster af Nicolai Winther."],
       ]),
       { speechEndSeconds: 3.4 }
     );
     expect(result.text).toBe(" Det er fint for mig.\n");
     expect(result.segments).toHaveLength(1);
     expect(dropped).toMatchObject({ segments: 1 });
+    expect(removedText).toBe("Danske tekster af Nicolai Winther.");
+  });
+
+  test("drops a known credit with no full stop before it only by its timing", () => {
+    // whisper.cpp wraps segments at 60 characters, so a line break alone is
+    // no sentence end. Over the silence the timing still removes the credit.
+    const late = response([
+      [0, 3.2, " Det er fint for mig"],
+      [3.8, 5.0, " Danske tekster af Nicolai Winther."],
+    ]);
+    expect(cleanDictationTail(late, { speechEndSeconds: 3.4 }).result.text).toBe(
+      " Det er fint for mig\n"
+    );
+    expect(cleanDictationTail(late).dropped).toBeNull();
+  });
+
+  test("keeps a credit-shaped segment that starts within the margin after the speech end", () => {
+    // Real words the detector missed started 0.04 to 0.21 s after its end.
+    const close = response([
+      [0, 3.2, " Thanks for the report."],
+      [3.6, 5.0, " Transcribed by Sarah Jensen."],
+    ]);
+    expect(cleanDictationTail(close, { speechEndSeconds: 3.4 }).dropped).toBeNull();
+  });
+
+  test.each([
+    // Credit-shaped words a person says, stamped late by a detector that
+    // missed them, after a sentence with no full stop or as the tail of a
+    // sentence whisper.cpp wrapped at 60 characters.
+    [" Who wrote these", " Tekster af Søren og Mette."],
+    [" The page was automatically", " translated by Google."],
+    [" Det hele kom fra", " Undertekster af DR."],
+    [" Auf der Seite stand", " Untertitel von Netflix."],
+    [" I hope you like the", " Subtitles by Rasmus Holm."],
+  ])("keeps %s + %s, the tail of a sentence, even late", (head, tail) => {
+    const wrapped = response([
+      [0, 3.2, head],
+      [3.8, 5.0, tail],
+    ]);
+    expect(cleanDictationTail(wrapped, { speechEndSeconds: 3.4 }).dropped).toBeNull();
   });
 
   test("drops an unlisted credit only when it starts after the speech end", () => {
     const late = response([
       [0, 3.2, " Thanks for the report."],
-      [3.5, 5.0, " Transcribed by Sarah Jensen."],
+      [3.8, 5.0, " Transcribed by Sarah Jensen."],
     ]);
     expect(cleanDictationTail(late, { speechEndSeconds: 3.4 }).result.text).toBe(
       " Thanks for the report.\n"

@@ -176,24 +176,42 @@ function isKnownCreditLine(sentence) {
   return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
 }
 
-/** Whether every sentence of `text`, and there is at least one, is credit-shaped. */
-function isCreditText(text) {
-  if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text)) return false;
+/** The sentences of `text` that hold a letter or a digit. */
+function sentencesOf(text) {
+  if (typeof text !== "string") return [];
   return text
     .trim()
     .split(SENTENCE_BREAK)
-    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence))
-    .every(isCreditSentence);
+    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
+}
+
+/** Whether every sentence of `text`, and there is at least one, is credit-shaped. */
+function isCreditText(text) {
+  const sentences = sentencesOf(text);
+  return sentences.length > 0 && sentences.every(isCreditSentence);
+}
+
+/** Whether every sentence of `text`, and there is at least one, is a known credit line. */
+function isKnownCreditText(text) {
+  const sentences = sentencesOf(text);
+  return sentences.length > 0 && sentences.every(isKnownCreditLine);
+}
+
+/** Whether `text` ends a sentence: `.`, `!`, `?`, `…` or a Chinese stop, then closing quotes. */
+function endsSentence(text) {
+  return /[.!?…。！？]+["'”’»)]*\s*$/u.test(typeof text === "string" ? text : "");
 }
 
 /**
  * The last sentence of `text`, with what came before it. A sentence end is
- * `.`, `!`, `?` or `…` followed by white space, or a line break, which
- * whisper.cpp writes between its segments. Returns null when there is no
+ * `.`, `!`, `?` or `…` followed by white space, or a Chinese stop. A line
+ * break alone is no sentence end: whisper.cpp writes one between segments,
+ * and with segment timestamps it wraps a segment at 60 characters, so a
+ * break can fall in the middle of a sentence. Returns null when there is no
  * boundary: the whole text is one sentence.
  */
 function splitLastSentence(text) {
-  const boundary = /(?:[.!?…。]+["'”’»)]*\s+|\s*\n\s*)/gu;
+  const boundary = /[.!?…]+["'”’»)]*\s+|[。！？]+["'”’»)]*\s*/gu;
   let lastEnd = -1;
   let match;
   const body = text.replace(/\s+$/u, "");
@@ -222,4 +240,11 @@ function stripTrailingCredit(text) {
   }
 }
 
-module.exports = { stripTrailingCredit, isCreditSentence, isKnownCreditLine, isCreditText };
+module.exports = {
+  stripTrailingCredit,
+  isCreditSentence,
+  isKnownCreditLine,
+  isCreditText,
+  isKnownCreditText,
+  endsSentence,
+};

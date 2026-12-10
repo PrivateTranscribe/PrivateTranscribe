@@ -1810,6 +1810,12 @@ class WhisperServerManager {
               chunk: index + 1,
               chunks: chunks.length,
             });
+            // The words themselves only at debug level, so a wrong removal
+            // can be traced without keeping dictation text in the usual log.
+            debugLogger.debug("Text Whisper wrote after the speech ended", {
+              removedText: cleaned.removedText,
+              chunk: index + 1,
+            });
             result = cleaned.result;
           }
         }

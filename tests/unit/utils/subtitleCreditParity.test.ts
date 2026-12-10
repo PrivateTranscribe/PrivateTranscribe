@@ -70,6 +70,9 @@ describe("main process and renderer agree", () => {
     "Subs by www.zeoranger.co.uk",
     "Untertitel sind wichtig für uns.",
     "Amara.org is a subtitle site.",
+    "Subtítulos de eso.",
+    "Svensk text OK.",
+    "Translated by Google.",
   ];
 
   test.each([...CREDITS, ...VARIANTS])("both call %s a credit", (line) => {

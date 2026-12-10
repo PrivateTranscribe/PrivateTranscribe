@@ -44,7 +44,7 @@ describe("whisper-server dictation tail", () => {
     manager._postInference = vi.fn().mockResolvedValue(
       verbose([
         [0, " Vi ses i morgen klokken ti."],
-        [4.4, " Danske tekster af Nicolai Winther."],
+        [4.6, " Danske tekster af Nicolai Winther."],
       ])
     );
 
@@ -137,7 +137,7 @@ describe("whisper-server dictation tail", () => {
     last._postInference = vi.fn().mockResolvedValue(
       verbose([
         [0, " Vi tager den efter frokost."],
-        [4.4, " Undertekster af Rasmus Holm."],
+        [4.6, " Undertekster af Rasmus Holm."],
       ])
     );
     const cleaned = await last.transcribe(Buffer.from("audio"), {

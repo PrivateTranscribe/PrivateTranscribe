@@ -22,11 +22,31 @@ describe("stripTrailingCredit", () => {
     });
   }
 
-  test("treats whisper.cpp's segment line break as a sentence end", () => {
-    // The credit is often its own segment, with no full stop before it.
-    expect(stripTrailingCredit(" Det er fint for mig\n Danske tekster af Nicolai Winther.\n")).toBe(
-      " Det er fint for mig"
-    );
+  test.each([
+    // whisper.cpp wraps segments at 60 characters, so a line break can fall
+    // in the middle of a sentence. Text alone never cuts there; the timing
+    // rule in dictationTail.js decides a credit written over the silence.
+    " Det er fint for mig\n Danske tekster af Nicolai Winther.\n",
+    " Whisper keeps inventing a line at the very end that says\n subtitles by the Amara.org community.\n",
+    " Vi har lige set en film med\n danske tekster af Nicolai Winther.\n",
+    " I visited\n Amara.org.\n",
+  ])("keeps a known credit after a line break with no sentence end: %s", (text) => {
+    expect(stripTrailingCredit(text)).toBe(text);
+  });
+
+  test("removes a known credit after a full stop and a segment line break", () => {
+    expect(
+      stripTrailingCredit(" Det er fint for mig.\n Danske tekster af Nicolai Winther.\n")
+    ).toBe(" Det er fint for mig.");
+  });
+
+  test.each(["Subtítulos de eso.", "Svensk text OK."])("knows %s is no credit", (text) => {
+    expect(isKnownCreditLine(text)).toBe(false);
+    expect(stripTrailingCredit(`${SPEECH.english} ${text}`)).toBe(`${SPEECH.english} ${text}`);
+  });
+
+  test("knows Svensk text OK. has no credit shape either", () => {
+    expect(isCreditSentence("Svensk text OK.")).toBe(false);
   });
 
   test("removes a credit Whisper wrote twice", () => {

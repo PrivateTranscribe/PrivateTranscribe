@@ -6,7 +6,7 @@
     "^danske\\s+tekster\\s*:?\\s*",
     "^(?:norsk\\s+)?tekst(?:et|ing)\\s+(?:av|ved)\\s+",
     "^norsk\\s+tekst(?:ing)?\\s*:?\\s*",
-    "^svensk\\s+text(?:ning)?\\s*(?:av|:)?\\s*",
+    "^svensk\\s+text(?:ning)?\\s*(?:av\\s+|:\\s*)",
     "^text(?:ning)?\\s+av\\s+",
     "^untertitel(?:ung)?\\s+(?:von|der|des|im\\s+auftrag\\s+(?:des|der|von)|aufgrund\\s+der)\\s+",
     "^copyright\\s+(?=(?:wdr|zdf|swr|ard|ndr|mdr|br|hr|orf|srf)\\b)",
@@ -30,7 +30,8 @@
     "^字幕由amara\\.org社区提供$",
     "^小編字幕由amara\\.org社區提供$",
     "^cliquez-vous\\s+sur\\s+les\\s+sous-titres\\s+et\\s+abonnez-vous\\s+à\\s+la\\s+chaîne\\s+d'amara\\.org$",
-    "^amara\\.org$"
+    "^amara\\.org$",
+    "^transcri(?:ption|bed)\\s+by\\s+eso(?:,?\\s+translat(?:ion|ed)\\s+by)?$"
   ],
   "knownAttributions": [
     "^nicolai\\s+winther$",
@@ -42,7 +43,6 @@
     "^stephanie\\s+geiges$",
     "^(?:https?:\\/\\/)?(?:www\\.)?otter\\.ai$",
     "^castingwords$",
-    "^eso(?:,?\\s+translat(?:ion|ed)\\s+by)?$",
     "^(?:the\\s+)?imperial\\s+news\\s+network$",
     "^steamteamextra$",
     "^muhsen$",
