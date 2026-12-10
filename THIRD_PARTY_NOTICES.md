@@ -1128,7 +1128,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `process-nextick-args@2.0.1`: `MIT`, <https://github.com/calvinmetcalf/process-nextick-args>, licence text 88
 - `progress@2.0.3`: `MIT`, <https://github.com/visionmedia/node-progress>, licence text 89
 - `property-information@7.1.0`: `MIT`, <https://github.com/wooorm/property-information>, licence text 86
-- `protobufjs@7.6.5`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 90
+- `protobufjs@7.6.6`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 90
 - `react@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
 - `react-dom@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
 - `react-markdown@10.1.0`: `MIT`, <https://github.com/remarkjs/react-markdown>, licence text 92
@@ -4674,7 +4674,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 90
 
-Used by `protobufjs@7.6.5`.
+Used by `protobufjs@7.6.6`.
 
 ```text
 This license applies to all parts of protobuf.js except those files
