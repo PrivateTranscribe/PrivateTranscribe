@@ -107,7 +107,7 @@ const DANISH = [
   "en",
   "er",
   "skat",
-  // Function words that are also given names.
+  // A pronoun ("my") that is also an acronym (MIT).
   "mit",
 ];
 
@@ -276,11 +276,11 @@ const ENGLISH = [
   "ad",
   "add",
   "aid",
-  // Function words that are also Danish given names or an acronym (WHO).
+  // Everyday words that are also Danish given names (Else, Bent, Ask) or an
+  // acronym (WHO).
   "else",
   "bent",
   "ask",
-  "lone",
   "who",
 ];
 

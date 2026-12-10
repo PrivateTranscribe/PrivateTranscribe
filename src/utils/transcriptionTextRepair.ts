@@ -41,6 +41,12 @@ function buildPotentiallySpacedTermRegex(term: string): RegExp | null {
  * the engine capitalises every sentence start, so with Fisker saved, "Fisk er
  * sundt." would otherwise become "Fisker sundt." (#154). A capital later in the
  * match still joins it, at a sentence start or anywhere else.
+ *
+ * The discount applies only to a term whose one capital is its first letter, a
+ * plain name. A term with an inner capital ("MacBook", "PrivateTranscribe") was
+ * saved for that exact spelling, so "Mac book is nice" still joins (rule 3 of
+ * #154). The accepted cost: a plain name the engine really split at a sentence
+ * start ("Sø ren kom i går") is no longer joined; mid-sentence it still is.
  */
 function looksLikeAccidentalInternalSplit(
   value: string,
@@ -49,17 +55,19 @@ function looksLikeAccidentalInternalSplit(
 ): boolean {
   if (!/\s/.test(value)) return false;
   if (!/\p{Lu}/u.test(term)) return true;
-  const evidence = atSentenceStart ? value.slice(1) : value;
+  const discount = atSentenceStart && /^\p{Lu}[^\p{Lu}]*$/u.test(term);
+  const evidence = discount ? value.slice(1) : value;
   return /\p{Lu}/u.test(evidence);
 }
 
 /**
  * True when `offset` starts the text or follows a sentence end or a colon, where
- * the engine capitalises too, with an opening quote or bracket allowed between.
+ * the engine capitalises too. An opener may sit between: a quote (including the
+ * Danish » „ «), a bracket, or a list dash or bullet.
  */
 function startsSentence(text: string, offset: number): boolean {
   const before = text.slice(0, offset);
-  return /(?:^|[.!?…:\n])\s*["'“‘(]?\s*$/u.test(before);
+  return /(?:^|[.!?…:\n])\s*["'“‘(\-–•»„«]?\s*$/u.test(before);
 }
 
 export function repairSplitDictionaryTerms(text: string, terms: string[] = []): string {

@@ -60,6 +60,7 @@ describe("ordinary-word lists", () => {
     "kristian",
     "tine",
     "møller",
+    "lone",
     "slack",
     "cursor",
   ])("never list the name %s, which the dictionary should keep capitalising", (name) => {

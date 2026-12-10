@@ -76,6 +76,24 @@ describe("transcription text repair", () => {
     );
   });
 
+  it("does not join after a list dash, a bullet or a Danish quote", () => {
+    expect(repairSplitDictionaryTerms("- Fisk er sundt", ["Fisker"])).toBe("- Fisk er sundt");
+    expect(repairSplitDictionaryTerms("• Fisk er sundt", ["Fisker"])).toBe("• Fisk er sundt");
+    expect(repairSplitDictionaryTerms("»Fisk er sundt«", ["Fisker"])).toBe("»Fisk er sundt«");
+    expect(repairSplitDictionaryTerms("Han sagde: „Fisk er sundt“", ["Fisker"])).toBe(
+      "Han sagde: „Fisk er sundt“"
+    );
+  });
+
+  // Rule 3 of #154: a term with an inner capital was saved for that exact
+  // spelling, so the sentence-start discount does not apply to it.
+  it("still joins a term with an inner capital at a sentence start", () => {
+    expect(repairSplitDictionaryTerms("Mac book is nice", ["MacBook"])).toBe("MacBook is nice");
+    expect(repairSplitDictionaryTerms("Private transcribe virker", ["PrivateTranscribe"])).toBe(
+      "PrivateTranscribe virker"
+    );
+  });
+
   it("still joins a capitalised split inside a sentence", () => {
     expect(repairSplitDictionaryTerms("I spoke to Fisk Er today", ["Fisker"])).toBe(
       "I spoke to Fisker today"
