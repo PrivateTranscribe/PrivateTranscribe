@@ -8,7 +8,7 @@ const { sourceWords } = require("../../../src/helpers/kokoroWordTimings");
  * the engine as several pieces, or its ending is never spoken.
  */
 
-const BUDGET = 440;
+const BUDGET = 470;
 // The sentence splitter is stubbed to return the text as one sentence, which
 // is what a long sentence without a full stop does.
 const readAsOneSentence = (text: string) => splitReadableText(text, async (span: string) => [span]);
@@ -75,6 +75,54 @@ describe("Read Aloud long sentences", () => {
     for (let i = 1; i < pieces.length; i++) {
       expect(/\d$/.test(pieces[i - 1]) && /^\d/.test(pieces[i])).toBe(false);
     }
+  });
+
+  it("keeps a short line of years whole, as the engine reads it today", async () => {
+    // 228 ids with the real tokenizer, far under the limit.
+    const years = "The totals for each year were 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025";
+    expect(await readAsOneSentence(years)).toEqual([years]);
+    const scores = "Scores 1200 1237 1274 1311 1348 1385 1422 1459 1496 1533 1570 1607";
+    expect(await readAsOneSentence(scores)).toEqual([scores]);
+  });
+
+  it("cuts a long list of years or amounts between numbers, never inside one", async () => {
+    const lists = [
+      "Revenue by year " + Array.from({ length: 30 }, (_, i) => 2000 + i).join(" "),
+      "Amounts were " + Array.from({ length: 30 }, (_, i) => `$${1299 + i}.99`).join(" "),
+      "Values " + Array.from({ length: 40 }, (_, i) => String(777777 + i * 1111)).join("\t"),
+    ];
+    for (const sentence of lists) {
+      const pieces = await readAsOneSentence(sentence);
+      expect(pieces.length).toBeGreaterThan(1);
+      // Joined with spaces the pieces give back the sentence, so every cut is
+      // at a space: no number is split into two.
+      expectVerbatimPieces(pieces, sentence);
+      // Balanced: no stub such as "Revenue by year" alone.
+      const average = sentence.length / pieces.length;
+      for (const piece of pieces) expect(piece.length).toBeGreaterThan(average / 2);
+    }
+  });
+
+  it("does not cut at a no-break space or between a number and its unit sign", async () => {
+    const filler = "the quick brown fox jumps over the lazy dog and keeps running ";
+    const sentence = (filler.repeat(2) + "prices rose by 5 % and it costs 1\u00a0000 kr ")
+      .repeat(4)
+      .trim();
+    const pieces = await readAsOneSentence(sentence);
+    expect(pieces.length).toBeGreaterThan(1);
+    expectVerbatimPieces(pieces, sentence);
+    for (const piece of pieces) {
+      expect(piece.startsWith("%")).toBe(false);
+      expect(piece.startsWith("000")).toBe(false);
+    }
+  });
+
+  it("cuts a very long sentence in linear time", async () => {
+    const sentence = "word ".repeat(40_000);
+    const started = performance.now();
+    const pieces = await readAsOneSentence(sentence.trim());
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(pieces.length).toBeGreaterThan(100);
   });
 
   it("still makes progress through text without any space", async () => {
