@@ -81,6 +81,7 @@ import {
   resolveImportedMusicDuckLevel,
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
+import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
 
 /**
  * The Settings tabs, and nothing else.
@@ -1859,6 +1860,28 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           ? undefined
           : checkedValue(field, resolveImportedBaseUrl);
 
+      // A file saved before its model shut down would bring the dead model back,
+      // so it moves as at a start, notice included. The setters below save it on
+      // the next render, too late for moveRetiredModels to read it back.
+      const importedModel = (
+        setting: "reasoning" | "transcription",
+        modelField: string,
+        provider: string | undefined,
+        providerKey: string
+      ): string | undefined => {
+        const model = safeIdentifier(modelField);
+        if (model === undefined) return undefined;
+        const replacement = replaceRetiredModel(
+          setting,
+          model,
+          provider ?? localStorage.getItem(providerKey)
+        );
+        if (replacement !== model) recordRetiredModelMove(setting, model, replacement);
+        return replacement;
+      };
+      const importedTranscriptionProvider = safeIdentifier("cloudTranscriptionProvider");
+      const importedReasoningProvider = safeIdentifier("reasoningProvider");
+
       if (s.theme === "light" || s.theme === "dark" || s.theme === "auto") setTheme(s.theme);
       if (importedHistoryLimit !== undefined) setHistoryLimit(importedHistoryLimit);
       if (typeof s.dictationKey === "string") {
@@ -1892,8 +1915,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           s.translateToEnglish === "on" || s.translateToEnglish === "off"
             ? s.translateToEnglish
             : undefined,
-        cloudTranscriptionProvider: safeIdentifier("cloudTranscriptionProvider"),
-        cloudTranscriptionModel: safeIdentifier("cloudTranscriptionModel"),
+        cloudTranscriptionProvider: importedTranscriptionProvider,
+        cloudTranscriptionModel: importedModel(
+          "transcription",
+          "cloudTranscriptionModel",
+          importedTranscriptionProvider,
+          "cloudTranscriptionProvider"
+        ),
         cloudTranscriptionBaseUrl: importedBaseUrl("cloudTranscriptionBaseUrl"),
         customDictionary: Array.isArray(s.customDictionary) ? s.customDictionary : undefined,
       });
@@ -1905,8 +1933,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       updateReasoningSettings({
         useReasoningModel:
           typeof s.useReasoningModel === "boolean" ? s.useReasoningModel : undefined,
-        reasoningProvider: safeIdentifier("reasoningProvider"),
-        reasoningModel: safeIdentifier("reasoningModel"),
+        reasoningProvider: importedReasoningProvider,
+        reasoningModel: importedModel(
+          "reasoning",
+          "reasoningModel",
+          importedReasoningProvider,
+          "reasoningProvider"
+        ),
         cloudReasoningBaseUrl: importedBaseUrl("cloudReasoningBaseUrl"),
         llamaServerIdleTimeoutMinutes: checkedValue(
           "llamaServerIdleTimeoutMinutes",

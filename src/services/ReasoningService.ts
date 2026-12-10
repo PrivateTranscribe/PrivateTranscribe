@@ -1004,8 +1004,14 @@ class ReasoningService {
                       `OpenAI API error: ${res.status}`
                   );
 
+                  // A model OpenAI shut down also answers 404. That says nothing
+                  // about the endpoint, so it must not move this address to chat
+                  // completions for good.
+                  const isUnknownModel = errorData.error?.code === "model_not_found";
                   const isUnsupportedEndpoint =
-                    (res.status === 404 || res.status === 405) && type === "responses";
+                    (res.status === 404 || res.status === 405) &&
+                    type === "responses" &&
+                    !isUnknownModel;
 
                   if (isUnsupportedEndpoint) {
                     lastError = new Error(errorMessage);

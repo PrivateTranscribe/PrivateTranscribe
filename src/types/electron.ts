@@ -583,6 +583,9 @@ declare global {
       getOverlaySnapToTaskbar?: () => Promise<{ enabled: boolean }>;
       notifyDictationOverlayReady?: () => Promise<{ success: boolean }>;
       openControlPanel?: (destination?: ControlPanelDestination) => Promise<{ success: boolean }>;
+      /** Shown and not minimised. The document's visibilityState cannot tell. */
+      isControlPanelShown?: () => Promise<boolean>;
+      onControlPanelShown?: (callback: () => void) => (() => void) | void;
       onControlPanelNavigate?: (
         callback: (destination: ControlPanelDestination) => void
       ) => (() => void) | void;
