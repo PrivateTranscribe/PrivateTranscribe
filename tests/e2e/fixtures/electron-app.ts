@@ -471,7 +471,8 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
   ];
 
   if (fakeAudioCaptureFile) {
-    if (!fs.existsSync(fakeAudioCaptureFile)) {
+    // Chromium reads a trailing "%noloop" as: play the file once, then silence.
+    if (!fs.existsSync(fakeAudioCaptureFile.replace(/%noloop$/, ""))) {
       throw new Error(`fakeAudioCaptureFile does not exist: ${fakeAudioCaptureFile}`);
     }
     args.push(

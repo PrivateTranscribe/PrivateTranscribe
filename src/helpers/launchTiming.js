@@ -7,15 +7,18 @@ const debugLogger = require("./debugLogger");
  *
  * performance.now() in the main process counts from process start.
  */
-const reached = new Set();
+const reached = new Map();
 
 function markLaunchStage(stage) {
   if (reached.has(stage)) return;
-  reached.add(stage);
-  debugLogger.debug("Launch timing", {
-    stage,
-    msSinceProcessStart: Math.round(performance.now()),
-  });
+  const msSinceProcessStart = Math.round(performance.now());
+  reached.set(stage, msSinceProcessStart);
+  debugLogger.debug("Launch timing", { stage, msSinceProcessStart });
 }
 
-module.exports = { markLaunchStage };
+/** The stages reached so far, for the speed benchmark. */
+function getLaunchStages() {
+  return Object.fromEntries(reached);
+}
+
+module.exports = { markLaunchStage, getLaunchStages };
