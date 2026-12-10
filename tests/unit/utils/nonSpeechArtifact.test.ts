@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { classifyNonSpeechArtifact } from "../../../src/utils/nonSpeechArtifact";
+import { CREDITS } from "./subtitleCreditLines";
 
 const check = (text: string, durationSeconds = 8) =>
   classifyNonSpeechArtifact(text, { durationSeconds });
@@ -65,6 +66,12 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
     "Subs by www.zeoranger.co.uk",
   ])("keeps a whole dictation that opens like a credit: %s", (text) => {
     expect(check(text, 1)).toMatchObject({ isArtifact: false });
+  });
+
+  // Every credit the end-of-dictation strip knows, alone, is dropped too:
+  // the two checks read one list.
+  test.each(CREDITS)("drops the known credit %s on its own", (credit) => {
+    expect(check(credit, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
   });
 
   test("drops a transcript that is two credits", () => {

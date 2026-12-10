@@ -5,6 +5,7 @@ const {
   isKnownCreditLine,
   isCreditText,
 } = require("../../../src/utils/subtitleCredit");
+import { CREDITS } from "./subtitleCreditLines";
 
 // One sentence per language: Danish, English, and a mix that switches
 // between inside one dictation.
@@ -13,46 +14,6 @@ const SPEECH = {
   english: "Please send me the pull request when the build is green.",
   mixed: "Vi pusher fixet til main i morgen. Then I'll write the release notes.",
 };
-
-// Credit lines Whisper is known to write over silence. The one seen in real Danish dictation
-// first, then the forms from openai/whisper discussion 928 and the Bag of Hallucinations list.
-const CREDITS = [
-  "Danske tekster af Nicolai Winther.",
-  "Tekster af Nicolai Winther",
-  "Undertekster af Nicolai Winther.",
-  "Tekstet av Nicolai Winther.",
-  "Svensk text av Nicolai Winther.",
-  "Svensktextning.nu",
-  "Untertitel im Auftrag des ZDF für funk, 2017",
-  "Untertitel der Amara.org-Community",
-  "Untertitel von Stephanie Geiges",
-  "Copyright WDR 2021",
-  "SWR 2021",
-  "Sous-titres réalisés par la communauté d'Amara.org",
-  "Sous-titrage ST' 501",
-  "Subtitles by the Amara.org community",
-  "Subtitles by Nicolai Winther",
-  "Transcription by CastingWords",
-  "Closed captioning provided by the Imperial News Network",
-  "Ondertiteld door de Amara.org gemeenschap",
-  "Sottotitoli creati dalla comunità Amara.org",
-  "Sottotitoli e revisione a cura di QTSS",
-  "Sous-titres par l'Amara.org",
-  "Untertitelung im Auftrag des ZDF, 2021",
-  "Subtítulos realizados por la comunidad de Amara.org",
-  "Subtítulos en español de Amara.org",
-  "Sous-titres réalisés para la communauté d'Amara.org",
-  "字幕由Amara.org社区提供",
-  "Legendas pela comunidade Amara.org",
-  "Napisy stworzone przez społeczność Amara.org",
-  "Transcribed by https://otter.ai",
-  "Translated by Amara.org Community",
-  "Transcription by ESO, translation by",
-  "Subtitles by SteamTeamExtra",
-  "Closed captioning provided by Muhsen",
-  "Captions by GetTranscribed.com",
-  "Captioned by Cotter Captioning Services",
-];
 
 describe("stripTrailingCredit", () => {
   for (const [language, speech] of Object.entries(SPEECH)) {

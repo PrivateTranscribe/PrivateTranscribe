@@ -15,7 +15,9 @@
     "^subt[ií]tul(?:os|ado)(?:\\s+(?:realizados|creados|hechos))?(?:\\s+en\\s+español)?\\s+(?:por|de)\\s+",
     "^sottotitoli(?:\\s+(?:creati|e\\s+revisione))?\\s+(?:dalla|a\\s+cura\\s+di|di|al)\\s+",
     "^legendas\\s+(?:pela|por)\\s+",
+    "^transcrição\\s+e\\s+legendas\\s+pela\\s+",
     "^napisy\\s+(?:stworzone|wykonane|robione)\\s+przez\\s+",
+    "^(?:zdjęcia|tłumaczenie)(?:\\s+i\\s+napisy)?\\s+stworzone\\s+przez\\s+",
     "^(?:english\\s+)?subtitle(?:s|d)?\\s+(?:by|from|provided\\s+by)\\s+",
     "^subs\\s+by\\s+",
     "^(?:closed\\s+)?caption(?:s|ing|ed)?\\s+(?:by|provided\\s+by)\\s+",
@@ -25,7 +27,10 @@
   "wholeSentenceCredits": [
     "^swr\\s+\\d{4}$",
     "^svensktextning(?:\\.nu)?$",
-    "^字幕由amara\\.org社区提供$"
+    "^字幕由amara\\.org社区提供$",
+    "^小編字幕由amara\\.org社區提供$",
+    "^cliquez-vous\\s+sur\\s+les\\s+sous-titres\\s+et\\s+abonnez-vous\\s+à\\s+la\\s+chaîne\\s+d'amara\\.org$",
+    "^amara\\.org$"
   ],
   "knownAttributions": [
     "^nicolai\\s+winther$",
