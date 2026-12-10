@@ -63,11 +63,11 @@ Licence text: GNU General Public License v3.0, under "Full licence texts" at the
 
 Electron contains Chromium, Node.js, V8 and many other open-source projects. Their licences are listed in LICENSES.chromium.html, installed next to PrivateTranscribe.exe; that list covers ANGLE, which Electron builds into PrivateTranscribe.exe, vk_swiftshader.dll (SwiftShader), vulkan-1.dll (Vulkan Loader), Chromium's FFmpeg in ffmpeg.dll and Crashpad's crash-reporting helper electron_wer.dll. d3dcompiler_47.dll and dxcompiler.dll are Microsoft files that come with Electron's Windows build; LICENSES.chromium.html does not name them.
 
-- Version: 45.2.1
+- Version: 45.5.0
 - Licence: `MIT`
 - Copyright (c) Electron contributors
 - Copyright (c) 2013-2020 GitHub Inc.
-- Source: <https://github.com/electron/electron/tree/v45.2.1>
+- Source: <https://github.com/electron/electron/tree/v45.5.0>
 - Files: `../PrivateTranscribe.exe`, `../*.dll`, `../*.pak`, `../locales/*.pak`, `../*.bin`, `../icudtl.dat`, `../vk_swiftshader_icd.json`, `../LICENSE.electron.txt`, `../LICENSES.chromium.html`
 
 ```text
@@ -930,8 +930,8 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `@huggingface/jinja@0.5.9`: `MIT`, <https://github.com/huggingface/huggingface.js>, licence text 4
 - `@huggingface/transformers@3.8.1`: `Apache-2.0`, <https://github.com/huggingface/transformers.js>, licence text 5
 - `@img/colour@1.1.0`: `MIT`, <https://github.com/lovell/colour>, licence text 6
-- `@img/sharp-wasm32@0.35.5`: `Apache-2.0 AND LGPL-3.0-or-later AND MIT`, <https://github.com/lovell/sharp>, licence text 7
-- `@img/sharp-win32-x64@0.35.5`: `Apache-2.0 AND LGPL-3.0-or-later`, <https://github.com/lovell/sharp>, licence text 7, contains libvips (see above)
+- `@img/sharp-wasm32@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later AND MIT`, <https://github.com/lovell/sharp>, licence text 7
+- `@img/sharp-win32-x64@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later`, <https://github.com/lovell/sharp>, licence text 7, contains libvips (see above)
 - `@isaacs/fs-minipass@4.0.1`: `ISC`, <https://github.com/npm/fs-minipass>, licence text 8
 - `@protobufjs/aspromise@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
 - `@protobufjs/base64@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
@@ -943,38 +943,37 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `@protobufjs/pool@1.1.0`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
 - `@protobufjs/utf8@1.1.2`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 9
 - `@radix-ui/number@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/primitive@1.1.7`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-arrow@1.1.15`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-collection@1.1.15`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/primitive@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-arrow@1.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-collection@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-compose-refs@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-context@1.2.2`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dialog@1.1.23`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-direction@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dismissable-layer@1.1.19`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dropdown-menu@2.1.24`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-focus-guards@1.1.6`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-focus-scope@1.1.16`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-context@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-dialog@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-direction@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-dismissable-layer@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-dropdown-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-focus-guards@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-focus-scope@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-id@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-label@2.1.15`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-menu@2.1.24`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-popper@1.3.7`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-portal@1.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-presence@1.1.10`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-primitive@2.1.10`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-progress@1.1.16`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-roving-focus@1.1.19`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-select@2.3.7`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-slot@1.3.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-tabs@1.1.21`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-callback-ref@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-controllable-state@1.2.6`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-label@2.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-popper@1.4.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-portal@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-presence@1.1.11`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-primitive@2.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-progress@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-roving-focus@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-select@2.4.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-slot@1.5.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-tabs@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-use-callback-ref@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-use-controllable-state@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-use-effect-event@0.0.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-use-is-hydrated@0.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-use-layout-effect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-previous@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/react-use-rect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-size@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-visually-hidden@1.2.11`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-use-size@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
+- `@radix-ui/react-visually-hidden@1.2.13`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@radix-ui/rect@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
 - `@types/debug@4.1.12`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/estree@1.0.8`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
@@ -984,7 +983,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `@types/ms@2.1.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/node@10.17.60`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/node@22.19.7`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/react@19.3.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
+- `@types/react@19.3.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/react-dom@19.3.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/unist@2.0.11`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
 - `@types/unist@3.0.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
@@ -994,7 +993,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `aria-hidden@1.2.6`: `MIT`, <https://github.com/theKashey/aria-hidden>, licence text 14
 - `asynckit@0.4.0`: `MIT`, <https://github.com/alexindigo/asynckit>, licence text 15
 - `bail@2.0.2`: `MIT`, <https://github.com/wooorm/bail>, licence text 16
-- `better-sqlite3@13.0.3`: `MIT`, <https://github.com/WiseLibs/better-sqlite3>, licence text 17, contains SQLite (see above)
+- `better-sqlite3@13.2.0`: `MIT`, <https://github.com/WiseLibs/better-sqlite3>, licence text 17, contains SQLite (see above)
 - `bluebird@3.7.2`: `MIT`, <https://github.com/petkaantonov/bluebird>, licence text 18
 - `boolean@3.2.0`: `MIT`, <https://github.com/thenativeweb/boolean>, licence text 19
 - `buffer-from@1.1.2`: `MIT`, <https://github.com/LinusU/buffer-from>, licence text 20
@@ -1027,7 +1026,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `dotenv@16.6.1`: `BSD-2-Clause`, <https://github.com/motdotla/dotenv>, licence text 40
 - `dunder-proto@1.0.1`: `MIT`, <https://github.com/es-shims/dunder-proto>, licence text 41
 - `duplexer2@0.1.4`: `BSD-3-Clause`, <https://github.com/deoxxa/duplexer2>, licence text 42
-- `electron-updater@6.8.9`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 21
+- `electron-updater@6.8.11`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 21
 - `env-paths@2.2.1`: `MIT`, <https://github.com/sindresorhus/env-paths>, licence text 43
 - `es-define-property@1.0.1`: `MIT`, <https://github.com/ljharb/es-define-property>, licence text 22
 - `es-errors@1.3.0`: `MIT`, <https://github.com/ljharb/es-errors>, licence text 22
@@ -1130,8 +1129,8 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `progress@2.0.3`: `MIT`, <https://github.com/visionmedia/node-progress>, licence text 89
 - `property-information@7.1.0`: `MIT`, <https://github.com/wooorm/property-information>, licence text 86
 - `protobufjs@7.6.5`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 90
-- `react@19.3.0`: `MIT`, <https://github.com/react/react>, licence text 91
-- `react-dom@19.3.0`: `MIT`, <https://github.com/react/react>, licence text 91
+- `react@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
+- `react-dom@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
 - `react-markdown@10.1.0`: `MIT`, <https://github.com/remarkjs/react-markdown>, licence text 92
 - `react-remove-scroll@2.7.2`: `MIT`, <https://github.com/theKashey/react-remove-scroll>, licence text 14
 - `react-remove-scroll-bar@2.3.8`: `MIT`, by Anton Korzunov, <https://github.com/theKashey/react-remove-scroll-bar>, no licence file in the package
@@ -1146,10 +1145,10 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `sax@1.4.4`: `BlueOak-1.0.0`, <https://github.com/isaacs/sax-js>, licence text 96
 - `scheduler@0.28.0`: `MIT`, <https://github.com/react/react>, licence text 91
 - `semver@7.7.3`: `ISC`, <https://github.com/npm/node-semver>, licence text 8
-- `semver@7.8.5`: `ISC`, <https://github.com/npm/node-semver>, licence text 8
+- `semver@7.8.6`: `ISC`, <https://github.com/npm/node-semver>, licence text 8
 - `semver-compare@1.0.0`: `MIT`, <https://github.com/substack/semver-compare>, licence text 97
 - `serialize-error@7.0.1`: `MIT`, <https://github.com/sindresorhus/serialize-error>, licence text 46
-- `sharp@0.35.5`: `Apache-2.0`, <https://github.com/lovell/sharp>, licence text 7
+- `sharp@0.35.6`: `Apache-2.0`, <https://github.com/lovell/sharp>, licence text 7
 - `sherpa-onnx-node@1.13.8`: `Apache-2.0`, by The next-gen Kaldi team, <https://github.com/csukuangfj/sherpa-onnx>, no licence file in the package, contains sherpa-onnx (see above)
 - `sherpa-onnx-win-x64@1.13.8`: `Apache-2.0`, by The next-gen Kaldi team, <https://github.com/csukuangfj/sherpa-onnx>, no licence file in the package, contains JSON for Modern C++ (nlohmann/json), sherpa-onnx, kaldi-native-fbank, kaldi-decoder, OpenFst, simple-sentencepiece, piper-phonemize, fastcluster (hclust-cpp), eSpeak NG, ONNX Runtime (see above)
 - `space-separated-tokens@2.0.2`: `MIT`, <https://github.com/wooorm/space-separated-tokens>, licence text 28
@@ -1159,7 +1158,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `stringify-entities@4.0.4`: `MIT`, <https://github.com/wooorm/stringify-entities>, licence text 74
 - `style-to-js@1.1.21`: `MIT`, <https://github.com/remarkablemark/style-to-js>, licence text 99
 - `style-to-object@1.0.14`: `MIT`, <https://github.com/remarkablemark/style-to-object>, licence text 100
-- `tailwind-merge@3.7.0`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
+- `tailwind-merge@3.7.1`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
 - `tar@7.5.24`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 96
 - `tiny-typed-emitter@2.1.0`: `MIT`, <https://github.com/binier/tiny-typed-emitter>, licence text 102
 - `tinyld@1.3.4`: `MIT`, <https://github.com/komodojp/tinyld>, licence text 103
@@ -1393,7 +1392,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #### Licence text 7
 
-Used by `@img/sharp-wasm32@0.35.5`, `@img/sharp-win32-x64@0.35.5`, `sharp@0.35.5`.
+Used by `@img/sharp-wasm32@0.35.6`, `@img/sharp-win32-x64@0.35.6`, `sharp@0.35.6`.
 
 ```text
 Apache License
@@ -1591,7 +1590,7 @@ third-party archives.
 
 #### Licence text 8
 
-Used by `@isaacs/fs-minipass@4.0.1`, `json-stringify-safe@5.0.1`, `semver@7.7.3`, `semver@7.8.5`.
+Used by `@isaacs/fs-minipass@4.0.1`, `json-stringify-safe@5.0.1`, `semver@7.7.3`, `semver@7.8.6`.
 
 ```text
 The ISC License
@@ -1646,7 +1645,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #### Licence text 10
 
-Used by `@radix-ui/number@1.1.3`, `@radix-ui/primitive@1.1.7`, `@radix-ui/react-arrow@1.1.15`, `@radix-ui/react-collection@1.1.15`, `@radix-ui/react-compose-refs@1.1.5`, `@radix-ui/react-context@1.2.2`, `@radix-ui/react-dialog@1.1.23`, `@radix-ui/react-direction@1.1.4`, `@radix-ui/react-dismissable-layer@1.1.19`, `@radix-ui/react-dropdown-menu@2.1.24`, `@radix-ui/react-focus-guards@1.1.6`, `@radix-ui/react-focus-scope@1.1.16`, `@radix-ui/react-id@1.1.4`, `@radix-ui/react-label@2.1.15`, `@radix-ui/react-menu@2.1.24`, `@radix-ui/react-popper@1.3.7`, `@radix-ui/react-portal@1.1.17`, `@radix-ui/react-presence@1.1.10`, `@radix-ui/react-primitive@2.1.10`, `@radix-ui/react-progress@1.1.16`, `@radix-ui/react-roving-focus@1.1.19`, `@radix-ui/react-select@2.3.7`, `@radix-ui/react-slot@1.3.3`, `@radix-ui/react-tabs@1.1.21`, `@radix-ui/react-use-callback-ref@1.1.4`, `@radix-ui/react-use-controllable-state@1.2.6`, `@radix-ui/react-use-effect-event@0.0.5`, `@radix-ui/react-use-is-hydrated@0.1.3`, `@radix-ui/react-use-layout-effect@1.1.4`, `@radix-ui/react-use-previous@1.1.4`, `@radix-ui/react-use-rect@1.1.4`, `@radix-ui/react-use-size@1.1.4`, `@radix-ui/react-visually-hidden@1.2.11`, `@radix-ui/rect@1.1.3`.
+Used by `@radix-ui/number@1.1.3`, `@radix-ui/primitive@1.2.0`, `@radix-ui/react-arrow@1.1.17`, `@radix-ui/react-collection@1.2.0`, `@radix-ui/react-compose-refs@1.1.5`, `@radix-ui/react-context@1.3.0`, `@radix-ui/react-dialog@1.3.1`, `@radix-ui/react-direction@1.2.0`, `@radix-ui/react-dismissable-layer@1.2.1`, `@radix-ui/react-dropdown-menu@2.2.1`, `@radix-ui/react-focus-guards@1.2.0`, `@radix-ui/react-focus-scope@1.3.1`, `@radix-ui/react-id@1.1.4`, `@radix-ui/react-label@2.1.17`, `@radix-ui/react-menu@2.2.1`, `@radix-ui/react-popper@1.4.0`, `@radix-ui/react-portal@1.2.0`, `@radix-ui/react-presence@1.1.11`, `@radix-ui/react-primitive@2.2.0`, `@radix-ui/react-progress@1.2.1`, `@radix-ui/react-roving-focus@1.2.1`, `@radix-ui/react-select@2.4.1`, `@radix-ui/react-slot@1.5.0`, `@radix-ui/react-tabs@1.2.1`, `@radix-ui/react-use-callback-ref@1.1.5`, `@radix-ui/react-use-controllable-state@1.3.0`, `@radix-ui/react-use-effect-event@0.0.5`, `@radix-ui/react-use-is-hydrated@0.1.3`, `@radix-ui/react-use-layout-effect@1.1.4`, `@radix-ui/react-use-rect@1.1.4`, `@radix-ui/react-use-size@1.1.5`, `@radix-ui/react-visually-hidden@1.2.13`, `@radix-ui/rect@1.1.3`.
 
 ```text
 MIT License
@@ -1674,7 +1673,7 @@ SOFTWARE.
 
 #### Licence text 11
 
-Used by `@types/debug@4.1.12`, `@types/estree@1.0.8`, `@types/estree-jsx@1.0.5`, `@types/hast@3.0.4`, `@types/mdast@4.0.4`, `@types/ms@2.1.0`, `@types/node@10.17.60`, `@types/node@22.19.7`, `@types/react@19.3.0`, `@types/react-dom@19.3.0`, `@types/unist@2.0.11`, `@types/unist@3.0.3`.
+Used by `@types/debug@4.1.12`, `@types/estree@1.0.8`, `@types/estree-jsx@1.0.5`, `@types/hast@3.0.4`, `@types/mdast@4.0.4`, `@types/ms@2.1.0`, `@types/node@10.17.60`, `@types/node@22.19.7`, `@types/react@19.3.3`, `@types/react-dom@19.3.0`, `@types/unist@2.0.11`, `@types/unist@3.0.3`.
 
 ```text
     MIT License
@@ -2070,7 +2069,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 17
 
-Used by `better-sqlite3@13.0.3`.
+Used by `better-sqlite3@13.2.0`.
 
 ```text
 The MIT License (MIT)
@@ -2190,7 +2189,7 @@ SOFTWARE.
 
 #### Licence text 21
 
-Used by `builder-util-runtime@9.7.0`, `electron-updater@6.8.9`.
+Used by `builder-util-runtime@9.7.0`, `electron-updater@6.8.11`.
 
 ```text
 The MIT License (MIT)
@@ -4693,7 +4692,7 @@ support library is itself covered by the above license.
 
 #### Licence text 91
 
-Used by `react@19.3.0`, `react-dom@19.3.0`, `scheduler@0.28.0`.
+Used by `react@19.3.1`, `react-dom@19.3.1`, `scheduler@0.28.0`.
 
 ```text
 MIT License
@@ -5035,7 +5034,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 101
 
-Used by `tailwind-merge@3.7.0`.
+Used by `tailwind-merge@3.7.1`.
 
 ```text
 MIT License
