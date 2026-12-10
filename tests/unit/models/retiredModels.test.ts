@@ -189,8 +189,10 @@ describe("retired models", () => {
   it("no longer offers a retired model in the cleanup model list", () => {
     const offered = REASONING_PROVIDERS.openai.models.map((model) => model.value);
     for (const retired of Object.keys(EXPECTED_MOVES)) expect(offered).not.toContain(retired);
-    // Still alive today, so still offered until their date.
-    expect(offered).toEqual(expect.arrayContaining(["gpt-4.1", "gpt-4.1-mini"]));
+    // Still alive on TODAY, so still offered until their date. Read through
+    // isShutDown with a fixed date: the list itself follows the real clock.
+    for (const alive of ["gpt-4.1", "gpt-4.1-mini"])
+      expect(isShutDown("reasoning", "openai", alive, TODAY)).toBe(false);
   });
 
   it("gives the GPT-6 replacements no reasoning effort, like the other current OpenAI models", () => {
