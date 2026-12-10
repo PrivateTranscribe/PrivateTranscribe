@@ -95,6 +95,12 @@ export class ReadAloudPlayer {
     // stopped or replaced while its text was still being split. The generation
     // cannot say that: play, pause and seek on the previous text move it too.
     this.readRequest = 0;
+    // The read whose text is still being split, or 0. While it is, the
+    // sentences on hand belong to the previous text.
+    this.splitRequest = 0;
+    // True from a playFrom() until its audio starts or it gives up. A seek in
+    // that window must start the sentence it lands on, not wait for Play.
+    this.startPending = false;
     /** Bumped whenever the cache is invalidated, so late synths cannot write into it. */
     this.epoch = 0;
 
@@ -488,6 +494,7 @@ export class ReadAloudPlayer {
     src.onended = () => {};
     src.start(0);
 
+    this.startPending = false;
     this.source = src;
     // Both chunks share this anchor with offset 0, so elapsed() keeps reading
     // as time into sentence 0 straight across the seam. Nothing re-anchors when
@@ -544,6 +551,7 @@ export class ReadAloudPlayer {
     this.stopSource();
     this.playing = false;
     this.playbackWords = [];
+    this.startPending = true;
 
     if (i >= this.sentences.length) {
       this.finish();
@@ -555,6 +563,7 @@ export class ReadAloudPlayer {
 
     const ctx = this.getContext();
     if (!ctx) {
+      this.startPending = false;
       this.error = "No AudioContext available";
       this.status = "error";
       return;
@@ -590,10 +599,12 @@ export class ReadAloudPlayer {
         entry = await this.ensure(this.index);
       }
     } catch {
+      if (gen === this.generation) this.startPending = false;
       return; // status/error already set by ensure()
     }
     if (gen !== this.generation || !entry) return;
 
+    this.startPending = false;
     const src = ctx.createBufferSource();
     src.buffer = entry.buffer;
     src.connect(ctx.destination);
@@ -636,12 +647,15 @@ export class ReadAloudPlayer {
     this.chunkCache.clear();
     this.chunkInflight.clear();
     this.error = null;
+    this.startPending = false;
 
     this.status = "splitting";
+    this.splitRequest = request;
     let sentences;
     try {
       sentences = await this.api.readAloudSplit(text);
     } catch (err) {
+      if (this.splitRequest === request) this.splitRequest = 0;
       if (request !== this.readRequest) return;
       // Surfaced through getState() rather than thrown: callers are hotkeys and
       // click handlers with nowhere to put a rejection.
@@ -651,6 +665,7 @@ export class ReadAloudPlayer {
     }
     // A Stop or a newer read arrived while the text was being split. This
     // read is over: starting it now would play what the user just stopped.
+    if (this.splitRequest === request) this.splitRequest = 0;
     if (request !== this.readRequest) return;
     this.sentences = sentences;
     this.index = 0;
@@ -686,8 +701,13 @@ export class ReadAloudPlayer {
 
   seek(delta) {
     if (!this.sentences.length) return;
+    // The sentences on hand are the previous text's until the split lands;
+    // skipping in them would synthesize old audio into the new read.
+    if (this.splitRequest && this.splitRequest === this.readRequest) return;
     const target = Math.min(Math.max(this.index + delta, 0), this.sentences.length - 1);
-    if (this.playing) {
+    // A sentence still being prepared counts as playing: the listener is
+    // waiting for audio, and a skip moves that wait to the new sentence.
+    if (this.playing || this.startPending) {
       this.playFrom(target, 0);
     } else {
       this.index = target;
@@ -705,6 +725,7 @@ export class ReadAloudPlayer {
 
   finish() {
     this.done = true;
+    this.startPending = false;
     this.playing = false;
     this.stopSource();
     this.status = "finished";
@@ -715,6 +736,7 @@ export class ReadAloudPlayer {
     this.readRequest++;
     this.generation++;
     this.stopSource();
+    this.startPending = false;
     this.playing = false;
     this.index = 0;
     this.offset = 0;
