@@ -81,10 +81,10 @@
     },
     {
       "name": "Electron (with Chromium, Node.js and V8)",
-      "version": "45.5.0",
+      "version": "45.6.0",
       "license": "MIT",
       "copyright": ["Copyright (c) Electron contributors", "Copyright (c) 2013-2020 GitHub Inc."],
-      "source": "https://github.com/electron/electron/tree/v45.5.0",
+      "source": "https://github.com/electron/electron/tree/v45.6.0",
       "files": [
         "../PrivateTranscribe.exe",
         "../*.dll",
