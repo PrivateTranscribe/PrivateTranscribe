@@ -1,30 +1,16 @@
-import modelDataRaw from "./modelRegistryData.json";
-import { getCloudModel, getModelProvider, getTranscriptionModels } from "./ModelRegistry";
+import { writeLocalStorageValue } from "../hooks/useLocalStorage";
+import {
+  getCloudModel,
+  getModelProvider,
+  getRetiredModels,
+  getTranscriptionModels,
+  type RetiredModel,
+  type RetiredModelSetting,
+} from "./ModelRegistry";
 
-/** Which saved choice a retired model belongs to. */
-export type RetiredModelSetting = "reasoning" | "transcription";
+export { getRetiredModels, type RetiredModel, type RetiredModelSetting };
 
-/**
- * A model its provider shut down, and the model a saved choice of it moves to.
- * The rows live in `retiredModels` in modelRegistryData.json, so the next
- * retirement is one more row there.
- */
-export interface RetiredModel {
-  setting: RetiredModelSetting;
-  /** The provider that served it. A custom endpoint may serve the same name, so its choice stays. */
-  provider: string;
-  id: string;
-  /** The provider's shutdown date, YYYY-MM-DD. */
-  shutdown: string;
-  replacementId: string;
-}
-
-const RETIRED_MODELS: RetiredModel[] =
-  (modelDataRaw as unknown as { retiredModels?: RetiredModel[] }).retiredModels ?? [];
-
-export function getRetiredModels(): RetiredModel[] {
-  return RETIRED_MODELS;
-}
+const RETIRED_MODELS = getRetiredModels();
 
 /** The localStorage keys that hold each kind of saved model, and its provider. */
 const STORAGE_KEYS: Record<RetiredModelSetting, { model: string; provider: string }> = {
@@ -101,6 +87,11 @@ export function moveRetiredModels(
   try {
     const store = storage ?? globalThis.localStorage;
     if (!store) return changes;
+    // The app's own storage also tells this window's settings hooks; the other
+    // window hears it through the storage event.
+    const write = storage
+      ? (key: string, value: string) => store.setItem(key, value)
+      : writeLocalStorageValue;
 
     for (const setting of Object.keys(STORAGE_KEYS) as RetiredModelSetting[]) {
       const keys = STORAGE_KEYS[setting];
@@ -108,7 +99,7 @@ export function moveRetiredModels(
       if (!saved) continue;
       const replacement = replaceRetiredModel(setting, saved, store.getItem(keys.provider), today);
       if (replacement === saved) continue;
-      store.setItem(keys.model, replacement);
+      write(keys.model, replacement);
       changes[keys.model] = replacement;
       console.info(`[models] Moved saved ${keys.model} from ${saved} to ${replacement}`);
     }
@@ -117,4 +108,17 @@ export function moveRetiredModels(
     console.error("[models] Could not move retired models:", error);
   }
   return changes;
+}
+
+/** How often a running app looks again, so a shutdown date it runs across moves the choice within the hour. */
+export const RETIRED_MODEL_CHECK_MS = 60 * 60 * 1000;
+
+/**
+ * Runs the move now and then every hour, so an app left running across a
+ * shutdown date needs no restart. Returns a function that stops the checks.
+ */
+export function watchRetiredModels(): () => void {
+  moveRetiredModels();
+  const timer = setInterval(() => moveRetiredModels(), RETIRED_MODEL_CHECK_MS);
+  return () => clearInterval(timer);
 }

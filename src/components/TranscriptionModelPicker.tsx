@@ -716,7 +716,7 @@ export default function TranscriptionModelPicker({
         const providerNormalized = normalizeBaseUrl(provider.baseUrl);
         if (normalized === providerNormalized) {
           onCloudProviderSelect(provider.id);
-          onCloudModelSelect("whisper-1");
+          onCloudModelSelect(provider.models[0]?.id ?? "whisper-1");
           break;
         }
       }

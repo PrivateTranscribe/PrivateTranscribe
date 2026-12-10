@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  RETIRED_MODEL_CHECK_MS,
   getRetiredModels,
   moveRetiredModels,
   replaceRetiredModel,
+  watchRetiredModels,
   type RetiredModel,
 } from "../../../src/models/retiredModels";
 import {
   REASONING_PROVIDERS,
   getCloudModel,
   getTranscriptionModels,
+  isShutDown,
 } from "../../../src/models/ModelRegistry";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -30,8 +33,41 @@ const EXPECTED_MOVES: Record<string, string> = {
   "gpt-5-nano": "gpt-6-luna",
 };
 
+// Rows added ahead of their date. They move nobody until it comes.
+const DATED_MOVES: Array<{
+  key: "reasoningModel" | "cloudTranscriptionModel";
+  id: string;
+  shutdown: string;
+  replacement: string;
+}> = [
+  { key: "reasoningModel", id: "gpt-4.1", shutdown: "2027-01-14", replacement: "gpt-6-luna" },
+  { key: "reasoningModel", id: "gpt-4.1-mini", shutdown: "2027-01-14", replacement: "gpt-6-luna" },
+  {
+    key: "cloudTranscriptionModel",
+    id: "whisper-1",
+    shutdown: "2027-02-26",
+    replacement: "gpt-transcribe",
+  },
+  {
+    key: "cloudTranscriptionModel",
+    id: "gpt-4o-transcribe",
+    shutdown: "2027-02-26",
+    replacement: "gpt-transcribe",
+  },
+  {
+    key: "cloudTranscriptionModel",
+    id: "gpt-4o-mini-transcribe",
+    shutdown: "2027-02-26",
+    replacement: "gpt-transcribe",
+  },
+];
+
+const AFTER_EVERY_SHUTDOWN = new Date("2030-01-01T00:00:00Z");
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("retired models", () => {
@@ -49,28 +85,110 @@ describe("retired models", () => {
   });
 
   it("covers every row in the table, and only those", () => {
-    const reasoningRows = getRetiredModels().filter((row) => row.setting === "reasoning");
-    expect(Object.fromEntries(reasoningRows.map((row) => [row.id, row.replacementId]))).toEqual(
-      EXPECTED_MOVES
-    );
+    const expected = {
+      ...EXPECTED_MOVES,
+      ...Object.fromEntries(DATED_MOVES.map((move) => [move.id, move.replacement])),
+    };
+    const rows = getRetiredModels();
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.replacementId]))).toEqual(expected);
+    expect(rows).toHaveLength(Object.keys(expected).length);
+  });
+
+  it("moves each dated model on its shutdown date and not a day before", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    for (const move of DATED_MOVES) {
+      const providerKey =
+        move.key === "reasoningModel" ? "reasoningProvider" : "cloudTranscriptionProvider";
+      const dayBefore = new Date(`${move.shutdown}T00:00:00Z`);
+      dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+      const onTheDay = new Date(`${move.shutdown}T00:00:00Z`);
+
+      for (const provider of ["openai", null]) {
+        const storage = memoryStorage({ [move.key]: move.id });
+        if (provider) storage.setItem(providerKey, provider);
+        expect(moveRetiredModels(storage, TODAY), move.id).toEqual({});
+        expect(moveRetiredModels(storage, dayBefore), move.id).toEqual({});
+        expect(moveRetiredModels(storage, onTheDay), move.id).toEqual({
+          [move.key]: move.replacement,
+        });
+      }
+
+      // Cleanup sends a GPT model to OpenAI under any provider but a custom
+      // endpoint. Transcription sends it to the saved provider.
+      const keeps = move.key === "reasoningModel" ? ["custom"] : ["custom", "groq"];
+      for (const provider of keeps) {
+        const storage = memoryStorage({ [move.key]: move.id, [providerKey]: provider });
+        expect(
+          moveRetiredModels(storage, AFTER_EVERY_SHUTDOWN),
+          `${move.id} on ${provider}`
+        ).toEqual({});
+      }
+    }
   });
 
   it("moves only to a model the user can pick and that is not itself retired", () => {
     for (const row of getRetiredModels()) {
-      const end = replaceRetiredModel(row.setting, row.id, row.provider, TODAY);
+      const end = replaceRetiredModel(row.setting, row.id, row.provider, AFTER_EVERY_SHUTDOWN);
+      expect(end, row.id).not.toBe(row.id);
       if (row.setting === "reasoning") {
         expect(getCloudModel(end), `${row.id} -> ${end}`).toBeDefined();
         expect(getCloudModel(end)?.deprecated).toBeFalsy();
       } else {
         expect(getTranscriptionModels(row.provider).map((model) => model.id)).toContain(end);
       }
-      expect(replaceRetiredModel(row.setting, end, row.provider, TODAY)).toBe(end);
+      expect(isShutDown(row.setting, row.provider, end, AFTER_EVERY_SHUTDOWN)).toBe(false);
     }
+  });
+
+  it("hides a model from the lists once its shutdown date has passed", () => {
+    expect(isShutDown("reasoning", "openai", "gpt-4.1", new Date("2027-01-13T23:59:00Z"))).toBe(
+      false
+    );
+    expect(isShutDown("reasoning", "openai", "gpt-4.1", new Date("2027-01-14T00:00:00Z"))).toBe(
+      true
+    );
+    expect(isShutDown("reasoning", "custom", "gpt-4.1", AFTER_EVERY_SHUTDOWN)).toBe(false);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-02-25T12:00:00Z"));
+    expect(getTranscriptionModels("openai").map((model) => model.id)).toEqual([
+      "gpt-transcribe",
+      "gpt-4o-mini-transcribe",
+      "gpt-4o-transcribe",
+      "whisper-1",
+    ]);
+    vi.setSystemTime(new Date("2027-02-26T00:00:00Z"));
+    expect(getTranscriptionModels("openai").map((model) => model.id)).toEqual(["gpt-transcribe"]);
+    expect(getTranscriptionModels("groq").length).toBeGreaterThan(0);
+  });
+
+  it("moves a running app's choice within the hour a shutdown date passes", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const storage = memoryStorage({ cloudTranscriptionModel: "whisper-1" });
+    const events: string[] = [];
+    const fakeWindow = new EventTarget();
+    fakeWindow.addEventListener("privatetranscribe-local-storage-change", (event) =>
+      events.push((event as CustomEvent<{ key: string }>).detail.key)
+    );
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", fakeWindow);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-02-25T23:30:00Z"));
+
+    const stop = watchRetiredModels();
+    expect(storage.getItem("cloudTranscriptionModel")).toBe("whisper-1");
+    vi.advanceTimersByTime(RETIRED_MODEL_CHECK_MS);
+    expect(storage.getItem("cloudTranscriptionModel")).toBe("gpt-transcribe");
+    // The settings hooks in the same window hear about it.
+    expect(events).toEqual(["cloudTranscriptionModel"]);
+    stop();
   });
 
   it("no longer offers a retired model in the cleanup model list", () => {
     const offered = REASONING_PROVIDERS.openai.models.map((model) => model.value);
     for (const retired of Object.keys(EXPECTED_MOVES)) expect(offered).not.toContain(retired);
+    // Still alive today, so still offered until their date.
+    expect(offered).toEqual(expect.arrayContaining(["gpt-4.1", "gpt-4.1-mini"]));
   });
 
   it("gives the GPT-6 replacements no reasoning effort, like the other current OpenAI models", () => {
@@ -96,52 +214,16 @@ describe("retired models", () => {
       expect(moveRetiredModels(storage, TODAY)).toEqual({});
       expect(storage.getItem("reasoningModel")).toBe(model);
     }
-    const transcription = memoryStorage({ cloudTranscriptionModel: "gpt-transcribe" });
-    expect(moveRetiredModels(transcription, TODAY)).toEqual({});
+    for (const model of ["gpt-transcribe", "whisper-1", "gpt-4o-mini-transcribe"]) {
+      const transcription = memoryStorage({ cloudTranscriptionModel: model });
+      expect(moveRetiredModels(transcription, TODAY)).toEqual({});
+    }
   });
 
   it("does nothing when no model is saved", () => {
     const storage = memoryStorage();
     expect(moveRetiredModels(storage, TODAY)).toEqual({});
     expect(storage.values.size).toBe(0);
-  });
-
-  describe("a row added ahead of its shutdown", () => {
-    // whisper-1 is still in the transcription list, so it stays until its date.
-    const rows: RetiredModel[] = [
-      {
-        setting: "transcription",
-        provider: "openai",
-        id: "whisper-1",
-        shutdown: "2027-02-26",
-        replacementId: "gpt-transcribe",
-      },
-    ];
-
-    it("waits for the date while the model is still offered", () => {
-      expect(replaceRetiredModel("transcription", "whisper-1", "openai", TODAY, rows)).toBe(
-        "whisper-1"
-      );
-      expect(
-        replaceRetiredModel("transcription", "whisper-1", "openai", new Date("2027-02-26"), rows)
-      ).toBe("gpt-transcribe");
-    });
-
-    it("moves only the provider that shut it down", () => {
-      const after = new Date("2027-03-01");
-      expect(replaceRetiredModel("transcription", "whisper-1", null, after, rows)).toBe(
-        "gpt-transcribe"
-      );
-      expect(replaceRetiredModel("transcription", "whisper-1", "custom", after, rows)).toBe(
-        "whisper-1"
-      );
-      expect(replaceRetiredModel("transcription", "whisper-1", "groq", after, rows)).toBe(
-        "whisper-1"
-      );
-      expect(replaceRetiredModel("reasoning", "whisper-1", "openai", after, rows)).toBe(
-        "whisper-1"
-      );
-    });
   });
 
   it("follows a replacement that retired in turn, and stops on a loop", () => {

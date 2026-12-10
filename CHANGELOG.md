@@ -5,6 +5,7 @@
 ### Fixed
 
 - AI cleanup works again for anyone who picked GPT-5 Mini, GPT-5 Nano or GPT-4.1 Nano, which OpenAI has shut down. The app now moves a saved choice of one of them to its replacement when it starts, and when it imports a settings backup. GPT-5 Mini and GPT-5 Nano move to GPT-6 Luna, and GPT-4.1 Nano to GPT-5.6 Luna. Before, every dictation pasted the raw text after the cleanup failed, until you picked another model yourself. A custom endpoint keeps its model. The three models are gone from the list, which now offers GPT-6 Luna and GPT-6.1 Terra.
+- The OpenAI models that shut down next are moved for you on their dates, even while the app keeps running. GPT-4.1 and GPT-4.1 Mini move to GPT-6 Luna on 14 January 2027. Whisper, GPT-4o Transcribe and GPT-4o Mini Transcribe move to GPT Transcribe on 26 February 2027, which costs $0.0045 a minute against GPT-4o Mini Transcribe's $0.003. OpenAI offers nothing cheaper. Each model leaves the list on its date.
 - When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
 
 ## 0.27.0 - 2026-12-06

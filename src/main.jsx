@@ -10,7 +10,7 @@ import { useTheme } from "./hooks/useTheme";
 import { trackAnalyticsEventOnce } from "./utils/analytics.ts";
 import { applyStoredHotkeyMigrations } from "./utils/hotkeys.ts";
 import { cleanUpLegacyPlanState } from "./utils/legacyPlanCleanup.ts";
-import { moveRetiredModels } from "./models/retiredModels.ts";
+import { watchRetiredModels } from "./models/retiredModels.ts";
 import "./index.css";
 
 // Repair stored hotkeys before anything reads them. useSettings persists its
@@ -23,8 +23,9 @@ applyStoredHotkeyMigrations();
 cleanUpLegacyPlanState();
 
 // A model its provider shut down fails every cleanup, so a saved one moves to
-// its replacement before the first dictation reads it.
-moveRetiredModels();
+// its replacement before the first dictation reads it, and again within the
+// hour when a shutdown date passes while the app runs.
+watchRetiredModels();
 
 // A file dragged anywhere but a drop area is refused, so it can never open as a page with the
 // preload bridge, even if Electron's navigateOnDragDrop gets turned on. Drop areas cancel

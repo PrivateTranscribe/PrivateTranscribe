@@ -531,6 +531,41 @@
       "id": "gpt-5-nano",
       "shutdown": "2026-12-11",
       "replacementId": "gpt-6-luna"
+    },
+    {
+      "setting": "reasoning",
+      "provider": "openai",
+      "id": "gpt-4.1",
+      "shutdown": "2027-01-14",
+      "replacementId": "gpt-6-luna"
+    },
+    {
+      "setting": "reasoning",
+      "provider": "openai",
+      "id": "gpt-4.1-mini",
+      "shutdown": "2027-01-14",
+      "replacementId": "gpt-6-luna"
+    },
+    {
+      "setting": "transcription",
+      "provider": "openai",
+      "id": "whisper-1",
+      "shutdown": "2027-02-26",
+      "replacementId": "gpt-transcribe"
+    },
+    {
+      "setting": "transcription",
+      "provider": "openai",
+      "id": "gpt-4o-transcribe",
+      "shutdown": "2027-02-26",
+      "replacementId": "gpt-transcribe"
+    },
+    {
+      "setting": "transcription",
+      "provider": "openai",
+      "id": "gpt-4o-mini-transcribe",
+      "shutdown": "2027-02-26",
+      "replacementId": "gpt-transcribe"
     }
   ]
 }

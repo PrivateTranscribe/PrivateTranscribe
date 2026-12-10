@@ -137,6 +137,24 @@ export interface KokoroModelInfo {
 
 export type KokoroModelsMap = Record<string, KokoroModelInfo>;
 
+/** Which saved choice a retired model belongs to. */
+export type RetiredModelSetting = "reasoning" | "transcription";
+
+/**
+ * A model its provider shut down, and the model a saved choice of it moves to.
+ * The rows live in `retiredModels` in modelRegistryData.json, so the next
+ * retirement is one more row there.
+ */
+export interface RetiredModel {
+  setting: RetiredModelSetting;
+  /** The provider that served it. A custom endpoint may serve the same name, so its choice stays. */
+  provider: string;
+  id: string;
+  /** The provider's shutdown date, YYYY-MM-DD, compared in UTC. */
+  shutdown: string;
+  replacementId: string;
+}
+
 interface ModelRegistryData {
   parakeetModels: ParakeetModelsMap;
   kokoroModels: KokoroModelsMap;
@@ -144,9 +162,31 @@ interface ModelRegistryData {
   transcriptionProviders: TranscriptionProviderData[];
   cloudProviders: CloudProviderData[];
   localProviders: LocalProviderData[];
+  retiredModels?: RetiredModel[];
 }
 
 const modelData: ModelRegistryData = modelDataRaw as ModelRegistryData;
+
+export function getRetiredModels(): RetiredModel[] {
+  return modelData.retiredModels ?? [];
+}
+
+/** Whether the provider has shut this model down by `today`, so no list offers it. */
+export function isShutDown(
+  setting: RetiredModelSetting,
+  provider: string,
+  modelId: string,
+  today: Date = new Date()
+): boolean {
+  const date = today.toISOString().slice(0, 10);
+  return getRetiredModels().some(
+    (row) =>
+      row.setting === setting &&
+      row.provider === provider &&
+      row.id === modelId &&
+      date >= row.shutdown
+  );
+}
 
 function createPromptFormatter(template: string): (text: string, systemPrompt: string) => string {
   return (text: string, systemPrompt: string) => {
@@ -256,16 +296,18 @@ function buildReasoningProviders(): ReasoningProviders {
   for (const cloudProvider of modelRegistry.getCloudProviders()) {
     providers[cloudProvider.id] = {
       name: cloudProvider.name,
-      models: cloudProvider.models.map((m) => ({
-        value: m.id,
-        label: m.name,
-        description: m.description,
-        recommended: m.recommended,
-        deprecated: m.deprecated,
-        replacementId: m.replacementId,
-        reasoningEffort: m.reasoningEffort,
-        thinkingLevel: m.thinkingLevel,
-      })),
+      models: cloudProvider.models
+        .filter((m) => !isShutDown("reasoning", cloudProvider.id, m.id))
+        .map((m) => ({
+          value: m.id,
+          label: m.name,
+          description: m.description,
+          recommended: m.recommended,
+          deprecated: m.deprecated,
+          replacementId: m.replacementId,
+          reasoningEffort: m.reasoningEffort,
+          thinkingLevel: m.thinkingLevel,
+        })),
     };
   }
 
@@ -329,7 +371,10 @@ export function getModelProvider(modelId: string, selectedProvider?: string | nu
 }
 
 export function getTranscriptionProviders(): TranscriptionProviderData[] {
-  return modelRegistry.getTranscriptionProviders();
+  return modelRegistry.getTranscriptionProviders().map((provider) => ({
+    ...provider,
+    models: provider.models.filter((model) => !isShutDown("transcription", provider.id, model.id)),
+  }));
 }
 
 export function getTranscriptionProvider(
