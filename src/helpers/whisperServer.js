@@ -25,6 +25,7 @@ const {
 } = require("./whisperLanguage");
 const GpuBinaryManager = require("./gpuBinaryManager");
 const { resolveWhisperThreads } = require("./cpuThreads");
+const { cleanDictationTail } = require("./dictationTail");
 
 const gpuBinaryManager = new GpuBinaryManager();
 // Error code for a CUDA engine that was not started because of its signature.
@@ -1550,6 +1551,7 @@ class WhisperServerManager {
         diarize = false,
         vad = false,
         longSessionChunk = false,
+        longSessionFinalChunk = false,
         trimTrailingSilence = false,
         speechPieces = true,
         // Filled with how long each stage took, for the dictation timing log.
@@ -1573,7 +1575,13 @@ class WhisperServerManager {
         onProgress({ stage: "converting", percentage: 0 });
       }
 
+      // Where the speech detector heard the dictation end, in the audio that
+      // is sent. Text Whisper places after it was not spoken.
+      let speechEndSeconds = null;
       finalBuffer = await this._convertToWav(audioBuffer, inputFileName, {
+        onSpeechPrepared: ({ speechEndSample }) => {
+          speechEndSeconds = Number.isInteger(speechEndSample) ? speechEndSample / 16000 : null;
+        },
         // whisper.cpp stereo diarization needs two channels; tdrz/tinydiarize stays mono.
         channels: fileMode && diarize ? 2 : 1,
         noiseReduction: fileMode && noiseReduction,
@@ -1655,6 +1663,17 @@ class WhisperServerManager {
       const explicitLanguage = language && language !== "auto" ? language : null;
       let lockedLanguage = explicitLanguage;
 
+      // A dictation ends where its last piece ends. A long dictation arrives
+      // as one call per chunk, and only its final chunk does.
+      const endsDictation = (index) =>
+        !fileMode && index === chunks.length - 1 && (!longSessionChunk || longSessionFinalChunk);
+
+      // Segment times cost about a third more decode time (0.35 s against
+      // 0.27 s per Turbo request on a GPU, measured 7 Dec 2026), so a known
+      // language asks for them only where they are used: the last piece of a
+      // dictation, which is the one that ends where speech ends.
+      const wantsSegments = (index) => endsDictation(index) && Number.isFinite(speechEndSeconds);
+
       const results = [];
       const engineStartedAt = performance.now();
       for (let index = 0; index < chunks.length; index += 1) {
@@ -1682,6 +1701,7 @@ class WhisperServerManager {
             tinydiarize: fileMode && speakerDetection,
             vad,
             longSessionChunk,
+            wantSegments: wantsSegments(index),
             signal,
           });
         } catch (error) {
@@ -1747,6 +1767,7 @@ class WhisperServerManager {
                 tinydiarize: fileMode && speakerDetection,
                 vad,
                 longSessionChunk,
+                wantSegments: wantsSegments(index),
                 signal,
               });
             } catch (error) {
@@ -1774,6 +1795,32 @@ class WhisperServerManager {
               decidedByChunk: index + 1,
               chunks: chunks.length,
             });
+          }
+        }
+
+        // A piece inside one call ends at a cut in the middle of the speech,
+        // so only the last piece is cleaned. A long dictation's chunk is
+        // usually cut at a pause, and its final chunk can be silence the trim
+        // empties, so every chunk loses a known credit line at its end. The speech-end
+        // rule needs the true end and runs on the final chunk only.
+        if (!fileMode && index === chunks.length - 1) {
+          const cleaned = cleanDictationTail(result, {
+            speechEndSeconds: endsDictation(index) ? speechEndSeconds : null,
+            offsetSeconds: chunk.offsetSeconds || 0,
+          });
+          if (cleaned.dropped) {
+            debugLogger.info("Removed text Whisper wrote after the speech ended", {
+              ...cleaned.dropped,
+              chunk: index + 1,
+              chunks: chunks.length,
+            });
+            // The words themselves only at debug level, so a wrong removal
+            // can be traced without keeping dictation text in the usual log.
+            debugLogger.debug("Text Whisper wrote after the speech ended", {
+              removedText: cleaned.removedText,
+              chunk: index + 1,
+            });
+            result = cleaned.result;
           }
         }
 
@@ -1877,6 +1924,7 @@ class WhisperServerManager {
       vad = false,
       longSessionChunk = false,
       detectLanguage = false,
+      wantSegments = false,
       signal,
     } = options;
 
@@ -1911,10 +1959,11 @@ class WhisperServerManager {
     }
 
     // Only verbose_json reliably carries the detected language across
-    // whisper.cpp builds — plain json has returned it inconsistently. Ask for
-    // the richer format solely while we still need to learn the language, so
-    // requests that already know it keep the cheaper response.
-    const responseFormat = fileMode || detectLanguage ? "verbose_json" : "json";
+    // whisper.cpp builds — plain json has returned it inconsistently — and
+    // only verbose_json carries the segment times that show text Whisper wrote
+    // after a dictation's speech had ended. Ask for the richer format only
+    // when one of those is needed, so other requests keep the cheaper one.
+    const responseFormat = fileMode || detectLanguage || wantSegments ? "verbose_json" : "json";
     form.append("response_format", responseFormat);
     // verbose_json enables token timestamps even for auto-detected dictation;
     // some engines enable them for json too. Their default 60-character wrap
@@ -2205,6 +2254,7 @@ class WhisperServerManager {
             );
             throwIfCancelled(options.signal);
             if (prepared.available && prepared.mode !== "unchanged") {
+              options.onSpeechPrepared?.({ speechEndSample: prepared.speechEndSample });
               await fs.promises.writeFile(tempSpeechWavPath, createPcm16WavBuffer(prepared.pcm));
               preparedPath = tempSpeechWavPath;
               if (stageTimings) stageTimings.speechMode = prepared.mode;

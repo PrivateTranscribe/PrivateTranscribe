@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { classifyNonSpeechArtifact } from "../../../src/utils/nonSpeechArtifact";
+import { CREDITS } from "./subtitleCreditLines";
 
 const check = (text: string, durationSeconds = 8) =>
   classifyNonSpeechArtifact(text, { durationSeconds });
@@ -20,16 +21,102 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
 
   test.each([
     "Subtitles by the Amara.org community",
-    "Subs by www.zeoranger.co.uk",
     "Transcription by ESO, translated by —",
     "Sous-titres réalisés par la communauté d'Amara.org",
     "Undertekster af Nicolai Winther",
+    // Real Danish dictations ended with this one.
+    "Danske tekster af Nicolai Winther.",
+    "Tekster af Nicolai Winther",
+    "Svensk text av Nicolai Winther",
+    "Copyright WDR 2021",
+    // Sourced lines a looser rule used to catch, now listed by name.
+    "Sous-titres réalisés para la communauté d'Amara.org",
+    "Subtítulos en español de Amara.org",
+    "字幕由Amara.org社区提供",
+    "Untertitel im Auftrag des ZDF für funk, 2017",
   ])("drops the subtitle credit %s", (text) => {
     expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
   });
 
   test("keeps a real sentence that happens to mention subtitles", () => {
     expect(check("Can you add subtitles by Friday please?")).toMatchObject({ isArtifact: false });
+  });
+
+  test.each([
+    // whisper.cpp writes a line break between segments, and the local
+    // engine's result turns it into a space before it reaches this check.
+    "Subtitles by the Amara.org community\nSubtitles by the Amara.org community",
+    "Subtitles by the Amara.org community Subtitles by the Amara.org community",
+    "Danske tekster af Nicolai Winther Danske tekster af Nicolai Winther",
+  ])("drops a credit Whisper wrote twice: %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test("drops a credit Whisper repeated over a long silence", () => {
+    // Ten copies run to 60 words, past any cap on the run as a whole.
+    const text = Array(10).fill("Subtitles by the Amara.org community").join(" ");
+    expect(check(text, 30)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test.each([
+    // The Chinese full stop, which has no space after it.
+    "字幕由Amara.org社区提供。",
+    "字幕由Amara.org社区提供。字幕由Amara.org社区提供。",
+    // A typographic apostrophe where the source has a straight one.
+    "Cliquez-vous sur les sous-titres et abonnez-vous à la chaîne d’Amara.org.",
+    "Sous-titres réalisés par la communauté d’Amara.org",
+  ])("drops the punctuation variant %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test("keeps speech that follows a repeated credit", () => {
+    const text = `${Array(10).fill("Subtitles by the Amara.org community").join(" ")} and then we met`;
+    expect(check(text, 30)).toMatchObject({ isArtifact: false });
+  });
+
+  test.each([
+    "Subtitles by Friday would be great.",
+    "Untertitel sind wichtig für uns.",
+    "Sous-titres en français, s'il te plaît.",
+    "Transcription by hand takes hours.",
+    "Captions by default are off.",
+    "Subs by the pool at noon.",
+    "Tekstet av en venn.",
+    "字幕太小了",
+    // A credit shape naming nobody on the list pastes. This one was a test
+    // case here, and no source lists it as something Whisper invents.
+    "Subs by www.zeoranger.co.uk",
+  ])("keeps a whole dictation that opens like a credit: %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: false });
+  });
+
+  // Every credit the end-of-dictation strip knows, alone, is dropped too:
+  // the two checks read one list.
+  test.each(CREDITS)("drops the known credit %s on its own", (credit) => {
+    expect(check(credit, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test("drops a transcript that is two credits", () => {
+    expect(
+      check("Danske tekster af Nicolai Winther. Subtitles by the Amara.org community.")
+    ).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test.each([
+    "Danske tekster af Nicolai Winther. Vi ses i morgen klokken ti.",
+    "Subtitles by the Amara.org community. Then I pushed the fix.",
+    // Everyday Danish that opens like a credit, without a name after it.
+    "Danske tekster af høj kvalitet er svære at lave.",
+    "Undertekster af den slags skal vi have mange af.",
+    "Tekster af og til lidt for meget",
+    // A whole dictation a user could really say, with a credit's shape.
+    "Text av Björn Ulvaeus.",
+    "Tekster af Benny Andersson.",
+    "Musik av Benny Andersson. Text av Björn Ulvaeus.",
+    "Thanks for the report. Transcribed by Sarah Jensen.",
+    "Vi bruger amara.org til undertekster i projektet.",
+  ])("keeps real speech that opens like or follows a credit: %s", (text) => {
+    expect(check(text)).toMatchObject({ isArtifact: false });
   });
 
   test("keeps a transcript that merely contains an annotation", () => {
