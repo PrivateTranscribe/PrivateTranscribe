@@ -18,6 +18,10 @@ import { assessTranscriptionCompleteness } from "../utils/transcriptionCompleten
 import { getSharedAudioContext } from "../utils/sharedAudioContext";
 import { frameRmsLevels, summarizeSpeechLevels } from "../utils/speechPresence";
 import { classifyNonSpeechArtifact } from "../utils/nonSpeechArtifact";
+import {
+  createDictationStageClock,
+  summarizeDictationStages,
+} from "../utils/dictationStageTimings";
 import { buildDictionaryPrompt } from "../utils/dictionaryPrompt";
 import { areExperimentalFeaturesEnabled } from "../utils/experimentalFeatures";
 import {
@@ -322,6 +326,9 @@ class AudioManager {
     this.onStateChange = null;
     this.onError = null;
     this.onTranscriptionComplete = null;
+    // Per-dictation stage marks for the timing log; see dictationStageTimings.
+    this.pendingStageClock = null;
+    this.activeStageClock = null;
     this.cachedApiKey = null;
     this.cachedApiKeyProvider = null;
     this.cachedTranscriptionEndpoint = null;
@@ -937,6 +944,12 @@ class AudioManager {
       clearTimeout(this.recordingStopTimeoutId);
       this.recordingStopTimeoutId = null;
     }
+  }
+
+  /** The running dictation's stage clock, when this work belongs to it. */
+  stageClockFor(metadata) {
+    const clock = this.activeStageClock;
+    return clock && clock.generation === metadata?.processingGeneration ? clock : null;
   }
 
   waitForRecorderFinalData() {
@@ -2084,7 +2097,9 @@ class AudioManager {
         }
 
         this.clearRecorderStopWatchdog();
+        this.pendingStageClock?.mark("recorderStopped");
         await this.waitForRecorderFinalData();
+        this.pendingStageClock?.mark("finalDataReady");
         if (sessionId !== this.activeRecordingSessionId) {
           return;
         }
@@ -2248,6 +2263,9 @@ class AudioManager {
 
       this.discardCurrentRecording = isTooShort;
       this.isStoppingRecording = true;
+      // Key release, as the overlay sees it: the start of the timing log line.
+      this.pendingStageClock = isTooShort ? null : createDictationStageClock();
+      this.pendingStageClock?.mark("stopRequested");
       this.emitStateChange();
 
       if (isTooShort) {
@@ -2377,6 +2395,12 @@ class AudioManager {
       ...metadata,
       processingGeneration,
     };
+    const stageClock = this.pendingStageClock || null;
+    this.pendingStageClock = null;
+    if (stageClock) {
+      stageClock.generation = processingGeneration;
+      this.activeStageClock = stageClock;
+    }
     try {
       // Nothing was said. Sending it anyway is how "Thank you." and other
       // invented stock phrases end up pasted into whatever the user was
@@ -2426,6 +2450,7 @@ class AudioManager {
 
       const { result, useLocalWhisper, localProvider, activeModel, computeMode } =
         await this.runTranscription(audioBlob, processingMetadata);
+      stageClock?.mark("textReady");
 
       if (!this.isCurrentProcessingGeneration(processingGeneration)) {
         return;
@@ -2501,6 +2526,21 @@ class AudioManager {
         result?.timings?.transcriptionProcessingDurationMs ?? null;
 
       logger.info("Pipeline timing", timingData, "performance");
+
+      if (stageClock) {
+        stageClock.mark("delivered");
+        stageClock.note("audioDurationMs", timingData.audioDurationMs);
+        stageClock.note("audioSizeBytes", audioBlob.size);
+        stageClock.note("outputTextLength", timingData.outputTextLength);
+        stageClock.note("mode", timingData.mode);
+        stageClock.note("model", activeModel);
+        stageClock.note("computeMode", computeMode);
+        logger.debug(
+          "Dictation stage timings",
+          summarizeDictationStages(stageClock),
+          "performance"
+        );
+      }
     } catch (error) {
       if (
         error?.name === "AbortError" ||
@@ -2538,6 +2578,9 @@ class AudioManager {
       }
     } finally {
       this.clearActiveTranscriptionAbortController(processingGeneration);
+      if (stageClock && this.activeStageClock === stageClock) {
+        this.activeStageClock = null;
+      }
 
       if (this.processingGeneration === processingGeneration && this.isProcessing) {
         this.isProcessing = false;
@@ -2808,11 +2851,16 @@ class AudioManager {
         "performance"
       );
 
+      const stageClock = this.stageClockFor(metadata);
+      stageClock?.mark("engineCallStarted");
       const transcriptionStart = performance.now();
       const result = await window.electronAPI.transcribeLocalWhisper(arrayBuffer, options);
       timings.transcriptionProcessingDurationMs = Math.round(
         performance.now() - transcriptionStart
       );
+      stageClock?.mark("engineCallReturned");
+      stageClock?.note("engineStages", result?.stageTimings ?? null);
+      timings.audioConversionDurationMs = result?.stageTimings?.conversionMs ?? null;
       // What the engine spent decoding, without the model load a cold start
       // pays for. Kept beside the round trip rather than replacing it, because
       // the round trip is the wait the user actually sits through.
@@ -4460,8 +4508,12 @@ class AudioManager {
    * accept a paste while their accessible text remains unchanged or stale.
    */
   async safePaste(text, options = {}) {
+    const stageClock = this.activeStageClock;
     try {
+      stageClock?.mark("pasteStarted");
       const result = await window.electronAPI.pasteText(text, options);
+      stageClock?.mark("pasteReturned");
+      stageClock?.note("pasteStages", result?.timings ?? null);
       return {
         delivered: result?.delivered !== false,
         evidence: result?.evidence ?? null,
@@ -4478,8 +4530,11 @@ class AudioManager {
   }
 
   async saveTranscription(text, durationSeconds = null) {
+    const stageClock = this.activeStageClock;
     try {
+      stageClock?.mark("historySaveStarted");
       const result = await window.electronAPI.saveTranscription(text, durationSeconds);
+      stageClock?.mark("historySaved");
       return result?.success === true;
     } catch {
       return false;

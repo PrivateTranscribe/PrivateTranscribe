@@ -489,6 +489,8 @@ class WhisperManager {
       serverPid: this.serverManager.process?.pid || null,
     });
     const modelPath = this.getModelPath(model);
+    // How long each stage took, for the dictation timing log. Durations only.
+    const stageTimings = {};
 
     // Start server if not running, was auto-stopped due to idleness, if model
     // changed, or if a settings change waits for its restart. start() itself
@@ -516,11 +518,13 @@ class WhisperManager {
       });
       // A dictation that would restart the server under a running file is
       // refused there (code WHISPER_BUSY_WITH_FILE); a file run never is.
+      const serverStartedAt = performance.now();
       await this.serverManager.start(modelPath, {
         printRealtime: requestOptions.fileMode === true && requestOptions.speakerDetection === true,
         fileMode: requestOptions.fileMode === true,
       });
       this.currentServerModel = model;
+      stageTimings.serverStartMs = Math.round(performance.now() - serverStartedAt);
     }
 
     // Convert audioBlob to Buffer if needed
@@ -557,6 +561,7 @@ class WhisperManager {
       initialPrompt,
       inputFileName,
       ...requestOptions,
+      stageTimings,
     });
     const elapsed = Date.now() - startTime;
 
@@ -612,6 +617,7 @@ class WhisperManager {
       ...transcript,
       computeMode,
       inferenceDurationMs,
+      stageTimings,
       ...(detectedLanguage ? { detectedLanguage } : {}),
       ...(languageDetection ? { languageDetection } : {}),
     };

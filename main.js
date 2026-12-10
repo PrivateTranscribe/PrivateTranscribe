@@ -126,6 +126,7 @@ const IPCHandlers = require("./src/helpers/ipcHandlers");
 const UpdateManager = require("./src/updater");
 const GlobeKeyManager = require("./src/helpers/globeKeyManager");
 const WindowsKeyManager = require("./src/helpers/windowsKeyManager");
+const { markLaunchStage } = require("./src/helpers/launchTiming");
 const ActivationGestureController = require("./src/helpers/activationGestureController");
 const { createWindowsHoldDictation } = require("./src/helpers/windowsHoldDictation");
 const {
@@ -876,6 +877,7 @@ async function startApp() {
 
     windowsKeyManager.on("ready", () => {
       debugLogger.debug("[Push-to-Talk] WindowsKeyManager is ready and listening");
+      markLaunchStage("keyListenerReady");
       hotkeyManager.setWindowsNativeListenerActive(true);
       windowManager.setWindowsPushToTalkAvailable(true);
     });
@@ -892,6 +894,7 @@ async function startApp() {
 
     // Start the Windows key listener with the current hotkey
     const startWindowsKeyListener = async () => {
+      markLaunchStage("keyListenerStartTimer");
       debugLogger.debug("[Push-to-Talk] Checking if should start Windows key listener");
       await refreshActivationMode();
       const currentHotkey = hotkeyManager.getCurrentHotkey();

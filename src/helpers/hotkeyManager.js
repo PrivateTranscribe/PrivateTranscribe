@@ -1,5 +1,6 @@
 const { globalShortcut } = require("electron");
 const debugLogger = require("./debugLogger");
+const { markLaunchStage } = require("./launchTiming");
 const GnomeShortcutManager = require("./gnomeShortcut");
 
 // Delay to ensure localStorage is accessible after window load
@@ -443,6 +444,7 @@ class HotkeyManager {
       this.currentHotkey = hotkey;
       this.hotkeyCallback = callback;
       debugLogger.warn(`[Diagnostics] Skipping globalShortcut registration for "${hotkey}"`);
+      markLaunchStage("hotkeyRegistered");
       return {
         success: true,
         hotkey,
@@ -557,6 +559,7 @@ class HotkeyManager {
       if (success) {
         this.currentHotkey = hotkey;
         debugLogger.log(`[HotkeyManager] Hotkey "${hotkey}" registered successfully`);
+        markLaunchStage("hotkeyRegistered");
         return { success: true, hotkey };
       } else {
         const failureInfo = this.getFailureReason(hotkey);
