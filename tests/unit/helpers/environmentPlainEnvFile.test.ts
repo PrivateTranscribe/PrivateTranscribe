@@ -325,6 +325,28 @@ describe("EnvironmentManager plain .env rewrite", () => {
     expect(process.env.REASONING_PROVIDER).toBe("local");
   });
 
+  it("keeps a key the user set over the file, even with DOTENV_* options in the environment", async () => {
+    // dotenv 17 and later read unset config options from these variables.
+    const dotenvOptions = {
+      DOTENV_OVERRIDE: "true",
+      DOTENV_CONFIG_OVERRIDE: "true",
+      DOTENV_FAST: "true",
+      DOTENV_PATH: path.join(os.tmpdir(), "pt-env-missing-file"),
+    };
+    Object.assign(process.env, dotenvOptions);
+    try {
+      writeEnvFile("REASONING_PROVIDER=openai\nDICTATION_KEY=F9\n");
+      process.env.REASONING_PROVIDER = "local";
+
+      await createManager();
+
+      expect(process.env.REASONING_PROVIDER).toBe("local");
+      expect(process.env.DICTATION_KEY).toBe("F9");
+    } finally {
+      for (const key of Object.keys(dotenvOptions)) delete process.env[key];
+    }
+  });
+
   it("never copies debug or privacy switches from process.env into the file", async () => {
     // A development run shares this userData folder with the installed app.
     process.env.PT_LOG_LEVEL = "debug";
