@@ -12,10 +12,15 @@
  * reaches the desktop, the clipboard or the installed app. The paste helper
  * therefore does not run, and the total ends when the paste is requested.
  *
- * Before and during every run it reads the GPU load per process and the CPU
- * load. A run waits while another program uses the GPU above 10 % or the CPU
- * above 25 %, and a run another program disturbed is thrown away and repeated.
- * Each clip gets one warm-up run, which the table leaves out.
+ * Before each run it waits until no other program uses the GPU above 10 % and
+ * the whole machine's CPU load stayed at or under 25 % for three seconds, and
+ * stops with a message after 20 minutes of waiting rather than measure a busy
+ * machine. During each run it reads the GPU load and the CPU time of every
+ * process, and throws the run away and repeats it when other programs went past
+ * those limits. Each clip gets one warm-up run, which the table leaves out.
+ *
+ * The 6 s clip runs twice by default: with the language on auto-detect, and
+ * with English set, because a set language takes another path in the engine.
  *
  * Compare numbers only within one clip: the fixed cost per request makes any
  * speed ratio depend on the length.
@@ -26,11 +31,12 @@
  *   node scripts/benchmark-dictation-stages.js --model turbo --launch 0
  *
  * Options:
- *   --clips <list>     2s,6s,20s (default all three)
+ *   --clips <list>     2s, 6s and 20s, each with an optional @<language>
+ *                      (default 2s,6s,6s@en,20s)
  *   --runs <n>         measured runs per clip after the warm-up (default 10)
  *   --model <id>       Whisper model (default large)
  *   --cpu              CPU engine instead of the installed CUDA engine
- *   --language <code>  preferredLanguage setting (default auto)
+ *   --language <code>  language for clips without @ (default auto)
  *   --launch <n>       launches to time (default 5, 0 skips)
  *   --out <dir>        where the clips, raw rows and report go
  *   --real-paste       paste for real into a window the app opens itself, so
@@ -72,7 +78,7 @@ const STAGES = [
 
 function parseArgs(argv) {
   const args = {
-    clips: ["2s", "6s", "20s"],
+    clips: ["2s", "6s", "6s@en", "20s"],
     runs: 10,
     model: "large",
     cpu: false,
@@ -161,8 +167,9 @@ function machine() {
 
 function clipReport(data) {
   const rows = data.rows.filter((row) => !row.warmup);
+  const language = data.language === "auto" ? "language auto" : `language set to ${data.language}`;
   const lines = [
-    `### ${data.clip} (${data.clipSeconds} s), ${rows.length} runs after one warm-up, ${data.discards} thrown away`,
+    `### ${data.clip} (${data.clipSeconds} s), ${language}, ${rows.length} runs after one warm-up, ${data.discards} thrown away`,
     "",
     "| Stage | median ms | p90 ms |",
     "|---|---|---|",
@@ -182,7 +189,8 @@ function clipReport(data) {
     "",
     `Engine requests per run: ${[...requests].join(", ")}. Speech mode: ${[...new Set(rows.map((row) => row.speechMode))].join(", ")}.`,
     `Distinct pasted texts: ${texts.size}. Text length: ${range("outputTextLength")} characters.`,
-    `GPU load of other programs during runs: ${range("gpuOtherMaxSm")} %. CPU before: ${range("cpuBefore")} %, during: ${range("cpuDuring")} %.`,
+    `Language sent to the engine: ${[...new Set(rows.flatMap((row) => row.wireLanguages ?? []))].join(", ") || "-"}.`,
+    `GPU load of other programs during runs: ${range("gpuOtherMaxSm")} %. CPU before: ${range("cpuBefore")} %, during: ${range("cpuDuring")} %, of that other programs: ${range("cpuOther")} %.`,
     ""
   );
   return lines.join("\n");
@@ -212,9 +220,11 @@ function main() {
   // Build the renderer once, before anything is measured.
   let skipBuild = process.env.PT_E2E_SKIP_BUILD || "";
 
-  for (const name of args.clips) {
+  let discards = 0;
+  for (const spec of args.clips) {
+    const [name, language = args.language] = spec.split("@");
     const clip = clipPath(name, args.out);
-    const out = path.join(args.out, `rows-${name}.json`);
+    const out = path.join(args.out, `rows-${name}-${language}.json`);
     fs.rmSync(out, { force: true });
     runPlaywright({
       PT_BENCH_MODE: "dictation",
@@ -222,7 +232,7 @@ function main() {
       PT_BENCH_RUNS: String(args.runs),
       PT_BENCH_MODEL: args.model,
       PT_BENCH_CPU: args.cpu ? "1" : "0",
-      PT_BENCH_LANGUAGE: args.language,
+      PT_BENCH_LANGUAGE: language,
       PT_BENCH_OUT: out,
       PT_BENCH_REAL_PASTE: args.realPaste ? "1" : "0",
       PT_BENCH_TEXT_ONLY: process.env.PT_BENCH_TEXT_ONLY || "0",
@@ -231,6 +241,7 @@ function main() {
     skipBuild = "1";
     const data = JSON.parse(fs.readFileSync(out, "utf8"));
     electronVersion = data.electronVersion;
+    discards += data.discards;
     sections.push(clipReport(data));
   }
 
@@ -250,7 +261,8 @@ function main() {
     `- Commit: ${info.commit}`,
     `- PC: ${info.cpu} (${info.threads} threads), ${info.gpu}`,
     `- Electron: ${electronVersion ?? "not read"}`,
-    `- Engine: Whisper ${args.model} on ${args.cpu ? "CPU" : "CUDA"}, language ${args.language}, spoken languages en and da`,
+    `- Engine: Whisper ${args.model} on ${args.cpu ? "CPU" : "CUDA"}, spoken languages en and da; each clip names its language setting`,
+    `- Runs thrown away because another program used the GPU or the CPU: ${discards}`,
     args.realPaste
       ? "- Real paste into the app's own window: totalMs ends when the paste call returns, wallMs when the text landed in the field."
       : "- Ends when the paste is requested: the e2e paste recorder stands in for the paste helper.",

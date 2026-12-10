@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,7 +48,12 @@ const LANGUAGE = env.PT_BENCH_LANGUAGE || "auto";
 const OUT = env.PT_BENCH_OUT || path.join(os.tmpdir(), "pt-stage-bench.json");
 // Another program may use the GPU up to this much SM load before a run waits.
 const GPU_BUSY_PERCENT = Number(env.PT_BENCH_GPU_BUSY || 10);
+// A run starts once the whole machine's CPU load stayed at or under this for
+// QUIET_SECONDS, and is thrown away when other programs used more than this
+// while it ran.
 const CPU_BUSY_PERCENT = Number(env.PT_BENCH_CPU_BUSY || 25);
+const QUIET_SECONDS = 3;
+// One wait for a quiet machine gives up after this long instead of measuring.
 const MAX_WAIT_MS = Number(env.PT_BENCH_MAX_WAIT_MS || 20 * 60_000);
 const MAX_DISCARDS = 10;
 const REAL_PASTE = env.PT_BENCH_REAL_PASTE === "1";
@@ -130,6 +135,99 @@ async function cpuLoad(ms: number): Promise<number> {
   return total > 0 ? Math.round((1 - (b.idle - a.idle) / total) * 100) : 0;
 }
 
+/** The highest whole-machine CPU load over QUIET_SECONDS one-second samples. */
+async function quietCpu(): Promise<number> {
+  let highest = 0;
+  for (let second = 0; second < QUIET_SECONDS; second += 1) {
+    highest = Math.max(highest, await cpuLoad(1000));
+  }
+  return highest;
+}
+
+type ProcessCpu = Map<number, { parent: number; name: string; cpuMs: number }>;
+
+/** CPU time so far of every process on the machine, from one CIM query. */
+function processCpu(): ProcessCpu {
+  const processes: ProcessCpu = new Map();
+  if (process.platform !== "win32") return processes;
+  const out = execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId),$($_.ParentProcessId),$([uint64]$_.KernelModeTime + [uint64]$_.UserModeTime),$($_.Name)" }',
+    ],
+    { encoding: "utf8", windowsHide: true, timeout: 30_000 }
+  );
+  for (const line of out.split(/\r?\n/)) {
+    const [pid, parent, time, ...name] = line.split(",");
+    // Process 0 is the idle process: its time is idle time.
+    if (!Number(pid)) continue;
+    // Kernel and user time come in 100 ns units.
+    processes.set(Number(pid), {
+      parent: Number(parent),
+      name: name.join(","),
+      cpuMs: Number(time) / 1e4,
+    });
+  }
+  return processes;
+}
+
+/**
+ * How much CPU other programs used between two snapshots, in percent of the
+ * whole machine. The app under test, this test worker and everything they
+ * started are ours, and so are the node and cmd processes that run the worker.
+ * A process that started in between counts with all its time.
+ */
+function otherCpu(
+  before: ProcessCpu,
+  after: ProcessCpu,
+  appPid: number,
+  wallMs: number
+): { percent: number; top: string[] } {
+  const children = new Map<number, Set<number>>();
+  for (const snapshot of [before, after]) {
+    for (const [pid, info] of snapshot) {
+      const list = children.get(info.parent) ?? new Set<number>();
+      list.add(pid);
+      children.set(info.parent, list);
+    }
+  }
+  const queue = [appPid, process.pid];
+  for (let pid = after.get(process.pid)?.parent; pid;) {
+    const info = after.get(pid);
+    if (!info || !/^(node|cmd)\.exe$/i.test(info.name)) break;
+    queue.push(pid);
+    pid = info.parent;
+  }
+  const own = new Set<number>();
+  while (queue.length) {
+    const pid = queue.pop()!;
+    if (own.has(pid)) continue;
+    own.add(pid);
+    queue.push(...(children.get(pid) ?? []));
+  }
+  const byName = new Map<string, number>();
+  let used = 0;
+  for (const [pid, info] of after) {
+    if (own.has(pid)) continue;
+    const was = before.get(pid);
+    const delta = info.cpuMs - (was && was.name === info.name ? was.cpuMs : 0);
+    if (delta <= 0) continue;
+    used += delta;
+    byName.set(info.name, (byName.get(info.name) ?? 0) + delta);
+  }
+  const share = (ms: number) => Math.round((ms / (wallMs * os.cpus().length)) * 100);
+  return {
+    percent: share(used),
+    top: [...byName]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, ms]) => `${name} ${share(ms)} %`),
+  };
+}
+
 /** Keep every "Dictation stage timings" line the overlay sends, meta whole. */
 async function tapStageLines(app: ElectronApplication): Promise<void> {
   await installAppRequire(app);
@@ -154,11 +252,20 @@ const readStageLines = (app: ElectronApplication) =>
     () => (globalThis as unknown as { __ptBenchStages?: StageLine[] }).__ptBenchStages ?? []
   );
 
-const inferenceCount = async (page: Page) => {
+// The engine keeps only its last 20 requests, so the list is emptied before
+// each run rather than counted from a start.
+const clearInferenceRequests = (app: ElectronApplication) =>
+  app.evaluate(() => {
+    const server = (globalThis as any).__ptE2eLive?.whisperServer;
+    if (server?.recentInferenceRequests) server.recentInferenceRequests.length = 0;
+  });
+
+/** The requests the engine got since the last clear, with the language sent. */
+const readInferenceRequests = async (page: Page) => {
   const diagnostics = await page.evaluate(() =>
     (window as unknown as { electronAPI: any }).electronAPI.getAudioDiagnostics()
   );
-  return (diagnostics?.recentInferenceRequests ?? []).length as number;
+  return (diagnostics?.recentInferenceRequests ?? []) as Array<{ language: string | null }>;
 };
 
 async function configure(overlay: Page): Promise<void> {
@@ -205,7 +312,8 @@ test.describe("dictation stages", () => {
   });
 
   test("times every stage from key release to paste", async ({ electronApp, overlayWindow }) => {
-    test.setTimeout(MAX_WAIT_MS + (RUNS + 1) * 120_000);
+    // Every wait and every run has its own limit; this only backs them up.
+    test.setTimeout((RUNS + 1 + MAX_DISCARDS) * (MAX_WAIT_MS + 150_000));
     const seconds = clipSeconds(CLIP);
     await tapStageLines(electronApp);
     if (REAL_PASTE) await openPasteTarget(electronApp);
@@ -258,27 +366,29 @@ async function measureClip(
   const ownEnginePids = () => (enginePid ? [enginePid] : []);
 
   const halo = recordingHalo(overlayWindow);
+  const appPid = electronApp.process().pid!;
   const rows: Record<string, unknown>[] = [];
   let discards = 0;
-  let waitedMs = 0;
+  let waitingSince: number | null = null;
 
   for (let run = 0; rows.length < RUNS + 1; run += 1) {
-    // Wait while another program holds the GPU or the CPU.
-    const before = await sampleGpuDuring(ownEnginePids, async () => cpuLoad(1000));
+    // Wait until neither another program's GPU use nor the CPU load is high.
+    const before = await sampleGpuDuring(ownEnginePids, quietCpu);
     const cpuBefore = before.result;
     if ((!USE_CPU && before.gpu.otherMaxSm > GPU_BUSY_PERCENT) || cpuBefore > CPU_BUSY_PERCENT) {
-      if (waitedMs > MAX_WAIT_MS) {
+      waitingSince ??= Date.now();
+      const waited = Date.now() - waitingSince;
+      const why = `GPU ${before.gpu.otherBusy.join(", ") || "-"} (${before.gpu.otherMaxSm} %), CPU ${cpuBefore} %`;
+      if (waited > MAX_WAIT_MS) {
         throw new Error(
-          `machine stayed busy for ${Math.round(waitedMs / 60000)} min: GPU ${before.gpu.otherBusy.join(", ") || "-"}, CPU ${cpuBefore} %`
+          `stopped without measuring: the machine stayed busy for ${Math.round(waited / 60_000)} min (${why})`
         );
       }
-      console.log(
-        `busy, waiting: GPU ${before.gpu.otherBusy.join(", ") || "-"} (${before.gpu.otherMaxSm} %), CPU ${cpuBefore} %`
-      );
+      console.log(`busy, waiting: ${why}`);
       await overlayWindow.waitForTimeout(10_000);
-      waitedMs += 12_000;
       continue;
     }
+    waitingSince = null;
 
     // A fresh microphone stream plays the clip from the top.
     await overlayWindow.evaluate(() =>
@@ -288,9 +398,11 @@ async function measureClip(
     if (REAL_PASTE) await focusPasteTarget(electronApp);
     const pastesBefore = REAL_PASTE ? 0 : (await readPastes(electronApp)).length;
     const linesBefore = (await readStageLines(electronApp)).length;
-    const requestsBefore = await inferenceCount(overlayWindow);
+    await clearInferenceRequests(electronApp);
 
     const measured = await sampleGpuDuring(ownEnginePids, async () => {
+      const processesBefore = processCpu();
+      const startedAt = Date.now();
       const cpuTimesBefore = os.cpus();
       await toggleDictation(electronApp);
       await expect(halo).toHaveCount(1, { timeout: 30_000 });
@@ -308,10 +420,13 @@ async function measureClip(
         idle += cpu.times.idle - was.idle;
         total += all - allWas;
       });
+      const others = otherCpu(processesBefore, processCpu(), appPid, Date.now() - startedAt);
       return {
         wallMs: delivered ? Math.round(delivered.at - releasedAt) : null,
         text: delivered?.text ?? null,
         cpuDuring: total > 0 ? Math.round((1 - idle / total) * 100) : null,
+        cpuOther: others.percent,
+        cpuOtherTop: others.top,
       };
     });
 
@@ -325,25 +440,42 @@ async function measureClip(
         .toBeGreaterThan(linesBefore);
     }
     const stage = TEXT_ONLY ? {} : (await readStageLines(electronApp)).at(-1)!;
-    const requests = (await inferenceCount(overlayWindow)) - requestsBefore;
+    const requests = await readInferenceRequests(overlayWindow);
 
     if (measured.result.wallMs === null || measured.result.text === null) {
       throw new Error(`run ${run}: nothing was pasted within 90 s`);
     }
-    // Another program used the GPU while this run was going: throw it away.
-    if (!USE_CPU && measured.gpu.otherMaxSm > GPU_BUSY_PERCENT) {
+    // Another program used the GPU or the CPU while this run went: throw it
+    // away and run again.
+    const disturbedBy = [
+      !USE_CPU && measured.gpu.otherMaxSm > GPU_BUSY_PERCENT
+        ? `GPU ${measured.gpu.otherBusy.join(", ")} (${measured.gpu.otherMaxSm} %)`
+        : null,
+      measured.result.cpuOther > CPU_BUSY_PERCENT
+        ? `CPU ${measured.result.cpuOther} % (${measured.result.cpuOtherTop.join(", ")})`
+        : null,
+    ].filter(Boolean);
+    if (disturbedBy.length > 0) {
       discards += 1;
-      console.log(`run ${run} discarded: GPU used by ${measured.gpu.otherBusy.join(", ")}`);
-      if (discards > MAX_DISCARDS) throw new Error("too many disturbed runs");
+      console.log(`run ${run} discarded, other programs used ${disturbedBy.join(" and ")}`);
+      if (discards > MAX_DISCARDS) {
+        throw new Error(`stopped: ${discards} runs were disturbed by other programs`);
+      }
       continue;
     }
 
     const row = {
       warmup: rows.length === 0,
+      language: LANGUAGE,
+      languageMode: LANGUAGE === "auto" ? "auto" : "set",
+      // No language on the wire means whisper.cpp detects it.
+      wireLanguages: [...new Set(requests.map((request) => request.language || "auto"))],
+      model: MODEL,
       wallMs: measured.result.wallMs,
-      inferenceRequests: requests,
+      inferenceRequests: requests.length,
       cpuBefore,
       cpuDuring: measured.result.cpuDuring,
+      cpuOther: measured.result.cpuOther,
       gpuOtherMaxSm: measured.gpu.otherMaxSm,
       gpuTotalMaxSm: measured.gpu.totalMaxSm,
       text: measured.result.text,
@@ -355,7 +487,7 @@ async function measureClip(
     if (!TEXT_ONLY) expect(row.model).toBe(MODEL);
     rows.push(row);
     console.log(
-      `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs} ms, requests ${requests}`
+      `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs} ms, requests ${requests.length}, other CPU ${row.cpuOther} %`
     );
     await overlayWindow.waitForTimeout(1500);
   }
