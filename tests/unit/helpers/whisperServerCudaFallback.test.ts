@@ -643,26 +643,14 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       });
     }
 
-    for (const [said, backend, notices] of [
-      ["the CPU", "cpu", 1],
-      ["CUDA", "cuda", 0],
-      ["nothing about its backend", null, 0],
+    for (const [said, output, notices] of [
+      ["the CPU", CPU_LINES, 1],
+      ["CUDA", GPU_LINES, 0],
+      ["nothing about its backend", "", 0],
     ] as const) {
       it(`tells the user ${notices ? "once" : "nothing"} when the GPU engine starts and says ${said}`, async () => {
-        tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
-        const modelPath = path.join(tempDir, "ggml-test.bin");
-        writeFileSync(modelPath, "model");
-
-        const manager = new WhisperServerManager();
-        const events: Array<Record<string, unknown>> = [];
-        manager.onEngineFallbackChanged = (payload: Record<string, unknown>) =>
-          events.push(payload);
-        vi.spyOn(manager, "_startWithBinary").mockImplementation(async () => {
-          // What the CUDA build printed with no visible CUDA device on
-          // 11 Dec 2026: "whisper_model_load: CPU total size", "no GPU found".
-          manager.observedBackend = backend;
-        });
-        vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
+        const { manager, events, modelPath } = newManagerWithEvents();
+        launchFakeEngine(manager, () => output);
 
         // The engine restarts after an idle stop; the notice must not repeat.
         await manager._doStart(modelPath);
