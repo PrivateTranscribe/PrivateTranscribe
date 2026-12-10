@@ -545,6 +545,8 @@ describe("WhisperServerManager CUDA startup fallback", () => {
             exitCode: 1,
           });
         }
+        // What the real engine prints while it loads the model.
+        manager.observedBackend = serverBinary === cudaPath ? "cuda" : "cpu";
       });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
@@ -562,6 +564,41 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       expect(events).toHaveLength(2);
       expect(events[1]).toMatchObject({ active: false, recovered: true });
     });
+
+    for (const [said, backend] of [
+      ["that it runs on the CPU", "cpu"],
+      ["nothing about its backend", null],
+    ] as const) {
+      it(`does not claim GPU restored when the CUDA engine starts and says ${said}`, async () => {
+        tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
+        const modelPath = path.join(tempDir, "ggml-test.bin");
+        writeFileSync(modelPath, "model");
+
+        const manager = new WhisperServerManager();
+        const events: Array<{ active?: boolean; recovered?: boolean }> = [];
+        manager.onEngineFallbackChanged = (payload: { active?: boolean; recovered?: boolean }) =>
+          events.push(payload);
+
+        let cudaFails = true;
+        vi.spyOn(manager, "_startWithBinary").mockImplementation(async (serverBinary: string) => {
+          if (serverBinary === cudaPath && cudaFails) {
+            throw Object.assign(new Error("whisper-server process died during startup"), {
+              exitCode: 1,
+            });
+          }
+          manager.observedBackend = serverBinary === cudaPath ? backend : "cpu";
+        });
+        vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
+        vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);
+
+        await manager._doStart(modelPath);
+        expect(events).toEqual([expect.objectContaining({ active: true })]);
+
+        cudaFails = false;
+        await manager._doStart(modelPath);
+        expect(events.filter((e) => e.recovered)).toHaveLength(0);
+      });
+    }
 
     it("only notifies once when the CPU fallback stays engaged across retries", async () => {
       tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
@@ -611,6 +648,8 @@ describe("WhisperServerManager CUDA startup fallback", () => {
             exitCode: 1,
           });
         }
+        // What the real engine prints while it loads the model.
+        manager.observedBackend = serverBinary === cudaPath ? "cuda" : "cpu";
       });
       vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
       vi.spyOn(manager, "getCpuServerBinaryPath").mockReturnValue(cpuPath);

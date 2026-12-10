@@ -1011,7 +1011,11 @@ class WhisperServerManager {
       }
       await this._startWithBinary(serverBinary, modelPath, options, isCancelled);
       if (this.isCudaServerBinaryPath(serverBinary)) {
-        const recovered = this.cudaDisabledForSession;
+        // Restored only when the engine's own startup output says it runs on
+        // the GPU: the CUDA build can start and still compute on the CPU.
+        // whisper.cpp prints that line while it loads the model, before its
+        // health check answers, so it is known by now.
+        const recovered = this.cudaDisabledForSession && this.observedBackend === "cuda";
         this.cudaDisabledForSession = false;
         this._cudaDisabledAt = null;
         this._cudaFailureCount = 0;
