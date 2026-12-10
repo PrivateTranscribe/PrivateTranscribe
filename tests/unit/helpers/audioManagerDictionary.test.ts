@@ -174,6 +174,18 @@ describe("AudioManager custom dictionary", () => {
     expect(manager.applyDictionaryReplacements("the http server")).toBe("the HTTP server");
   });
 
+  it("does not join ordinary words into a saved name at a sentence start", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["Fisker", "Heather"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["da", "en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("Fisk er sundt.")).toBe("Fisk er sundt.");
+    expect(manager.applyDictionaryReplacements("Heat her soup first.")).toBe(
+      "Heat her soup first."
+    );
+  });
+
   it("capitalises a name that is ordinary only in a language the user does not speak", () => {
     localStorageMock.setItem("customDictionary", JSON.stringify(["Hans"]));
     localStorageMock.setItem("spokenLanguages", JSON.stringify(["en"]));

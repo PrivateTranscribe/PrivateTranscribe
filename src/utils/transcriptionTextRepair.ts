@@ -36,11 +36,30 @@ function buildPotentiallySpacedTermRegex(term: string): RegExp | null {
  * them - measured at 5 per 2954 words against 0 in English - so "vildtreservat"
  * is precisely the case this function exists to fix. Adding the term is the
  * user's way of asking for it; removing the term is how they take it back.
+ *
+ * A capital that is only the first letter of a sentence is not that evidence:
+ * the engine capitalises every sentence start, so with Fisker saved, "Fisk er
+ * sundt." would otherwise become "Fisker sundt." (#154). A capital later in the
+ * match still joins it, at a sentence start or anywhere else.
  */
-function looksLikeAccidentalInternalSplit(value: string, term: string): boolean {
+function looksLikeAccidentalInternalSplit(
+  value: string,
+  term: string,
+  atSentenceStart: boolean
+): boolean {
   if (!/\s/.test(value)) return false;
   if (!/\p{Lu}/u.test(term)) return true;
-  return /\p{Lu}/u.test(value);
+  const evidence = atSentenceStart ? value.slice(1) : value;
+  return /\p{Lu}/u.test(evidence);
+}
+
+/**
+ * True when `offset` starts the text or follows a sentence end or a colon, where
+ * the engine capitalises too, with an opening quote or bracket allowed between.
+ */
+function startsSentence(text: string, offset: number): boolean {
+  const before = text.slice(0, offset);
+  return /(?:^|[.!?…:\n])\s*["'“‘(]?\s*$/u.test(before);
 }
 
 export function repairSplitDictionaryTerms(text: string, terms: string[] = []): string {
@@ -61,8 +80,10 @@ export function repairSplitDictionaryTerms(text: string, terms: string[] = []): 
     const regex = buildPotentiallySpacedTermRegex(compact);
     if (!regex) continue;
 
-    repaired = repaired.replace(regex, (match) =>
-      looksLikeAccidentalInternalSplit(match, compact) ? compact : match
+    repaired = repaired.replace(regex, (match: string, offset: number, whole: string) =>
+      looksLikeAccidentalInternalSplit(match, compact, startsSentence(whole, offset))
+        ? compact
+        : match
     );
   }
 
