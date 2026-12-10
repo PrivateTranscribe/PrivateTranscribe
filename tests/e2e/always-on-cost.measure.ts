@@ -19,7 +19,8 @@ import { installAppRequire, toggleDictation } from "./fixtures/app-drive";
  *
  *   npx playwright test --config playwright-measure.config.ts tests/e2e/always-on-cost.measure.ts
  *
- * PT_MEASURE_LABEL names the output file, PT_MEASURE_IDLE_S and
+ * Results land in test-results/measure, which Playwright does not clear between
+ * runs. PT_MEASURE_LABEL names the output file, PT_MEASURE_IDLE_S and
  * PT_MEASURE_RECORD_S change the window lengths (60 and 30 seconds), and
  * PT_MEASURE_LONG=1 adds a window after the panel has sat hidden for six
  * minutes, when Chromium's intensive timer throttling has set in.
@@ -28,7 +29,7 @@ import { installAppRequire, toggleDictation } from "./fixtures/app-drive";
 const IDLE_S = Number(process.env.PT_MEASURE_IDLE_S || 60);
 const RECORD_S = Number(process.env.PT_MEASURE_RECORD_S || 30);
 const LABEL = process.env.PT_MEASURE_LABEL || "run";
-const OUT_DIR = path.resolve("test-results", "e2e-measure");
+const OUT_DIR = path.resolve("test-results", "measure");
 
 test.use({
   fakeAudioCaptureFile: path.resolve("tests/fixtures/dictation/banana.wav"),

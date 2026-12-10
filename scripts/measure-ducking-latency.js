@@ -144,7 +144,7 @@ async function main() {
         `restore first ${r.restoreMs.first} ms, median ${r.restoreMs.median} ms; leftover state file: ${r.leftoverStateFile}`
     );
   }
-  const outDir = path.resolve("test-results", "e2e-measure");
+  const outDir = path.resolve("test-results", "measure");
   fs.mkdirSync(outDir, { recursive: true });
   const out = path.join(outDir, `ducking-latency-${commit}.json`);
   fs.writeFileSync(out, JSON.stringify(report, null, 2));
