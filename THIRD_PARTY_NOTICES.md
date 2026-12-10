@@ -1077,7 +1077,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `lodash.isequal@4.5.0`: `MIT`, <https://github.com/lodash/lodash>, licence text 73
 - `long@5.3.2`: `Apache-2.0`, <https://github.com/dcodeIO/long.js>, licence text 5
 - `longest-streak@3.1.0`: `MIT`, <https://github.com/wooorm/longest-streak>, licence text 74
-- `lucide-react@1.79.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 75
+- `lucide-react@1.87.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 75
 - `matcher@3.0.0`: `MIT`, <https://github.com/sindresorhus/matcher>, licence text 46
 - `math-intrinsics@1.1.0`: `MIT`, <https://github.com/es-shims/math-intrinsics>, licence text 41
 - `mdast-util-from-markdown@2.0.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-from-markdown>, licence text 33
@@ -4236,7 +4236,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 75
 
-Used by `lucide-react@1.79.0`.
+Used by `lucide-react@1.87.0`.
 
 ```text
 ISC License
