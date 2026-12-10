@@ -254,7 +254,17 @@ class EnvironmentManager {
     for (const envPath of candidates) {
       try {
         if (fs.existsSync(envPath)) {
-          const result = require("dotenv").config({ path: envPath });
+          // dotenv 17 and later fill any option left unset from DOTENV_* variables
+          // in the environment, so DOTENV_OVERRIDE=true would let the file beat a
+          // key the user set. Every option that changes the result is pinned.
+          const result = require("dotenv").config({
+            path: envPath,
+            quiet: true,
+            override: false,
+            fast: false,
+            debug: false,
+            encoding: "utf8",
+          });
           if (!result.error) break;
         }
       } catch {
