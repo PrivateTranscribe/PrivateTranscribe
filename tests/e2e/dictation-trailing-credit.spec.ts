@@ -24,8 +24,10 @@ import { startStubServer } from "./fixtures/local-stub-server";
  * is known to invent from the end, and any other credit-shaped segment that
  * starts after the detected speech end. A real word Whisper places after the
  * speech end stays, and so does a spoken credit-shaped sentence. A
- * dictation that is nothing but a known credit is dropped, while one that
- * only opens like a credit ("Subtitles by Friday would be great.") pastes.
+ * dictation that is nothing but a known credit is dropped, also when Whisper
+ * repeats it or writes it with a Chinese full stop or a typographic
+ * apostrophe, while one that only opens like a credit ("Subtitles by Friday
+ * would be great.") pastes.
  *
  * The real engine will not write a credit on cue, so the first part plays the
  * engine's answer with a stand-in, behind the app's own speech detection,
@@ -136,8 +138,25 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       () => [[0, " Subtitles by Friday would be great."]],
       // A known credit and nothing else is dropped, and nothing pastes.
       () => [[0, " Subtitles by the Amara.org community."]],
+      // The same credit written ten times in one segment with no full stop
+      // between. The local engine's repetition filter leaves one copy; only
+      // a cloud engine hands the renderer the whole 60-word run.
+      () => [[0, ` ${Array(10).fill("Subtitles by the Amara.org community").join(" ")}`]],
+      // The same credit as ten segments, which the main process trims to one.
+      () =>
+        Array.from({ length: 10 }, (): [number, string] => [
+          0,
+          " Subtitles by the Amara.org community",
+        ]),
+      // The Chinese Amara.org line with its full stop, twice.
+      () => [
+        [0, " 字幕由Amara.org社区提供。"],
+        [0, " 字幕由Amara.org社区提供。"],
+      ],
+      // The French Amara.org line with a typographic apostrophe.
+      () => [[0, " Cliquez-vous sur les sous-titres et abonnez-vous à la chaîne d’Amara.org."]],
     ];
-    const DROPPED_ANSWER = 7;
+    const DROPPED_ANSWERS = new Set([7, 8, 9, 10, 11]);
     let answerIndex = 0;
     const engine = await startStubServer((request, reply) => {
       if (request.method !== "POST") return reply.json({ status: "ok" });
@@ -168,7 +187,7 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       for (answerIndex = 0; answerIndex < answers.length; answerIndex++) {
         const pastesBefore = (await readPastes(electronApp)).length;
         await dictate(electronApp, overlayWindow, BANANA_RECORD_MS);
-        if (answerIndex === DROPPED_ANSWER) {
+        if (DROPPED_ANSWERS.has(answerIndex)) {
           await expect
             .poll(() => engine.requests.filter((request) => request.method === "POST").length, {
               timeout: 120_000,
@@ -214,7 +233,9 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
     expect(results[4]).toMatchObject({ text: SPOKEN });
     expect(results[5]).toMatchObject({ text: `${SPOKEN} Transcribed by Sarah Jensen.` });
     expect(results[6]).toMatchObject({ text: "Subtitles by Friday would be great." });
-    expect(results[7]).toMatchObject({ historyCount: 8, newPastes: 0 });
+    for (const answer of DROPPED_ANSWERS) {
+      expect(results[answer]).toMatchObject({ answer, historyCount: 8, newPastes: 0 });
+    }
   });
 });
 
