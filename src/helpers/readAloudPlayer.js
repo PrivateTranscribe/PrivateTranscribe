@@ -735,7 +735,9 @@ export class ReadAloudPlayer {
     // A sentence still being prepared counts as playing: the listener is
     // waiting for audio, and a skip moves that wait to the new sentence.
     if (this.playing || this.startPending) {
-      this.playFrom(target, 0);
+      // Back to the first sentence plays its head as soon as it is ready,
+      // as the first press did, rather than waiting for the whole sentence.
+      this.playFrom(target, 0, { useFirstChunks: target === 0 && !this.cache.has(0) });
     } else {
       this.index = target;
       this.offset = 0;

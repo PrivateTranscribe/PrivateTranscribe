@@ -118,6 +118,26 @@ describe("Read Aloud skip while a sentence is being prepared", () => {
     expect(h.player.getState().index).toBe(1);
   });
 
+  it("plays the first sentence's head on Back during Preparing, without waiting for its tail", async () => {
+    const h = harness({ disableFirstChunk: false });
+    const longFirst =
+      "The model runs entirely on this machine, so nothing you dictate ever leaves it.";
+    await startReading(h, [longFirst, ...SENTENCES.slice(1)]);
+    const headText = h.synths[0].text;
+
+    h.player.seek(1);
+    await h.settle();
+    h.player.seek(-1);
+    await h.settle();
+    // Only the head is ready; the tail and sentence 1 are still in the engine.
+    h.synths.find((synth) => synth.text === headText)!.resolve();
+    await h.settle();
+
+    expect(h.player.getState().status).toBe("playing");
+    expect(h.player.getState().index).toBe(0);
+    expect(h.started).toHaveLength(1);
+  });
+
   it("lands on the last sentence after four fast skips and plays it", async () => {
     const h = harness();
     await startReading(h);
