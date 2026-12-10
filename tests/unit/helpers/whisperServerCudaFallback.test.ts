@@ -600,6 +600,39 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       });
     }
 
+    for (const [said, backend, notices] of [
+      ["the CPU", "cpu", 1],
+      ["CUDA", "cuda", 0],
+      ["nothing about its backend", null, 0],
+    ] as const) {
+      it(`tells the user ${notices ? "once" : "nothing"} when the GPU engine starts and says ${said}`, async () => {
+        tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
+        const modelPath = path.join(tempDir, "ggml-test.bin");
+        writeFileSync(modelPath, "model");
+
+        const manager = new WhisperServerManager();
+        const events: Array<Record<string, unknown>> = [];
+        manager.onEngineFallbackChanged = (payload: Record<string, unknown>) =>
+          events.push(payload);
+        vi.spyOn(manager, "_startWithBinary").mockImplementation(async () => {
+          // What the CUDA build printed with no visible CUDA device on
+          // 11 Dec 2026: "whisper_model_load: CPU total size", "no GPU found".
+          manager.observedBackend = backend;
+        });
+        vi.spyOn(manager, "getServerBinaryPath").mockReturnValue(cudaPath);
+
+        // The engine restarts after an idle stop; the notice must not repeat.
+        await manager._doStart(modelPath);
+        await manager._doStart(modelPath);
+
+        expect(events.filter((e) => e.gpuEngineOnCpu)).toHaveLength(notices);
+        expect(events.filter((e) => e.active || e.recovered)).toHaveLength(0);
+        // A working engine is left alone: no fallback, no retry timer.
+        expect(manager.cudaDisabledForSession).toBe(false);
+        expect(manager.getNextCudaRetryAt()).toBeNull();
+      });
+    }
+
     it("only notifies once when the CPU fallback stays engaged across retries", async () => {
       tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
       const modelPath = path.join(tempDir, "ggml-test.bin");

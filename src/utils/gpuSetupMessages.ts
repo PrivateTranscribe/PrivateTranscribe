@@ -115,3 +115,14 @@ export function describeEngineFallback(kind?: string | null): {
       "The GPU engine could not start — this can happen during a graphics driver update. Dictation still works, just slower. The GPU will be retried automatically.",
   };
 }
+
+/**
+ * The GPU engine started without an error but found no graphics card it could
+ * use, so whisper.cpp runs it on the CPU. Nothing failed, so this is not a
+ * fallback and nothing retries; the user only needs to know why it is slow.
+ */
+export const GPU_ENGINE_ON_CPU_NOTICE = {
+  title: "GPU engine is running on the CPU",
+  description:
+    "The GPU engine started but found no graphics card it could use, so dictation runs on the CPU, just slower. Updating the NVIDIA driver and restarting PrivateTranscribe usually brings the graphics card back.",
+};

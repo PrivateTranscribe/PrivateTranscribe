@@ -304,6 +304,9 @@ class WhisperServerManager {
     // Optional listener invoked when the GPU→CPU fallback engages or recovers,
     // so the UI can tell the user instead of degrading silently.
     this.onEngineFallbackChanged = null;
+    // Set once the user was told the GPU engine runs on the CPU, so the notice
+    // shows once per app session rather than at every restart of the engine.
+    this._gpuEngineOnCpuNoticeSent = false;
 
     // What the engine was actually told, recorded at the moment it was told.
     //
@@ -1023,6 +1026,12 @@ class WhisperServerManager {
         this._cudaBlockedByPolicy = false;
         if (recovered) {
           this._notifyEngineFallbackChanged({ active: false, recovered: true });
+        } else if (this.observedBackend === "cpu" && !this._gpuEngineOnCpuNoticeSent) {
+          // The GPU engine found no graphics card it could use and runs on the
+          // CPU. Nothing failed, so no fallback fires and no retry is armed:
+          // restarting a working engine would be worse. Tell the user once.
+          this._gpuEngineOnCpuNoticeSent = true;
+          this._notifyEngineFallbackChanged({ active: false, gpuEngineOnCpu: true });
         }
       }
     } catch (error) {
