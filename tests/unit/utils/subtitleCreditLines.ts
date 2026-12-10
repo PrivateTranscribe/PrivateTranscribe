@@ -43,4 +43,10 @@ export const CREDITS = [
   "小編字幕由Amara.org社區提供",
   "Cliquez-vous sur les sous-titres et abonnez-vous à la chaîne d'Amara.org",
   "Amara.org",
+  // Bag of Hallucinations rows, which it writes without punctuation
+  // ("closed captioning by kris brandhagen com").
+  "Captions by NicoSubs",
+  "Closed captioning by KrisBrandhagen.com",
+  "Subtitles by Subtitle Workshop",
+  "Subtitles by fignyafsyakaya",
 ];

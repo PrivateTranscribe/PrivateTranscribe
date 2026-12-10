@@ -47,48 +47,61 @@ const trimSentence = (text: string) =>
   text
     .trim()
     .replace(/^["'“”‘’«»\-–—\s]+/u, "")
-    .replace(/[.!?,;:…"'“”‘’«»\-–—\s]+$/u, "")
+    .replace(/[.!?,;:…。！？，"'“”‘’«»\-–—\s]+$/u, "")
     .trim();
+
+/**
+ * Where one sentence ends and the next begins: a line break, a Latin sentence
+ * end before white space, or a Chinese one, which takes no space after it.
+ * The same as `SENTENCE_BREAK` in `subtitleCredit.js`.
+ */
+const SENTENCE_BREAK = /\n+|(?<=[.!?…])\s+|(?<=[。！？])\s*/u;
 
 /** Whether one sentence is a known credit line. Mirrors `isKnownCreditLine`. */
 const isKnownCreditLine = (sentence: string) => {
   const original = trimSentence(sentence);
   if (!original) return false;
-  const lower = original.toLowerCase();
+  // The list writes a straight apostrophe ("d'Amara.org"); a typographic one
+  // is the same credit.
+  const lower = original.toLowerCase().replace(/[’‘]/gu, "'");
   if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(lower))) return true;
   for (const opening of CREDIT_OPENINGS) {
     const match = opening.exec(lower);
     if (!match) continue;
-    const attribution = original.slice(match[0].length).trim().toLowerCase().replace(/\s+/gu, " ");
+    const attribution = lower.slice(match[0].length).trim().replace(/\s+/gu, " ");
     return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
   }
   return false;
 };
 
-/** A credit line runs to about a dozen words, so a run past four is speech. */
-const MAX_CREDIT_RUN_WORDS = 48;
+/**
+ * The longest known credit line, the French Amara.org one, is 10 words. One
+ * line longer than this is speech, which keeps the check below linear in the
+ * length of the transcript.
+ */
+const MAX_CREDIT_LINE_WORDS = 16;
 
 /**
  * Whether a sentence is one or more known credit lines back to back. The
  * local engine joins its segments with a space, so a credit Whisper wrote
- * twice arrives without a full stop between the two.
+ * many times over a long silence arrives with no full stop between the
+ * copies. Only positions a credit line already reached are tried, so real
+ * speech fails after a few checks.
  */
 const isKnownCreditRun = (sentence: string) => {
   const words = sentence.trim().split(/\s+/u);
-  if (words.length > MAX_CREDIT_RUN_WORDS) return false;
-  const fromIndex = new Map<number, boolean>();
-  const runFrom = (start: number): boolean => {
-    if (start === words.length) return true;
-    const known = fromIndex.get(start);
-    if (known !== undefined) return known;
-    let result = false;
-    for (let end = start + 1; end <= words.length && !result; end += 1) {
-      result = isKnownCreditLine(words.slice(start, end).join(" ")) && runFrom(end);
+  const reached = new Array<boolean>(words.length + 1).fill(false);
+  reached[0] = true;
+  for (let start = 0; start < words.length; start += 1) {
+    if (!reached[start]) continue;
+    const last = Math.min(words.length, start + MAX_CREDIT_LINE_WORDS);
+    for (let end = start + 1; end <= last; end += 1) {
+      if (!reached[end] && isKnownCreditLine(words.slice(start, end).join(" "))) {
+        reached[end] = true;
+      }
     }
-    fromIndex.set(start, result);
-    return result;
-  };
-  return runFrom(0);
+  }
+  return reached[words.length];
 };
 
 /**
@@ -170,7 +183,7 @@ export function classifyNonSpeechArtifact(
   // Each sentence or line is checked on its own, and every one must be a
   // known credit. A credit next to anything else is speech.
   const sentences = trimmed
-    .split(/\n+|(?<=[.!?…。])\s+/u)
+    .split(SENTENCE_BREAK)
     .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
   if (sentences.length > 0 && sentences.every(isKnownCreditRun)) {
     return { isArtifact: true, reason: "subtitle-credit" };

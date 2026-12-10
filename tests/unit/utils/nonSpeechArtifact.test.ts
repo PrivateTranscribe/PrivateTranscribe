@@ -52,6 +52,28 @@ describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
     expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
   });
 
+  test("drops a credit Whisper repeated over a long silence", () => {
+    // Ten copies run to 60 words, past any cap on the run as a whole.
+    const text = Array(10).fill("Subtitles by the Amara.org community").join(" ");
+    expect(check(text, 30)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test.each([
+    // The Chinese full stop, which has no space after it.
+    "字幕由Amara.org社区提供。",
+    "字幕由Amara.org社区提供。字幕由Amara.org社区提供。",
+    // A typographic apostrophe where the source has a straight one.
+    "Cliquez-vous sur les sous-titres et abonnez-vous à la chaîne d’Amara.org.",
+    "Sous-titres réalisés par la communauté d’Amara.org",
+  ])("drops the punctuation variant %s", (text) => {
+    expect(check(text, 1)).toMatchObject({ isArtifact: true, reason: "subtitle-credit" });
+  });
+
+  test("keeps speech that follows a repeated credit", () => {
+    const text = `${Array(10).fill("Subtitles by the Amara.org community").join(" ")} and then we met`;
+    expect(check(text, 30)).toMatchObject({ isArtifact: false });
+  });
+
   test.each([
     "Subtitles by Friday would be great.",
     "Untertitel sind wichtig für uns.",

@@ -114,8 +114,15 @@ const trimSentence = (text) =>
   text
     .trim()
     .replace(/^["'“”‘’«»\-–—\s]+/u, "")
-    .replace(/[.!?,;:…"'“”‘’«»\-–—\s]+$/u, "")
+    .replace(/[.!?,;:…。！？，"'“”‘’«»\-–—\s]+$/u, "")
     .trim();
+
+/**
+ * Where one sentence ends and the next begins: a line break, a Latin sentence
+ * end before white space, or a Chinese one, which takes no space after it.
+ * The same as `SENTENCE_BREAK` in `nonSpeechArtifact.ts`.
+ */
+const SENTENCE_BREAK = /\n+|(?<=[.!?…])\s+|(?<=[。！？])\s*/u;
 
 const isAttributionWord = (word) => {
   const bare = word.replace(/^[("'“‘«]+|[)"'”’»,;:]+$/gu, "");
@@ -132,7 +139,9 @@ const isAttributionWord = (word) => {
 function splitCredit(sentence) {
   const original = trimSentence(sentence);
   if (!original) return null;
-  const lower = original.toLowerCase();
+  // The list writes a straight apostrophe ("d'Amara.org"); a typographic one
+  // is the same credit.
+  const lower = original.toLowerCase().replace(/[’‘]/gu, "'");
   for (const opening of CREDIT_OPENINGS) {
     const match = opening.exec(lower);
     if (match) return { lower, attribution: original.slice(match[0].length).trim() };
@@ -163,7 +172,7 @@ function isKnownCreditLine(sentence) {
   if (!credit) return false;
   if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(credit.lower))) return true;
   if (!credit.attribution) return false;
-  const attribution = credit.attribution.toLowerCase().replace(/\s+/gu, " ");
+  const attribution = credit.attribution.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, " ");
   return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
 }
 
@@ -172,7 +181,7 @@ function isCreditText(text) {
   if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text)) return false;
   return text
     .trim()
-    .split(/(?<=[.!?…])\s+/u)
+    .split(SENTENCE_BREAK)
     .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence))
     .every(isCreditSentence);
 }
