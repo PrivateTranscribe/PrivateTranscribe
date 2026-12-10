@@ -1023,7 +1023,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `detect-node@2.1.0`: `MIT`, <https://github.com/iliakan/detect-node>, licence text 38
 - `detect-node-es@1.1.0`: `MIT`, <https://github.com/thekashey/detect-node>, licence text 38
 - `devlop@1.1.0`: `MIT`, <https://github.com/wooorm/devlop>, licence text 39
-- `dotenv@16.6.1`: `BSD-2-Clause`, <https://github.com/motdotla/dotenv>, licence text 40
+- `dotenv@18.0.10`: `BSD-2-Clause`, <https://github.com/motdotla/dotenv>, licence text 40
 - `dunder-proto@1.0.1`: `MIT`, <https://github.com/es-shims/dunder-proto>, licence text 41
 - `duplexer2@0.1.4`: `BSD-3-Clause`, <https://github.com/deoxxa/duplexer2>, licence text 42
 - `electron-updater@6.8.11`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 21
@@ -1077,7 +1077,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `lodash.isequal@4.5.0`: `MIT`, <https://github.com/lodash/lodash>, licence text 73
 - `long@5.3.2`: `Apache-2.0`, <https://github.com/dcodeIO/long.js>, licence text 5
 - `longest-streak@3.1.0`: `MIT`, <https://github.com/wooorm/longest-streak>, licence text 74
-- `lucide-react@0.518.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 75
+- `lucide-react@1.87.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 75
 - `matcher@3.0.0`: `MIT`, <https://github.com/sindresorhus/matcher>, licence text 46
 - `math-intrinsics@1.1.0`: `MIT`, <https://github.com/es-shims/math-intrinsics>, licence text 41
 - `mdast-util-from-markdown@2.0.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-from-markdown>, licence text 33
@@ -3105,7 +3105,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 40
 
-Used by `dotenv@16.6.1`.
+Used by `dotenv@18.0.10`.
 
 ```text
 Copyright (c) 2015, Scott Motte
@@ -4236,12 +4236,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 75
 
-Used by `lucide-react@0.518.0`.
+Used by `lucide-react@1.87.0`.
 
 ```text
 ISC License
 
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+Copyright (c) 2026 Lucide Icons and Contributors
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -4254,6 +4254,34 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 #### Licence text 76
