@@ -78,11 +78,12 @@ function clipSeconds(file: string): number {
 }
 
 /**
- * Per-process GPU load from `nvidia-smi pmon` while `fn` runs. Our own engine
- * is left out by pid; everything else counts as another program.
+ * Per-process GPU load from `nvidia-smi pmon` while `fn` runs. The app under
+ * test is left out by pid, its own GPU process and engine included; everything
+ * else counts as another program.
  */
 async function sampleGpuDuring<T>(
-  ownPids: () => number[],
+  ownPids: () => Promise<Set<number>>,
   fn: () => Promise<T>
 ): Promise<{ result: T; gpu: GpuSample }> {
   const rows: Array<{ pid: number; sm: number; name: string }> = [];
@@ -110,7 +111,7 @@ async function sampleGpuDuring<T>(
   const result = await fn();
   await new Promise((resolve) => setTimeout(resolve, 1100));
   proc?.kill();
-  const own = new Set(ownPids());
+  const own = await ownPids();
   const others = rows.filter((row) => !own.has(row.pid));
   const busy = others.filter((row) => row.sm > GPU_BUSY_PERCENT);
   return {
@@ -185,19 +186,13 @@ async function processCpu(): Promise<{ processes: ProcessCpu; at: number }> {
 }
 
 /**
- * How much CPU other programs used between two snapshots, in percent of the
- * whole machine. The app under test, this test worker and everything they
- * started are ours, and so are the node and cmd processes that run the worker.
- * A process that started in between counts with all its time.
+ * The processes that are ours: the app under test, this test worker, everything
+ * they started, and the node and cmd processes that run the worker.
  */
-function otherCpu(
-  before: ProcessCpu,
-  after: ProcessCpu,
-  appPid: number,
-  wallMs: number
-): { percent: number; top: string[] } {
+function ownProcesses(snapshots: ProcessCpu[], appPid: number): Set<number> {
+  const after = snapshots.at(-1)!;
   const children = new Map<number, Set<number>>();
-  for (const snapshot of [before, after]) {
+  for (const snapshot of snapshots) {
     for (const [pid, info] of snapshot) {
       const list = children.get(info.parent) ?? new Set<number>();
       list.add(pid);
@@ -218,6 +213,20 @@ function otherCpu(
     own.add(pid);
     queue.push(...(children.get(pid) ?? []));
   }
+  return own;
+}
+
+/**
+ * How much CPU other programs used between two snapshots, in percent of the
+ * whole machine. A process that started in between counts with all its time.
+ */
+function otherCpu(
+  before: ProcessCpu,
+  after: ProcessCpu,
+  appPid: number,
+  wallMs: number
+): { percent: number; top: string[] } {
+  const own = ownProcesses([before, after], appPid);
   const byName = new Map<string, number>();
   let used = 0;
   for (const [pid, info] of after) {
@@ -372,11 +381,10 @@ async function measureClip(
   });
   await configure(overlayWindow);
   const electronVersion = await electronApp.evaluate(() => process.versions.electron);
-  let enginePid: number | null = null;
-  const ownEnginePids = () => (enginePid ? [enginePid] : []);
 
   const halo = recordingHalo(overlayWindow);
   const appPid = electronApp.process().pid!;
+  const ownGpuPids = async () => ownProcesses([(await processCpu()).processes], appPid);
   const rows: Record<string, unknown>[] = [];
   let discards = 0;
   let waitingSince: number | null = null;
@@ -386,7 +394,7 @@ async function measureClip(
   try {
     for (let run = 0; rows.length < RUNS + 1; run += 1) {
       // Wait until neither another program's GPU use nor the CPU load is high.
-      const before = await sampleGpuDuring(ownEnginePids, quietCpu);
+      const before = await sampleGpuDuring(ownGpuPids, quietCpu);
       const cpuBefore = before.result;
       if ((!USE_CPU && before.gpu.otherMaxSm > GPU_BUSY_PERCENT) || cpuBefore > CPU_BUSY_PERCENT) {
         waitingSince ??= Date.now();
@@ -413,7 +421,7 @@ async function measureClip(
       const linesBefore = (await readStageLines(electronApp)).length;
       await clearInferenceRequests(electronApp);
 
-      const measured = await sampleGpuDuring(ownEnginePids, async () => {
+      const measured = await sampleGpuDuring(ownGpuPids, async () => {
         await toggleDictation(electronApp);
         await expect(halo).toHaveCount(1, { timeout: 30_000 });
         // The CPU readings start at key release rather than at the start of
@@ -450,10 +458,6 @@ async function measureClip(
         };
       });
 
-      const live = await electronApp.evaluate(
-        () => (globalThis as any).__ptE2eLive?.whisperServer?.process?.pid ?? null
-      );
-      enginePid = live || enginePid;
       if (!TEXT_ONLY) {
         await expect
           .poll(async () => (await readStageLines(electronApp)).length, { timeout: 10_000 })
