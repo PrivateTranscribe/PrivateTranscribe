@@ -25,10 +25,12 @@ function memoryStorage(initial: Record<string, string> = {}) {
 
 const TODAY = new Date("2026-12-10T12:00:00Z");
 
-// OpenAI's deprecations page, read 2026-12-10. gpt-5-mini goes to gpt-6-luna,
-// not OpenAI's gpt-6.1-terra, which costs about 3x per cleanup.
+// OpenAI's deprecations page, read 2026-12-10. A retired cleanup model moves
+// to the cheapest current replacement OpenAI lists for its family, so
+// gpt-5-mini goes to gpt-6-luna rather than gpt-6.1-terra (about 3x per
+// cleanup), and gpt-4.1-nano to gpt-6-luna rather than gpt-5.6-luna.
 const EXPECTED_MOVES: Record<string, string> = {
-  "gpt-4.1-nano": "gpt-5.6-luna",
+  "gpt-4.1-nano": "gpt-6-luna",
   "gpt-5-mini": "gpt-6-luna",
   "gpt-5-nano": "gpt-6-luna",
 };
