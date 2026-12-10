@@ -140,7 +140,7 @@ Important rules:
 7. Readiness/update state is `installed && upToDate`.
 8. If CUDA startup fails (`spawn UNKNOWN`, missing DLL, startup crash), fallback to CPU and expose diagnostics rather than crashing.
 9. The CPU fallback is **temporary, not session-sticky**. A CUDA startup failure arms a retry backoff (1 min → 5 min → 30 min per consecutive failure); the next server start after the window retries the CUDA binary, and a warm CPU-fallback server is restarted once the retry is due. A successful CUDA start resets the failure state. Rationale: transient failures (NVIDIA driver update in progress, GPU reset) resolve on their own — before this, the app silently stayed on CPU until an app restart or a manual CPU→GPU toggle.
-10. Fallback transitions must be user-visible: `whisperServer.js` fires `onEngineFallbackChanged`, broadcast to all windows as `whisper-engine-fallback-changed`, and both the overlay and control panel show a toast when the fallback engages and when CUDA recovers. Do not remove this in favor of passive status text only.
+10. Fallback transitions must be user-visible: `whisperServer.js` fires `onEngineFallbackChanged`, broadcast to all windows as `whisper-engine-fallback-changed`, and both the overlay and control panel show a toast when the fallback engages and when CUDA recovers. Recovery counts only when the engine's startup output names a CUDA backend (`observedBackend === "cuda"`), never from the binary's name; a CUDA engine that starts after a failure and prints no backend line logs a warning instead. Do not remove this in favor of passive status text only.
 
 ### Cold-start latency (first model load)
 
@@ -310,6 +310,7 @@ This was confusing when CUDA controls were hidden in model/transcription setting
 - download/update/retry/reinstall controls
 - download progress, cancel, and refresh
 - auto-update failure messaging
+- on a PC where the hardware check named a graphics card that is not NVIDIA (`non_nvidia_gpu`) and no engine is installed: a "No NVIDIA card" badge, the card it found, and a secondary "Download GPU engine anyway". A hybrid laptop whose NVIDIA card has no driver lists only its other card, so the download stays. `cpu_only` is also what a failed check returns, and `nvidia_no_cuda` is an NVIDIA card whose driver did not answer, so both keep the normal card. Until the check answers, the download is not the primary button and the helper line keeps its space. "Refresh status" clears the hardware cache and checks again (2026-12-11, #157).
 
 Keep this visible. Do not bury CUDA update controls only inside advanced/model-specific UI.
 
