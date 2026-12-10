@@ -168,8 +168,9 @@ function machine() {
 function clipReport(data) {
   const rows = data.rows.filter((row) => !row.warmup);
   const language = data.language === "auto" ? "language auto" : `language set to ${data.language}`;
+  const warmup = data.rows.some((row) => row.warmup) ? " after one warm-up" : "";
   const lines = [
-    `### ${data.clip} (${data.clipSeconds} s), ${language}, ${rows.length} runs after one warm-up, ${data.discards} thrown away`,
+    `### ${data.clip} (${data.clipSeconds} s), ${language}, ${rows.length} runs${warmup}, ${data.discards} thrown away`,
     "",
     "| Stage | median ms | p90 ms |",
     "|---|---|---|",
@@ -221,31 +222,41 @@ function main() {
   let skipBuild = process.env.PT_E2E_SKIP_BUILD || "";
 
   let discards = 0;
+  // A clip that stops early (a busy PC, too many disturbed runs) still
+  // reports the rows it got, and the clips after it are skipped.
+  let stopped = null;
   for (const spec of args.clips) {
     const [name, language = args.language] = spec.split("@");
     const clip = clipPath(name, args.out);
     const out = path.join(args.out, `rows-${name}-${language}.json`);
     fs.rmSync(out, { force: true });
-    runPlaywright({
-      PT_BENCH_MODE: "dictation",
-      PT_BENCH_CLIP: clip,
-      PT_BENCH_RUNS: String(args.runs),
-      PT_BENCH_MODEL: args.model,
-      PT_BENCH_CPU: args.cpu ? "1" : "0",
-      PT_BENCH_LANGUAGE: language,
-      PT_BENCH_OUT: out,
-      PT_BENCH_REAL_PASTE: args.realPaste ? "1" : "0",
-      PT_BENCH_TEXT_ONLY: process.env.PT_BENCH_TEXT_ONLY || "0",
-      PT_E2E_SKIP_BUILD: skipBuild,
-    });
+    try {
+      runPlaywright({
+        PT_BENCH_MODE: "dictation",
+        PT_BENCH_CLIP: clip,
+        PT_BENCH_RUNS: String(args.runs),
+        PT_BENCH_MODEL: args.model,
+        PT_BENCH_CPU: args.cpu ? "1" : "0",
+        PT_BENCH_LANGUAGE: language,
+        PT_BENCH_OUT: out,
+        PT_BENCH_REAL_PASTE: args.realPaste ? "1" : "0",
+        PT_BENCH_TEXT_ONLY: process.env.PT_BENCH_TEXT_ONLY || "0",
+        PT_E2E_SKIP_BUILD: skipBuild,
+      });
+    } catch (error) {
+      stopped = `${spec}: ${error.message}`;
+    }
     skipBuild = "1";
-    const data = JSON.parse(fs.readFileSync(out, "utf8"));
-    electronVersion = data.electronVersion;
-    discards += data.discards;
-    sections.push(clipReport(data));
+    if (fs.existsSync(out)) {
+      const data = JSON.parse(fs.readFileSync(out, "utf8"));
+      electronVersion = data.electronVersion;
+      discards += data.discards;
+      sections.push(clipReport(data));
+    }
+    if (stopped) break;
   }
 
-  if (args.launch > 0) {
+  if (args.launch > 0 && !stopped) {
     const out = path.join(args.out, "rows-launch.json");
     fs.rmSync(out, { force: true });
     for (let i = 0; i < args.launch; i += 1) {
@@ -263,6 +274,7 @@ function main() {
     `- Electron: ${electronVersion ?? "not read"}`,
     `- Engine: Whisper ${args.model} on ${args.cpu ? "CPU" : "CUDA"}, spoken languages en and da; each clip names its language setting`,
     `- Runs thrown away because another program used the GPU or the CPU: ${discards}`,
+    ...(stopped ? [`- **Stopped early**, ${stopped}; see the run's output above for why`] : []),
     args.realPaste
       ? "- Real paste into the app's own window: totalMs ends when the paste call returns, wallMs when the text landed in the field."
       : "- Ends when the paste is requested: the e2e paste recorder stands in for the paste helper.",
@@ -272,6 +284,7 @@ function main() {
   const report = `${header}\n${sections.join("\n")}`;
   const reportPath = path.join(args.out, "report.md");
   fs.writeFileSync(reportPath, report);
+  if (stopped) process.exitCode = 1;
   console.log(`\n${report}\nReport: ${reportPath}`);
 }
 
