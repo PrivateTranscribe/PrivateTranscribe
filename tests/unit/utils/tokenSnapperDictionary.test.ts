@@ -17,12 +17,7 @@ describe("snapTranscript dictionary identifiers", () => {
     ["snake_case", "read user id from the row", "user_id", "read user_id from the row"],
     ["kebab-case", "open the nav bar component", "nav-bar", "open the nav-bar component"],
     ["a file name", "open app ts and save", "app.ts", "open app.ts and save"],
-    [
-      "an acronym before a word",
-      "call the http server again",
-      "HTTPServer",
-      "call the HTTPServer again",
-    ],
+    ["an acronym before a word", "call the http server again", "HTTPServer", "call the HTTPServer again"],
     ["a word with digits", "switch to gpt4 now", "gpt4", "switch to gpt4 now"],
   ])("snaps a spoken %s back to the saved word", (_shape, transcript, word, expected) => {
     expect(snap(transcript, [word])).toBe(expected);
@@ -145,7 +140,15 @@ describe("snapTranscript saved names that are also ordinary words", () => {
   it("uses every built-in list when no dictation language is known", () => {
     expect(snapIn("hans bil", ["Hans"])).toBe("hans bil");
     expect(snapIn("I will go", ["Will"], [])).toBe("I will go");
-    expect(snapIn("I will go", ["Will"], ["xx"])).toBe("I will go");
+  });
+
+  it("capitalises as before for a spoken language that has no list", () => {
+    expect(snapIn("frag max morgen", ["Max"], ["de"])).toBe("frag Max morgen");
+  });
+
+  it("leaves English 'else' and 'who' as dictated when Else and WHO are saved", () => {
+    expect(snapIn("what else do we need", ["Else"], ["en"])).toBe("what else do we need");
+    expect(snapIn("who is coming", ["WHO"], ["en"])).toBe("who is coming");
   });
 
   it("leaves 'it' as dictated when the acronym IT is saved", () => {

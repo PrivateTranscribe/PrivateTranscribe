@@ -27,10 +27,8 @@ const DANISH = [
   "bo",
   "tage",
   "malte",
-  "tine",
   "tom",
   "fin",
-  "stig",
   "glad",
   "kristen",
   "rask",
@@ -59,11 +57,8 @@ const DANISH = [
   "sommer",
   "vinter",
   // Nouns and adjectives that are also surnames.
-  "lind",
   "lund",
-  "lunde",
   "dam",
-  "holm",
   "skov",
   "strand",
   "dal",
@@ -73,7 +68,6 @@ const DANISH = [
   "krog",
   "smed",
   "fisker",
-  "møller",
   "skytte",
   "skriver",
   "munk",
@@ -88,11 +82,9 @@ const DANISH = [
   "ulv",
   "bjørn",
   "hjort",
-  "vibe",
   "svane",
   "trane",
   "due",
-  "høg",
   "lange",
   "bang",
   "brun",
@@ -115,6 +107,8 @@ const DANISH = [
   "en",
   "er",
   "skat",
+  // Function words that are also given names.
+  "mit",
 ];
 
 const ENGLISH = [
@@ -126,11 +120,8 @@ const ENGLISH = [
   "jack",
   "frank",
   "rob",
-  "bob",
-  "sue",
   "pat",
   "chuck",
-  "nick",
   "drew",
   "grant",
   "pierce",
@@ -211,15 +202,12 @@ const ENGLISH = [
   "storm",
   "river",
   "rain",
-  "dean",
   "cash",
   // Nouns and adjectives that are also surnames.
-  "smith",
   "baker",
   "miller",
   "fisher",
   "hunter",
-  "mason",
   "archer",
   "porter",
   "ward",
@@ -288,6 +276,12 @@ const ENGLISH = [
   "ad",
   "add",
   "aid",
+  // Function words that are also Danish given names or an acronym (WHO).
+  "else",
+  "bent",
+  "ask",
+  "lone",
+  "who",
 ];
 
 /** @type {Record<string, ReadonlySet<string>>} */
@@ -299,6 +293,7 @@ export const ORDINARY_WORDS = Object.freeze({
 const ALL_ORDINARY_WORDS = new Set(Object.values(ORDINARY_WORDS).flatMap((set) => [...set]));
 const LANGUAGE_OF = new Map(Object.entries(ORDINARY_WORDS).map(([code, set]) => [set, code]));
 const MERGED = new Map();
+const NO_WORDS = new Set();
 const PLAIN_NAME = /^\p{Lu}\p{Ll}+$/u;
 const ALL_CAPS = /^\p{Lu}{2,}$/u;
 
@@ -332,23 +327,25 @@ export function keepsEngineCasing(word, languages) {
 /**
  * The ordinary words for the languages the user dictates in.
  *
- * With no languages, or none that has a list (the user chose auto-detect and
- * never picked a spoken set), every list applies: the app cannot tell which
- * language the next dictation is in, so a word that is ordinary in any of them
- * keeps the engine's casing.
+ * With no languages (the user chose auto-detect and never picked a spoken
+ * set), every list applies: the app cannot tell which language the next
+ * dictation is in, so a word that is ordinary in any of them keeps the
+ * engine's casing. Named languages with no list get no ordinary words, so a
+ * German-only user keeps today's behaviour rather than Danish and English
+ * exceptions.
  *
  * @param {unknown} languages ISO 639-1 codes, such as ["da", "en"]
  * @returns {ReadonlySet<string>}
  */
 export function ordinaryWordsFor(languages) {
-  if (!Array.isArray(languages)) return ALL_ORDINARY_WORDS;
+  if (!Array.isArray(languages) || languages.length === 0) return ALL_ORDINARY_WORDS;
   const sets = [];
   for (const code of languages) {
     const key = typeof code === "string" ? code.trim().toLowerCase() : "";
     const set = Object.hasOwn(ORDINARY_WORDS, key) ? ORDINARY_WORDS[key] : undefined;
     if (set && !sets.includes(set)) sets.push(set);
   }
-  if (sets.length === 0) return ALL_ORDINARY_WORDS;
+  if (sets.length === 0) return NO_WORDS;
   if (sets.length === 1) return sets[0];
   // snapTranscript runs on every dictation, so a merged set is built once per
   // combination of languages, not once per call.
