@@ -387,6 +387,31 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     refreshStatus();
   }, [refreshStatus]);
 
+  // The same hardware check the Dashboard's GPU card reads. Read once: the
+  // detector caches its answer, and Transcription settings can run it again.
+  const [hardware, setHardware] = useState<{
+    category: HardwareGpuCategory;
+    gpuName: string | null;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    window.electronAPI
+      ?.detectHardware?.()
+      .then((result) => {
+        const category = result?.success
+          ? result.detection?.recommendations?.gpuCategory
+          : undefined;
+        if (cancelled || !category) return;
+        setHardware({ category, gpuName: result?.detection?.gpu?.model?.trim() || null });
+      })
+      .catch(() => {
+        /* without an answer the card stays as it was */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const interval = setInterval(refreshStatus, 30000);
     return () => clearInterval(interval);
@@ -474,9 +499,20 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const byteLabel = downloadBytes.total
     ? `${formatBytes(downloadBytes.downloaded)} / ${formatBytes(downloadBytes.total)}`
     : "";
+  // The check found no NVIDIA card, so the engine cannot help and the download
+  // is no longer the card's main action. Only a definite answer counts: while
+  // the check runs, when it fails, and when it found an NVIDIA card whose
+  // driver did not answer (nvidia_no_cuda), the card stays as it was. The
+  // check can miss a card, so the download stays one click away.
+  const noNvidiaFound =
+    isSupported &&
+    !isInstalled &&
+    (hardware?.category === "non_nvidia_gpu" || hardware?.category === "cpu_only");
 
   const badge = !isSupported ? (
     <Badge variant="secondary">Unsupported</Badge>
+  ) : noNvidiaFound && downloadState !== "downloading" ? (
+    <Badge variant="outline">No NVIDIA card</Badge>
   ) : downloadState === "downloading" ? (
     <Badge variant="outline">{downloadPhase === "installing" ? "Installing" : "Downloading"}</Badge>
   ) : needsUpdate ? (
@@ -497,23 +533,25 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
       ? downloadPhase === "installing"
         ? "Installing the GPU engine. This takes a moment for a package this size."
         : `Downloading the GPU engine, ${downloadProgress}%${byteLabel ? ` (${byteLabel})` : ""}. Quitting PrivateTranscribe pauses it and it resumes next launch.`
-      : autoUpdateFailed
-        ? "The automatic engine update did not finish. Retry it here."
-        : needsUpdate
-          ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
-          : engineFailedCheck
-            ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
-            : engineCheckBlocked
-              ? "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. An administrator can allow Windows PowerShell to use your graphics card."
-              : isUpToDate
-                ? fallbackActive
-                  ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
-                  : newerEnginePublished
-                    ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
-                    : engine === "cuda"
-                      ? "Installed and in use. Dictation runs on your graphics card."
-                      : "Installed. It starts with your next dictation."
-                : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
+      : noNvidiaFound
+        ? `${hardware?.gpuName ? `This PC's graphics card is ${hardware.gpuName}.` : "No graphics card was found on this PC."} The GPU engine needs an NVIDIA card, so local Whisper runs on your CPU.`
+        : autoUpdateFailed
+          ? "The automatic engine update did not finish. Retry it here."
+          : needsUpdate
+            ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
+            : engineFailedCheck
+              ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
+              : engineCheckBlocked
+                ? "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. An administrator can allow Windows PowerShell to use your graphics card."
+                : isUpToDate
+                  ? fallbackActive
+                    ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
+                    : newerEnginePublished
+                      ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
+                      : engine === "cuda"
+                        ? "Installed and in use. Dictation runs on your graphics card."
+                        : "Installed. It starts with your next dictation."
+                  : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
 
   return (
     <SettingsPanel>
@@ -604,7 +642,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
               <Button
                 onClick={handleDownloadCuda}
                 variant={
-                  needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck
+                  !noNvidiaFound &&
+                  (needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck)
                     ? "default"
                     : "outline"
                 }
@@ -613,13 +652,15 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
                 disabled={!isSupported}
               >
                 <Download className="w-3.5 h-3.5" />
-                {autoUpdateFailed
-                  ? "Retry update"
-                  : needsUpdate
-                    ? "Update GPU engine"
-                    : needsInstall
-                      ? "Download GPU engine"
-                      : "Reinstall GPU engine"}
+                {noNvidiaFound
+                  ? "Download anyway"
+                  : autoUpdateFailed
+                    ? "Retry update"
+                    : needsUpdate
+                      ? "Update GPU engine"
+                      : needsInstall
+                        ? "Download GPU engine"
+                        : "Reinstall GPU engine"}
               </Button>
             )}
             <Button onClick={refreshStatus} variant="ghost" size="sm" className="gap-1.5">
@@ -627,6 +668,13 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
               Refresh status
             </Button>
           </div>
+
+          {noNvidiaFound && downloadState !== "downloading" && (
+            <p className="text-[13px] text-muted-foreground leading-relaxed">
+              The check can miss an NVIDIA card whose driver did not answer. If this PC has one,
+              download the engine anyway (about 750 MB).
+            </p>
+          )}
 
           {!compact && (
             <p className="text-[13px] text-muted-foreground leading-relaxed">
