@@ -90,7 +90,9 @@ function mount() {
   };
   const lockToasts = () =>
     toast.mock.calls.filter(([options]) => options?.title === LOCK_TITLE).length;
-  return { manager, events, bridge, toast, complete, lockToasts };
+  const lockNoticeText = () =>
+    toast.mock.calls.find(([options]) => options?.title === LOCK_TITLE)?.[0]?.description;
+  return { manager, events, bridge, toast, complete, lockToasts, lockNoticeText };
 }
 
 async function startHandsFree(events: Record<string, (arg?: any) => void>) {
@@ -98,11 +100,14 @@ async function startHandsFree(events: Record<string, (arg?: any) => void>) {
   await Promise.resolve();
 }
 
+let settings: Record<string, string> = {};
+
 beforeEach(() => {
   harness.effects = [];
+  // Snapping off keeps the test on the delivery path.
+  settings = { enableVariableSnapping: "false" };
   vi.stubGlobal("localStorage", {
-    // Snapping off keeps the test on the delivery path.
-    getItem: (key: string) => (key === "enableVariableSnapping" ? "false" : null),
+    getItem: (key: string) => settings[key] ?? null,
     setItem: () => {},
   });
 });
@@ -126,6 +131,36 @@ describe("the PC locks during a dictation", () => {
     events.onToggleDictation();
     await complete();
     expect(manager.safePaste).toHaveBeenCalledOnce();
+  });
+
+  it("discards a held recording when the hold's own cancel follows the lock", async () => {
+    const { manager, events } = mount();
+    events.onStartDictation(1);
+    await Promise.resolve();
+
+    // Main's order: the lock first, then the cancel for the hold.
+    events.onDiscardDictation();
+    events.onCancelDictation(1);
+
+    expect(manager.cancelRecording).toHaveBeenCalledOnce();
+    expect(manager.stopRecording).not.toHaveBeenCalled();
+  });
+
+  it("discards a held recording that is still starting when the PC locks", async () => {
+    const { manager, events } = mount();
+    // The microphone has not opened yet.
+    manager.startRecording.mockImplementationOnce(() => {
+      manager.state.isStartingRecording = true;
+      return new Promise(() => {});
+    });
+    events.onStartDictation(1);
+    await Promise.resolve();
+
+    events.onDiscardDictation();
+    events.onCancelDictation(1);
+
+    expect(manager.cancelRecording).toHaveBeenCalledOnce();
+    expect(manager.stopRecording).not.toHaveBeenCalled();
   });
 
   it("ends a hands-free dictation and keeps its text without pasting it", async () => {
@@ -157,6 +192,33 @@ describe("the PC locks during a dictation", () => {
     await complete();
 
     expect(lockToasts()).toBe(1);
+  });
+
+  it("names only the clipboard when History is off", async () => {
+    settings.historyLimit = "0";
+    const { manager, events, complete, lockNoticeText } = mount();
+    await startHandsFree(events);
+    events.onDiscardDictation();
+    events.onSystemResumed({ reason: "unlock-screen" });
+
+    await complete();
+
+    expect(manager.saveTranscription).not.toHaveBeenCalled();
+    expect(lockNoticeText()).toBe("The text is on the clipboard.");
+  });
+
+  it("drops a spoken send word from an agent-mode dictation the lock ended", async () => {
+    settings.experimentalFeatures = "true";
+    settings.agentModeDictationEnabled = "true";
+    const { manager, events, bridge, complete } = mount();
+    await startHandsFree(events);
+    events.onDiscardDictation();
+
+    await complete("fix the failing test and send");
+
+    expect(bridge.writeClipboard).toHaveBeenCalledWith("fix the failing test");
+    expect(manager.saveTranscription).toHaveBeenCalledWith("fix the failing test", 2);
+    expect(manager.safePaste).not.toHaveBeenCalled();
   });
 
   it("does not paste a dictation that was already being transcribed", async () => {

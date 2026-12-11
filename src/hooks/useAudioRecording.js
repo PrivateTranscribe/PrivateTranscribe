@@ -295,19 +295,27 @@ export const useAudioRecording = (toast, options = {}) => {
     // The notice for such a dictation waits for the unlock, since a toast shown
     // on the lock screen expires unseen.
     let screenLocked = false;
-    let lockNoticePending = false;
-    const LOCK_NOTICE = {
+    let lockNotice = null;
+    // Names only where the text really went: History can be off, and either
+    // write can fail.
+    const lockNoticeFor = ({ persisted, copied }) => ({
       title: "The PC locked during this dictation",
-      description: "The text is in History and on the clipboard.",
+      description:
+        persisted && copied
+          ? "The text is in History and on the clipboard."
+          : persisted
+            ? "The text is in History."
+            : "The text is on the clipboard.",
       variant: "default",
       duration: 15000,
-    };
-    const showLockNotice = () => {
+    });
+    const showLockNotice = (delivery) => {
+      const notice = lockNoticeFor(delivery);
       if (screenLocked) {
-        lockNoticePending = true;
+        lockNotice = notice;
         return;
       }
-      toastRef.current?.(LOCK_NOTICE);
+      toastRef.current?.(notice);
     };
 
     // ── Cold-start feedback ───────────────────────────────────────────────────
@@ -422,6 +430,7 @@ export const useAudioRecording = (toast, options = {}) => {
         // nothing runs against a locked desktop.
         const lockDelivery = deliverWithoutPaste;
         deliverWithoutPaste = false;
+        const lockedAgentSession = agentSession && lockDelivery;
         const wasAgentSession = agentSession && !lockDelivery;
         setAgentSession(false);
         clearColdStartTimer();
@@ -480,6 +489,11 @@ export const useAudioRecording = (toast, options = {}) => {
 
         if (!canCommit()) {
           return;
+        }
+
+        if (lockedAgentSession) {
+          // No handoff runs, so the spoken send word would stay in the text.
+          text = extractSendCommand(text).text;
         }
 
         let sendEnter = false;
@@ -705,7 +719,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
 
         if (lockDelivery && delivery.recoverable) {
-          showLockNotice();
+          showLockNotice(delivery);
         }
 
         // Success confirmation notification (skipped for action triggers - those
@@ -1089,9 +1103,9 @@ export const useAudioRecording = (toast, options = {}) => {
 
     const disposeUnlock = window.electronAPI.onSystemResumed?.(() => {
       screenLocked = false;
-      if (lockNoticePending) {
-        lockNoticePending = false;
-        toastRef.current?.(LOCK_NOTICE);
+      if (lockNotice) {
+        toastRef.current?.(lockNotice);
+        lockNotice = null;
       }
     });
 

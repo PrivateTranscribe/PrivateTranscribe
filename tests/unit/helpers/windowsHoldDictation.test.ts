@@ -145,6 +145,20 @@ describe("a lock while a dictation records", () => {
     expect(windowManager.sendStopDictation).not.toHaveBeenCalled();
   });
 
+  it("tells the overlay of the lock before it cancels the hold", async () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("push");
+    gestureController.keyDown();
+    vi.advanceTimersByTime(200);
+    await Promise.resolve();
+
+    powerMonitor.emit("lock-screen");
+
+    // The overlay must still hold the hold's token when the lock reaches it.
+    expect(windowManager.sendDiscardDictation.mock.invocationCallOrder[0]).toBeLessThan(
+      windowManager.sendCancelDictation.mock.invocationCallOrder[0]
+    );
+  });
+
   it("drops a Tap-or-hold press before it starts anything", () => {
     const { windowManager, gestureController, powerMonitor } = heldKey("tapHold");
     gestureController.keyDown();
