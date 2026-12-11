@@ -948,6 +948,21 @@ class AudioManager {
   }
 
   /** The running dictation's stage clock, when this work belongs to it. */
+  /**
+   * The "Dictation stage timings" debug line. The text has been delivered by
+   * now, so a fault here is logged and never reported as a failed dictation.
+   */
+  logStageTimings(stageClock, details) {
+    if (!stageClock) return;
+    try {
+      stageClock.mark("delivered");
+      for (const [name, value] of Object.entries(details)) stageClock.note(name, value);
+      logger.debug("Dictation stage timings", summarizeDictationStages(stageClock), "performance");
+    } catch (error) {
+      logger.warn("Dictation stage timings failed", { error: error?.message }, "performance");
+    }
+  }
+
   stageClockFor(metadata) {
     const clock = this.activeStageClock;
     return clock && clock.generation === metadata?.processingGeneration ? clock : null;
@@ -2199,6 +2214,11 @@ class AudioManager {
           void this.stopLongSessionSegmentCapture({ discard: true });
         }
         this.releaseMediaRecorder();
+        // Only a short dictation reaches processAudio, which takes the stage
+        // clock. Any other ending drops it, so it cannot time a later one.
+        if (shouldDiscard || wasLongSession) {
+          this.pendingStageClock = null;
+        }
 
         if (shouldDiscard) {
           this.cancelLongSessionWork();
@@ -2387,6 +2407,7 @@ class AudioManager {
   }
 
   cancelRecording() {
+    this.pendingStageClock = null;
     if (this.isStartingRecording) {
       this.pendingCancelAfterStart = true;
       this.pendingStopAfterStart = false;
@@ -2595,20 +2616,14 @@ class AudioManager {
 
       logger.info("Pipeline timing", timingData, "performance");
 
-      if (stageClock) {
-        stageClock.mark("delivered");
-        stageClock.note("audioDurationMs", timingData.audioDurationMs);
-        stageClock.note("audioSizeBytes", audioBlob.size);
-        stageClock.note("outputTextLength", timingData.outputTextLength);
-        stageClock.note("mode", timingData.mode);
-        stageClock.note("model", activeModel);
-        stageClock.note("computeMode", computeMode);
-        logger.debug(
-          "Dictation stage timings",
-          summarizeDictationStages(stageClock),
-          "performance"
-        );
-      }
+      this.logStageTimings(stageClock, {
+        audioDurationMs: timingData.audioDurationMs,
+        audioSizeBytes: audioBlob.size,
+        outputTextLength: timingData.outputTextLength,
+        mode: timingData.mode,
+        model: activeModel,
+        computeMode,
+      });
     } catch (error) {
       if (
         error?.name === "AbortError" ||

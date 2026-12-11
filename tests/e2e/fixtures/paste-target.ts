@@ -10,12 +10,18 @@ import type { ElectronApplication } from "@playwright/test";
  * window:
  *   - the paste handler refuses unless this window has the focus, and
  *   - each run ends the benchmark when the text did not land in the field.
+ * The app's own clipboard writes are stubbed, so a refused paste cannot leave
+ * the dictated text on the clipboard. Known gap: the helper sends Ctrl+V to
+ * whatever is in the foreground if the focus moves in the 60-150 ms between
+ * the guard and the key press.
  */
 
 type TargetGlobals = {
   __ptPasteTarget?: {
     window: import("electron").BrowserWindow;
     refused: number;
+    next?: Promise<{ at?: number; refused?: boolean } | null>;
+    onRefused?: () => void;
     clipboardBefore: unknown;
     manager: any;
   };
@@ -28,9 +34,11 @@ const PAGE = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
   const field = document.querySelector("textarea");
   window.__ptInputAt = null;
   field.addEventListener("input", () => {
-    if (window.__ptInputAt === null) window.__ptInputAt = performance.timeOrigin + performance.now();
+    if (window.__ptInputAt === null) window.__ptInputAt = Date.now();
   });
   window.__ptReset = () => { field.value = ""; window.__ptInputAt = null; field.focus(); };
+  window.__ptNextInput = () =>
+    new Promise((resolve) => field.addEventListener("input", () => resolve(Date.now()), { once: true }));
 </script>`)}`;
 
 /**
@@ -55,10 +63,14 @@ export async function openPasteTarget(app: ElectronApplication): Promise<void> {
       const target = g.__ptPasteTarget!;
       if (target.window.isDestroyed() || !target.window.isFocused()) {
         target.refused += 1;
-        return { delivered: false, refused: true, method: "e2e-guard" };
+        target.onRefused?.();
+        // Preserved: the app then leaves the clipboard alone.
+        return { delivered: false, refused: true, clipboardPreserved: true, method: "e2e-guard" };
       }
       return target.manager.pasteText(text, options);
     });
+    ipcMain.removeHandler("write-clipboard");
+    ipcMain.handle("write-clipboard", async () => true);
   }, PAGE);
 }
 
@@ -81,6 +93,31 @@ export async function focusPasteTarget(app: ElectronApplication): Promise<void> 
     return false;
   });
   if (!focused) throw new Error("the paste target window could not take the focus; stopping");
+}
+
+/**
+ * Get ready for the next paste: one promise in main that settles when the
+ * field gets input, when the guard refuses the paste, or after 90 s.
+ */
+export async function armPasteTarget(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    const target = (globalThis as unknown as TargetGlobals).__ptPasteTarget!;
+    const input = target.window.webContents
+      .executeJavaScript("window.__ptNextInput()")
+      .then((at: number) => ({ at }));
+    const refused = new Promise<{ refused: true }>((resolve) => {
+      target.onRefused = () => resolve({ refused: true });
+    });
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 90_000));
+    target.next = Promise.race([input, refused, timeout]);
+  });
+}
+
+/** Wait for what armPasteTarget armed: the input time in epoch ms, or a refusal. */
+export function awaitPasteTarget(
+  app: ElectronApplication
+): Promise<{ at?: number; refused?: boolean } | null> {
+  return app.evaluate(() => (globalThis as unknown as TargetGlobals).__ptPasteTarget!.next!);
 }
 
 /** When the pasted text reached the field, in epoch ms, and the text. */
