@@ -36,6 +36,8 @@ describe("dictation ducking runs in the warm worker", () => {
       .spyOn(mod.duckWorker, "run")
       .mockResolvedValueOnce("0.8000|False")
       .mockResolvedValueOnce("");
+    const hold = vi.spyOn(mod.duckWorker, "hold");
+    const release = vi.spyOn(mod.duckWorker, "release");
     const manager = new mod.AudioDuckingManager({
       platform: "win32",
       logger,
@@ -43,7 +45,9 @@ describe("dictation ducking runs in the warm worker", () => {
     });
 
     await manager.duck({ mode: "duck", duckLevel: 0.5 });
+    expect(hold, "the worker stays for this duck's restore").toHaveBeenCalledTimes(1);
     await manager.restore();
+    expect(release).toHaveBeenCalledTimes(1);
 
     expect(run).toHaveBeenCalledTimes(2);
     const [duckBody, duckOptions] = run.mock.calls[0];
@@ -112,6 +116,8 @@ describe("Read Aloud ducking runs in the warm worker", () => {
       .spyOn(mod.sessionWorker, "run")
       .mockResolvedValueOnce(row)
       .mockResolvedValueOnce("restored=1");
+    const hold = vi.spyOn(mod.sessionWorker, "hold");
+    const release = vi.spyOn(mod.sessionWorker, "release");
     const ducking = new mod.ReadAloudDucking({
       platform: "win32",
       logger,
@@ -119,7 +125,9 @@ describe("Read Aloud ducking runs in the warm worker", () => {
     });
 
     await ducking.duckOthers();
+    expect(hold, "the worker stays for this read's restore").toHaveBeenCalledTimes(1);
     await ducking.restore();
+    expect(release).toHaveBeenCalledTimes(1);
 
     expect(run).toHaveBeenCalledTimes(2);
     const [duckBody, duckOptions] = run.mock.calls[0];

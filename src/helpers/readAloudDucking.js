@@ -749,6 +749,11 @@ class ReadAloudDucking {
       this._writeState(sessions);
       this.saved = sessions;
       this.ducked = true;
+      // Keep the warm worker for this duck's restore, however long the read.
+      if (this.runPowerShell === defaultRunPowerShell && !this._holdingWorker) {
+        this._holdingWorker = true;
+        sessionWorker.hold();
+      }
       this.stats.lastReason = null;
       this._armWatchdog();
       this.logger.debug?.(
@@ -777,6 +782,12 @@ class ReadAloudDucking {
     // After the wait, not before: the duck we just waited on arms the backstop
     // when it lands, and disarming ahead of that would leave it running.
     this._clearWatchdog();
+    // The restore still runs in the worker; release only restarts its idle
+    // clock, which counts from the end of the last call.
+    if (this._holdingWorker) {
+      this._holdingWorker = false;
+      sessionWorker.release();
+    }
     if (!this.ducked) return this.getStatus();
 
     const sessions = this.saved || [];

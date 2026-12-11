@@ -176,6 +176,38 @@ describe("PowerShellWorker", () => {
     expect(spawnFn).toHaveBeenCalledTimes(2);
   });
 
+  it("stays while a duck is held, however long, and starts its idle clock on release", async () => {
+    // Only the timers are fake; the fake worker answers on setImmediate.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { worker, spawnFn } = await makeWorker({}, { idleMs: 180_000 });
+      await worker.run("duck");
+      worker.hold();
+      // A read of ten minutes, three times the idle time.
+      vi.advanceTimersByTime(600_000);
+      expect(worker.child, "still warm for the restore").not.toBeNull();
+
+      await worker.run("restore", { retryOneShot: true });
+      worker.release();
+      vi.advanceTimersByTime(179_000);
+      expect(worker.child).not.toBeNull();
+      vi.advanceTimersByTime(2_000);
+      expect(worker.child, "gone 3 minutes after the restore").toBeNull();
+      expect(spawnFn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends a restore straight to one-shot when no worker is ready", async () => {
+    // A restore at quit must land before the app exits, not wait on a start.
+    const { worker, spawnFn, runOneShot } = await makeWorker();
+
+    await expect(worker.run("restore", { retryOneShot: true })).resolves.toBe("one-shot:restore");
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(runOneShot).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves once it has been idle for idleMs, and the next call starts a fresh one", async () => {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const { worker, spawnFn } = await makeWorker({}, { idleMs: 1000 });

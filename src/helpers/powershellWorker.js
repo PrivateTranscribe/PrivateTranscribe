@@ -128,6 +128,8 @@ class PowerShellWorker {
     this.idleMs = idleMs;
     this.idleTimer = null;
     this.inFlight = 0;
+    this.holds = 0;
+    this.readyChild = null;
     const base = path.join(tmpDir, `privatetranscribe_${name}_worker_${process.pid}`);
     this.scriptPath = `${base}.ps1`;
     this.bodyBase = `${base}_body`;
@@ -153,12 +155,34 @@ class PowerShellWorker {
     return result;
   }
 
+  /**
+   * A duck is standing: keep the worker for its restore however long the
+   * dictation or the read lasts. Without this a read past idleMs lost its
+   * worker mid-duck, and a restore at quit then waited on a cold start the
+   * app does not live to see.
+   */
+  hold() {
+    this.holds += 1;
+    this._clearIdle();
+  }
+
+  /** The duck was restored (or given up); the idle clock may run again. */
+  release() {
+    if (this.holds > 0) this.holds -= 1;
+    this._armIdle();
+  }
+
   _settled() {
     this.inFlight -= 1;
-    if (this.inFlight > 0 || !this.child) return;
+    this._armIdle();
+  }
+
+  _armIdle() {
+    if (this.inFlight > 0 || this.holds > 0 || !this.child) return;
+    this._clearIdle();
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
-      if (this.inFlight === 0) this.dispose();
+      if (this.inFlight === 0 && this.holds === 0) this.dispose();
     }, this.idleMs);
     // An idle worker never keeps the app alive on its own.
     this.idleTimer.unref?.();
@@ -195,6 +219,12 @@ class PowerShellWorker {
   }
 
   async _run(body, { timeoutMs, retryOneShot }) {
+    // A restore or a read never waits on a worker start: with no ready worker
+    // it goes one-shot at once, as before the worker. That covers a restore at
+    // quit, which must land before the app exits.
+    if (retryOneShot && !(this.child && this.readyChild === this.child)) {
+      return this._oneShot(body, timeoutMs);
+    }
     let started = false;
     if (!this.broken) {
       try {
@@ -287,6 +317,7 @@ class PowerShellWorker {
           // PowerShell parsed the whole file before READY, so the script can
           // go now and leaves nothing in temp even if the app crashes later.
           this._removeScript();
+          this.readyChild = child;
           onReady();
           continue;
         }

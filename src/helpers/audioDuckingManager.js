@@ -753,6 +753,11 @@ class AudioDuckingManager {
           previous,
         });
         this._isDucked = true;
+        // Keep the warm worker for this duck's restore, however long it lasts.
+        if (!this._holdingWorker) {
+          this._holdingWorker = true;
+          duckWorker.hold();
+        }
         this._armWatchdog();
         this._logger.debug("[AudioDucking] Ducked (Windows). Saved state:", this._savedState);
         return;
@@ -813,6 +818,12 @@ class AudioDuckingManager {
   /** @private */
   async _doRestore() {
     this._clearWatchdog();
+    // The restore below still runs in the worker; release only restarts its
+    // idle clock, which counts from the end of the last call.
+    if (this._holdingWorker) {
+      this._holdingWorker = false;
+      duckWorker.release();
+    }
 
     if (this._blocked()) {
       this._isDucked = false;
