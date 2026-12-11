@@ -458,8 +458,7 @@ describe("restoring the hotkey at start", () => {
     await expect(manager.loadSavedHotkeyOrDefault(win, () => {})).resolves.toBeUndefined();
   });
 
-  it("schedules the restore after the window has loaded", async () => {
-    vi.useFakeTimers();
+  it("clears old X11 shortcuts before it restores the key", async () => {
     setPlatform("linux");
     vi.stubEnv("XDG_SESSION_TYPE", "x11");
     vi.stubEnv("WAYLAND_DISPLAY", "");
@@ -469,9 +468,19 @@ describe("restoring the hotkey at start", () => {
     const restore = vi.spyOn(manager, "loadSavedHotkeyOrDefault").mockResolvedValue(undefined);
     await manager.initializeHotkey(fakeWindow(), () => {});
     expect(globalShortcut.unregisterAll).toHaveBeenCalledTimes(1);
-    expect(restore).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1000);
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  // The window it is handed has loaded, and the Windows key listener starts on
+  // the key registered here, so a second's wait only made the key answer later.
+  it("registers the saved key before it returns, with no wait", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("DICTATION_KEY", "F9");
+    const manager = new HotkeyManager();
+
+    await manager.initializeHotkey(fakeWindow(), () => {});
+    expect(globalShortcut.register).toHaveBeenCalledWith("F9", expect.any(Function));
+    expect(manager.getCurrentHotkey()).toBe("F9");
   });
 });
 
