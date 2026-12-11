@@ -172,5 +172,15 @@
       "text": "We met at a café near the old harbour, where the waiter brought us a pot of coffee and two slices of cake, and we sat for an hour talking about the trip we had planned for next summer and the places we still want to see.",
       "phonemeIds": 232
     }
+  ],
+  "contractions": [
+    {
+      "text": "We're sure it isn't what you'd think: they've said they'll come, but I'm not sure we'll see them, and if they don't, it's fine, because you're here and that's what's mattered, isn't it? I'd say we've done what we couldn't have done alone, and it wasn't easy, but they're proud and we'd do it again.",
+      "phonemeIds": 282
+    },
+    {
+      "text": "Don’t worry, it’s only Tuesday, and we’ve got time; you’ll see they’re right, she’d have said so, and he’s already told us we shouldn’t rush what we can’t undo.",
+      "phonemeIds": 166
+    }
   ]
 }
