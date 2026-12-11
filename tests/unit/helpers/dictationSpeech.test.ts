@@ -62,6 +62,26 @@ describe("dictation speech boundaries", () => {
     expect(prepared.speechEndSample).toBe(7 * SR);
   });
   it.each([
+    // dictationTail.js drops a credit-shaped segment that starts after the
+    // speech end. Its exposure to real speech the detector missed is the
+    // audio kept after that point, so these two numbers are its assumption.
+    { name: "tail", regions: [{ start: SR, end: 9 * SR }], total: 10, after: 0.5 },
+    { name: "cleanup", regions: [{ start: SR, end: 4 * SR }], total: 10, after: 1.0 },
+    {
+      name: "cleanup",
+      regions: [
+        { start: SR, end: 3 * SR },
+        { start: 16 * SR, end: 19 * SR },
+      ],
+      total: 20,
+      after: 1.0,
+    },
+  ])("keeps $after s after the speech end in $name mode", ({ name, regions, total, after }) => {
+    const prepared = prepareSpeechPcm(audio(total), regions);
+    expect(prepared.mode).toBe(name);
+    expect(prepared.pcm.length / 2 - prepared.speechEndSample).toBe(after * SR);
+  });
+  it.each([
     { start: -1, end: SR },
     { start: SR, end: 0 },
     { start: 0, end: 21 * SR },

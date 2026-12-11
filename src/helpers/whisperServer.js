@@ -2265,6 +2265,9 @@ class WhisperServerManager {
                 regions: prepared.regions,
                 inputSeconds: info.durationSeconds,
                 outputSeconds: prepared.pcm.length / 32000,
+                speechEndSeconds: Number.isFinite(prepared.speechEndSample)
+                  ? prepared.speechEndSample / 16000
+                  : null,
               });
             } else if (!prepared.available && prepared.reason !== "cancelled") {
               debugLogger.warn("Speech preparation unavailable; preserving original audio", {

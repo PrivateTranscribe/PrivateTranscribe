@@ -207,9 +207,17 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       }
       const posts = engine.requests.filter((request) => request.method === "POST");
       results.push({ postedSeconds: posts.map((request) => postedSeconds(request.body)) });
+      const mainLog = await readMainLog(electronApp);
       results.push({
-        removals: (await readMainLog(electronApp))
+        removals: mainLog
           .filter((line) => line.message.startsWith("Removed text Whisper wrote"))
+          .map((line) => line.detail),
+      });
+      // Mode and speech end of each dictation, the real one first, so a late
+      // segment's distance from the speech end can be read back.
+      results.push({
+        prepared: mainLog
+          .filter((line) => line.message === "Prepared dictation speech")
           .map((line) => line.detail),
       });
     } finally {
