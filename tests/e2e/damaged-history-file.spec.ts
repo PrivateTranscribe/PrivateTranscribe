@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
+import { evidenceDir } from "./fixtures/evidence";
 import {
   configureLocalWhisperDictation,
   historyTexts,
@@ -81,6 +82,9 @@ test("a truncated history file is moved aside and dictation still works", async 
   const notice = panel.getByTestId("history-recovery-notice");
   await expect(notice.getByText("History started fresh", { exact: true })).toBeVisible();
   await expect(notice.getByText(path.join(userDataDir, copies[0]), { exact: true })).toBeVisible();
+  const shots = evidenceDir("damaged-history-file");
+  fs.mkdirSync(shots, { recursive: true });
+  await panel.screenshot({ path: path.join(shots, "history-recovery-notice.png") });
 
   // Dictation works and lands in the fresh history.
   await recordPastes(electronApp);
