@@ -1810,12 +1810,12 @@ class IPCHandlers {
       // state files are what actually guarantee recovery, and the next start
       // repairs from them if the process dies before PowerShell returns.
       try {
-        void this.readAloudDucking.restore();
+        void this.readAloudDucking.restore().finally(() => this.readAloudDucking.dispose());
       } catch {
         // Shutting down.
       }
       try {
-        void audioDuckingManager.restore();
+        void audioDuckingManager.restore().finally(() => audioDuckingManager.dispose());
       } catch {
         // Shutting down.
       }

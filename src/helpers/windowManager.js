@@ -98,6 +98,7 @@ class WindowManager {
     this._lastKnownButtonPosition = null;
     this._ignoreOverlayMoveSaveUntil = 0;
     this._hoverInteractivityTimer = null;
+    this._hoverProbeWanted = false;
     this._overlayMouseCaptured = null;
     this._lastInteractivityRefreshAt = 0;
     this._deferredInteractivityRefreshTimer = null;
@@ -695,8 +696,20 @@ class WindowManager {
     }
   }
 
+  /**
+   * Start the probe that makes the mic button clickable under the pointer.
+   *
+   * It runs only while the overlay is on screen. A hidden or snoozed overlay
+   * has nothing to hover, and the probe used to keep reading the cursor 20
+   * times a second all day anyway (#160). Asked for while hidden, it is only
+   * remembered, and the window's show event starts it.
+   */
   _startHoverInteractivityProbe() {
+    this._hoverProbeWanted = true;
     if (this._hoverInteractivityTimer) {
+      return;
+    }
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) {
       return;
     }
 
@@ -705,11 +718,25 @@ class WindowManager {
     }, BUTTON_HOVER_POLL_MS);
   }
 
-  _stopHoverInteractivityProbe() {
+  /** Stop the probe while the overlay is off screen; show starts it again. */
+  _pauseHoverInteractivityProbe() {
     if (this._hoverInteractivityTimer) {
       clearInterval(this._hoverInteractivityTimer);
       this._hoverInteractivityTimer = null;
     }
+  }
+
+  _resumeHoverInteractivityProbe() {
+    if (!this._hoverProbeWanted) {
+      return;
+    }
+    this._startHoverInteractivityProbe();
+    this._refreshHoverInteractivity("show");
+  }
+
+  _stopHoverInteractivityProbe() {
+    this._hoverProbeWanted = false;
+    this._pauseHoverInteractivityProbe();
   }
 
   _refreshMainWindowInteractivity(reason) {
@@ -1706,6 +1733,7 @@ class WindowManager {
     });
 
     this.mainWindow.on("show", () => {
+      this._resumeHoverInteractivityProbe();
       this.enforceMainWindowOnTop();
       this._notifyOverlayStateChanged();
       // Notify renderer so it can restart the mic-level AudioContext if it was
@@ -1756,6 +1784,7 @@ class WindowManager {
 
     this.mainWindow.on("hide", () => {
       debugLogger.debug("[Window] main hide");
+      this._pauseHoverInteractivityProbe();
       this._notifyOverlayStateChanged();
     });
 
