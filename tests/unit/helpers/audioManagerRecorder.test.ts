@@ -332,6 +332,90 @@ describe("AudioManager recorder lifecycle", () => {
     await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
   });
 
+  // Electron 45 delivers the requested blob and the stop's empty flush before
+  // the stop event (measured 11 Dec 2026). Then nothing is left to wait for.
+  it("goes on at once when the final data arrived before the stop event", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
+  });
+
+  it("goes on as soon as the last late data event arrives", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["middle "], { type: "audio/webm" }) });
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(processAudio).not.toHaveBeenCalled();
+
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    await stopPromise;
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe(
+      "first chunk middle final tail"
+    );
+  });
+
+  it("waits 250 ms at most when the final data never arrives", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk"], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(processAudio).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await stopPromise;
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk");
+  });
+
+  it("waits for one event when the recorder cannot requestData", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.requestData.mockImplementation(() => {
+      throw new Error("not supported");
+    });
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
+  });
+
   it("preserves transcription stream events split inside the data prefix", async () => {
     const manager = new AudioManager();
     const encoder = new TextEncoder();

@@ -952,8 +952,63 @@ class AudioManager {
     return clock && clock.generation === metadata?.processingGeneration ? clock : null;
   }
 
+  /**
+   * Called between requestData() and stop(). Each of them queues one data
+   * event, and Electron 45 delivers both before the stop event (measured 11
+   * Dec 2026, 8 of 8 stops): the requested blob, then the stop's flush.
+   */
+  noteRecorderStopRequested(sessionId, requestedData) {
+    this.recorderStopData = { sessionId, expected: requestedData ? 2 : 1, seen: 0, notify: null };
+  }
+
+  noteRecorderStopData(sessionId) {
+    const stopData = this.recorderStopData;
+    if (!stopData || stopData.sessionId !== sessionId) return;
+    stopData.seen += 1;
+    stopData.notify?.();
+  }
+
+  /**
+   * Goes on once every data event the stop asked for has arrived, which is
+   * normally before the stop event itself. A recorder that holds its final
+   * data back gets the old fixed grace as the cap, against lost endings.
+   */
   waitForRecorderFinalData() {
-    return new Promise((resolve) => setTimeout(resolve, RECORDER_FINAL_DATA_GRACE_MS));
+    const stopData = this.recorderStopData;
+    this.recorderStopData = null;
+    if (stopData && stopData.seen >= stopData.expected) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (stopData) stopData.notify = null;
+        resolve();
+      };
+      const timer = setTimeout(done, RECORDER_FINAL_DATA_GRACE_MS);
+      if (stopData) {
+        // Still counted after this wait took it, so a late event ends the wait.
+        this.recorderStopData = stopData;
+        stopData.notify = () => {
+          if (stopData.seen >= stopData.expected) {
+            if (this.recorderStopData === stopData) this.recorderStopData = null;
+            done();
+          }
+        };
+      }
+    });
+  }
+
+  /** Asks for the recorder's buffered data; true when that queued an event. */
+  requestRecorderFinalData(recorder) {
+    let requestedData = false;
+    try {
+      if (typeof recorder.requestData === "function") {
+        recorder.requestData();
+        requestedData = true;
+      }
+    } catch {
+      // Ignore requestData errors from some browsers/recorders.
+    }
+    return requestedData;
   }
 
   delay(ms) {
@@ -2078,6 +2133,8 @@ class AudioManager {
           return;
         }
         this.handleRecorderData(event?.data);
+        // Counted even when empty: the stop's own flush often is.
+        this.noteRecorderStopData(sessionId);
       };
 
       this.mediaRecorder.onerror = (event) => {
@@ -2280,11 +2337,10 @@ class AudioManager {
         );
       }
 
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
@@ -2342,11 +2398,10 @@ class AudioManager {
       this.discardCurrentRecording = true;
       this.isStoppingRecording = true;
       this.emitStateChange();
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
