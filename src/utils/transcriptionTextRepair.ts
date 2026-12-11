@@ -43,10 +43,21 @@ function looksLikeAccidentalInternalSplit(value: string, term: string): boolean 
   return /\p{Lu}/u.test(value);
 }
 
-export function repairSplitDictionaryTerms(text: string, terms: string[] = []): string {
-  if (!text || !Array.isArray(terms) || terms.length === 0) return text;
+type RepairPlan = Array<{ compact: string; regex: RegExp }>;
 
-  let repaired = text;
+// Every dictation repairs against the same dictionary, so its regexes are
+// built once. Keyed on the terms themselves: an edited dictionary rebuilds.
+let cachedPlan: { key: string; plan: RepairPlan } | null = null;
+
+function repairPlanFor(terms: string[]): RepairPlan {
+  const key = JSON.stringify(terms);
+  if (cachedPlan?.key === key) return cachedPlan.plan;
+  const plan = buildRepairPlan(terms);
+  cachedPlan = { key, plan };
+  return plan;
+}
+
+function buildRepairPlan(terms: string[]): RepairPlan {
   const uniqueTerms = Array.from(
     new Map(
       terms
@@ -56,11 +67,21 @@ export function repairSplitDictionaryTerms(text: string, terms: string[] = []): 
     ).values()
   ).sort((a, b) => normalizeTerm(b).length - normalizeTerm(a).length);
 
+  const plan: RepairPlan = [];
   for (const term of uniqueTerms) {
     const compact = normalizeTerm(term);
     const regex = buildPotentiallySpacedTermRegex(compact);
-    if (!regex) continue;
+    if (regex) plan.push({ compact, regex });
+  }
+  return plan;
+}
 
+export function repairSplitDictionaryTerms(text: string, terms: string[] = []): string {
+  if (!text || !Array.isArray(terms) || terms.length === 0) return text;
+
+  let repaired = text;
+  // Only String.replace uses these global regexes; it starts each from the top.
+  for (const { compact, regex } of repairPlanFor(terms)) {
     repaired = repaired.replace(regex, (match) =>
       looksLikeAccidentalInternalSplit(match, compact) ? compact : match
     );

@@ -3521,18 +3521,33 @@ class AudioManager {
     try {
       const raw = localStorage.getItem("customDictionary");
       if (!raw) return text;
-      const words = JSON.parse(raw);
-      if (!Array.isArray(words) || words.length === 0) return text;
-      const repairWords = words.filter((word) => typeof word === "string" && word.trim());
+      // Built once per dictionary, not once per dictation. Keyed on the stored
+      // text itself, so an edit to the dictionary takes effect on the next one.
+      if (this._dictionaryReplacementCache?.raw !== raw) {
+        const words = JSON.parse(raw);
+        const repairWords = Array.isArray(words)
+          ? words.filter((word) => typeof word === "string" && word.trim())
+          : [];
+        this._dictionaryReplacementCache = {
+          raw,
+          repairWords,
+          // Escape special regex chars in the dictionary word, then match whole-word,
+          // case-insensitive. \b only knows ASCII letters, so the edges check Unicode
+          // letters: "Østerbro" matches, and "Øl" stays out of "tuborgøl".
+          replacements: repairWords.map((word) => ({
+            word,
+            regex: new RegExp(
+              `(?<![\\p{L}\\p{N}_])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`,
+              "giu"
+            ),
+          })),
+        };
+      }
+      const { repairWords, replacements } = this._dictionaryReplacementCache;
       if (repairWords.length === 0) return text;
 
       let result = repairSplitDictionaryTerms(text, repairWords);
-      for (const word of repairWords) {
-        // Escape special regex chars in the dictionary word, then match whole-word, case-insensitive.
-        // \b only knows ASCII letters, so the edges check Unicode letters: "Østerbro" matches,
-        // and "Øl" stays out of "tuborgøl".
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
+      for (const { word, regex } of replacements) {
         result = result.replace(regex, () => word);
       }
       return result;
