@@ -572,31 +572,59 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
         // PT_REAL_PASTE_IDLE_MS: no input from this check for that long first,
         // so Windows' foreground lock has run out when VS Code opens.
         await new Promise((r) => setTimeout(r, Number(process.env.PT_REAL_PASTE_IDLE_MS || 0)));
-        const code = spawn(
-          codeExe,
-          [
-            "--user-data-dir",
-            userData,
-            "--extensions-dir",
-            path.join(work, "code-ext"),
-            "--new-window",
-            "--disable-extensions",
-            "--disable-workspace-trust",
-            "--skip-welcome",
-            "--skip-release-notes",
-            "--goto",
-            `${file}:1:1`,
-          ],
-          { windowsHide: false }
+        // Windows lets a process the foreground process started take the
+        // foreground. So the test app takes the focus the way the Chromium
+        // targets do, and starts VS Code from its own main process; nothing
+        // here calls SetForegroundWindow on VS Code.
+        const codeArgs = [
+          "--user-data-dir",
+          userData,
+          "--extensions-dir",
+          path.join(work, "code-ext"),
+          "--new-window",
+          "--disable-extensions",
+          "--disable-workspace-trust",
+          "--skip-welcome",
+          "--skip-release-notes",
+          "--goto",
+          `${file}:1:1`,
+        ];
+        const clock = () => new Date().toTimeString().slice(0, 8);
+        const codePid = await electronApp.evaluate(
+          async ({ BrowserWindow, app }, { codeExe, codeArgs }) => {
+            const w = new BrowserWindow({ width: 320, height: 160, show: true, title: "PT-focus" });
+            await w.loadURL("data:text/html,<title>PT-focus</title>");
+            w.show();
+            app.focus({ steal: true });
+            w.focus();
+            const { spawn: spawnFromMain } = (process as any).mainModule.require(
+              "node:child_process"
+            );
+            const child = spawnFromMain(codeExe, codeArgs, { detached: true, stdio: "ignore" });
+            child.unref();
+            setTimeout(() => w.destroy(), 5000);
+            return child.pid as number;
+          },
+          { codeExe, codeArgs }
         );
-        launched.push(code);
+        console.log(`PT-CLOCK vscode launch ${clock()} (pid ${codePid})`);
         const appeared = await waitFor(
           () => agent.ask("find", name),
           (v) => v === "yes",
           30_000
         );
+        // Only watch the foreground; never ask for it.
+        const inFront = await waitFor(
+          async () => (decode(await agent.ask("fg")) || "").includes(name),
+          (v) => v,
+          30_000
+        );
         await new Promise((r) => setTimeout(r, 3000)); // editor focus settles
-        if (appeared !== "yes" || !(await activate(name))) {
+        const killCode = () => {
+          if (codePid) spawn("taskkill", ["/PID", String(codePid), "/T", "/F"]);
+        };
+        launched.push({ kill: killCode } as unknown as ChildProcess);
+        if (appeared !== "yes" || !inFront) {
           rows.push({
             target: "VS Code",
             outcome: "not run",
@@ -608,6 +636,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
             mkdirSync(shots, { recursive: true });
             await agent.ask("winshot", `${name}\u0001${path.join(shots, "vscode-before.png")}`);
           }
+          console.log(`PT-CLOCK vscode paste ${new Date().toTimeString().slice(0, 8)}`);
           const result = await paste(name, text);
           if (shots) {
             await agent.ask("winshot", `${name}\u0001${path.join(shots, "vscode-after.png")}`);
