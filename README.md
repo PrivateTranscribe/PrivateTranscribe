@@ -5,7 +5,7 @@
 # PrivateTranscribe
 
 **Fast local dictation for AI workflows.**<br>
-Free and open source, for Windows.
+A free, open-source, local alternative to Wispr Flow for Windows.
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://privatetranscribe.com/?utm_source=github&utm_medium=readme)
 
