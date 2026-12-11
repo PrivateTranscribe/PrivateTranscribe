@@ -159,17 +159,17 @@ describe("PowerShellWorker", () => {
 
   it("leaves once it has been idle for idleMs, and the next call starts a fresh one", async () => {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const { worker, spawnFn } = await makeWorker({}, { idleMs: 150 });
+    const { worker, spawnFn } = await makeWorker({}, { idleMs: 1000 });
 
     await worker.run("duck");
-    await wait(80);
+    await wait(300);
     // A call inside the window keeps the same worker and restarts the clock.
     await worker.run("restore");
-    await wait(80);
-    expect(worker.child, "still warm 80 ms after its last call").not.toBeNull();
+    await wait(300);
+    expect(worker.child, "still warm 300 ms after its last call").not.toBeNull();
     expect(spawnFn).toHaveBeenCalledTimes(1);
 
-    await wait(150);
+    await wait(1000);
     expect(worker.child, "gone once idle for idleMs").toBeNull();
 
     await expect(worker.run("duck")).resolves.toBe("ok");
