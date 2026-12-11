@@ -2237,6 +2237,9 @@ class WhisperServerManager {
       endStage("conversionMs");
 
       let preparedPath = tempWavPath;
+      // Set when the one-run normalise and trim emptied the audio, which the
+      // trim pass below would only do again.
+      let skipTrim = false;
       if (options.speechCleanup) {
         try {
           const wav = await fs.promises.readFile(tempWavPath);
@@ -2258,9 +2261,30 @@ class WhisperServerManager {
               await fs.promises.writeFile(tempSpeechWavPath, createPcm16WavBuffer(prepared.pcm));
               preparedPath = tempSpeechWavPath;
               if (stageTimings) stageTimings.speechMode = prepared.mode;
+              debugLogger.debug("Prepared dictation speech", {
+                mode: prepared.mode,
+                regions: prepared.regions,
+                inputSeconds: info.durationSeconds,
+                outputSeconds: prepared.pcm.length / 32000,
+              });
               if (prepared.mode === "cleanup") {
                 const { NORMALIZATION_FILTER } = require("./dictationSpeech");
                 endStage("speechDetectionMs");
+                if (options.trimTrailingSilence) {
+                  // Normalise and trim in one ffmpeg run, as Parakeet does. The
+                  // PCM is the same as two runs give (checked 11 Dec 2026).
+                  const merged = await this._normalizeAndTrim(
+                    tempSpeechWavPath,
+                    tempTrimmedWavPath,
+                    NORMALIZATION_FILTER,
+                    options
+                  );
+                  if (merged.audio) {
+                    endStage("speechNormalizeMs");
+                    return merged.audio;
+                  }
+                  skipTrim = merged.emptied;
+                }
                 await convertToWav(tempSpeechWavPath, tempBalancedWavPath, {
                   sampleRate: 16000,
                   channels: 1,
@@ -2269,12 +2293,6 @@ class WhisperServerManager {
                 preparedPath = tempBalancedWavPath;
                 endStage("speechNormalizeMs");
               }
-              debugLogger.debug("Prepared dictation speech", {
-                mode: prepared.mode,
-                regions: prepared.regions,
-                inputSeconds: info.durationSeconds,
-                outputSeconds: prepared.pcm.length / 32000,
-              });
             } else if (!prepared.available && prepared.reason !== "cancelled") {
               debugLogger.warn("Speech preparation unavailable; preserving original audio", {
                 reason: prepared.reason,
@@ -2284,6 +2302,7 @@ class WhisperServerManager {
         } catch (error) {
           if (isCancelledError(error)) throw error;
           preparedPath = tempWavPath;
+          skipTrim = false;
           debugLogger.warn("Speech preparation failed; preserving original audio", {
             error: error.message,
           });
@@ -2297,7 +2316,7 @@ class WhisperServerManager {
       // Browser MediaRecorder WebM files can contain multiple timestamp clusters.
       // Reversing while decoding that container can discard a cluster, so normalize
       // the complete stream to PCM WAV first and only then trim its trailing silence.
-      if (options.trimTrailingSilence) {
+      if (options.trimTrailingSilence && !skipTrim) {
         try {
           await convertToWav(preparedPath, tempTrimmedWavPath, {
             sampleRate: 16000,
@@ -2336,15 +2355,49 @@ class WhisperServerManager {
     } finally {
       // The trim pass, or reading back the prepared audio when there is none.
       endStage("trimMs");
-      for (const f of [
-        tempInputPath,
-        tempWavPath,
-        tempTrimmedWavPath,
-        tempSpeechWavPath,
-        tempBalancedWavPath,
-      ]) {
-        await fs.promises.rm(f, { force: true }).catch(() => {});
-      }
+      // The files hold the user's audio, so they are gone before this returns,
+      // but side by side rather than one after another.
+      await Promise.all(
+        [
+          tempInputPath,
+          tempWavPath,
+          tempTrimmedWavPath,
+          tempSpeechWavPath,
+          tempBalancedWavPath,
+        ].map((f) => fs.promises.rm(f, { force: true }).catch(() => {}))
+      );
+    }
+  }
+
+  /**
+   * Normalises a cleanup-mode dictation and trims its trailing silence in one
+   * ffmpeg run. `audio` is the result to send. Without it the caller takes the
+   * two-run path: after a failure as before, and after a trim that emptied the
+   * audio with only the normalising run, since the trim would empty it again.
+   */
+  async _normalizeAndTrim(inputPath, outputPath, normalizationFilter, options) {
+    try {
+      await convertToWav(inputPath, outputPath, {
+        sampleRate: 16000,
+        channels: 1,
+        audioFilters: [normalizationFilter, ...getTrailingSilenceFilters()],
+      });
+      const trimmed = await fs.promises.readFile(outputPath);
+      // Measure the PCM payload, not the file: FFmpeg writes a LIST chunk
+      // around zero samples too.
+      const trimmedPcmBytes = parseWavPcmInfo(trimmed)?.dataSize ?? 0;
+      if (trimmedPcmBytes > 0 || options.dropSilentResult) return { audio: trimmed };
+      debugLogger.warn("Trailing-silence trim emptied the audio; using untrimmed input", {
+        trimmedBytes: trimmed.length,
+        trimmedPcmBytes,
+      });
+      return { audio: null, emptied: true };
+    } catch (error) {
+      if (isCancelledError(error)) throw error;
+      debugLogger.warn("Normalise-and-trim failed; normalising and trimming separately", {
+        error: error.message,
+      });
+      return { audio: null, emptied: false };
     }
   }
 
