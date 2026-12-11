@@ -3550,6 +3550,23 @@ class AudioManager {
    */
   async processTranscription(text, source, metadata = {}) {
     const rawInputText = typeof text === "string" ? text.trim() : "";
+    // Breath or room noise comes back as "Thank you." or "[Music]". Judge the
+    // engine's own words before AI cleanup sees them: a rewrite can hide the
+    // stock phrase from the filter, and a cloud model would bill for nothing.
+    // The text goes back untouched, so processAudio's own check drops it the
+    // way it drops it today. Long-session chunks are judged one by one already.
+    if (source !== "long-session") {
+      const artifact = classifyNonSpeechArtifact(rawInputText, {
+        durationSeconds: metadata?.durationSeconds,
+      });
+      if (artifact.isArtifact) {
+        logger.logReasoning("REASONING_SKIPPED", {
+          reason: "Non-speech transcript",
+          artifactReason: artifact.reason,
+        });
+        return rawInputText;
+      }
+    }
     const withDictionary = this.applyDictionaryReplacements(rawInputText);
     const normalizedText = normalizePunctuationSpacing(withDictionary);
 
