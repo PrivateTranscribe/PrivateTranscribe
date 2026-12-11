@@ -1335,6 +1335,8 @@ declare global {
           data: {
             active?: boolean;
             recovered?: boolean;
+            /** The GPU engine started but found no usable graphics card. */
+            gpuEngineOnCpu?: boolean;
             reason?: string;
             kind?: string;
             message?: string;

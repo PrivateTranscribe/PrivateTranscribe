@@ -399,6 +399,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   } | null>(null);
   const [hardwareSettled, setHardwareSettled] = useState(false);
   const mounted = useRef(true);
+  // Repeated Refresh clicks start overlapping checks; only the newest answers.
+  const latestProbe = useRef(0);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -406,18 +408,20 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     };
   }, []);
   const detectHardware = useCallback(async (clearCache: boolean) => {
+    const probe = ++latestProbe.current;
+    const current = () => mounted.current && probe === latestProbe.current;
     try {
       if (clearCache) await window.electronAPI?.clearHardwareCache?.();
       const result = await window.electronAPI?.detectHardware?.();
       const category = result?.success ? result.detection?.recommendations?.gpuCategory : undefined;
-      if (!mounted.current) return;
+      if (!current()) return;
       setHardware(
         category ? { category, gpuName: result?.detection?.gpu?.model?.trim() || null } : null
       );
     } catch {
       /* without an answer the card stays as it was */
     } finally {
-      if (mounted.current) setHardwareSettled(true);
+      if (current()) setHardwareSettled(true);
     }
   }, []);
   useEffect(() => {
@@ -520,7 +524,10 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const noNvidiaFound = isSupported && !isInstalled && hardware?.category === "non_nvidia_gpu";
   // The check has not answered yet. Until it does, nothing is the main action
   // and the helper line keeps its space, so the card neither offers the
-  // 750 MB download in green nor jumps when the answer lands.
+  // 750 MB download in green nor grows when "No NVIDIA card" lands. On an
+  // NVIDIA PC the kept line goes when the answer lands; it sits below the
+  // buttons, so nothing clickable moves, and a permanent minimum height would
+  // leave a blank line on every NVIDIA card instead.
   const awaitingHardware = isSupported && !isInstalled && !hardwareSettled;
 
   const badge = !isSupported ? (
@@ -697,8 +704,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
               className={`text-[13px] text-muted-foreground leading-relaxed ${noNvidiaFound ? "" : "invisible"}`}
               aria-hidden={!noNvidiaFound}
             >
-              If this PC also has an NVIDIA card without its driver, install the NVIDIA driver, or
-              download the GPU engine anyway (about 750 MB).
+              If this PC also has an NVIDIA card without its driver, install the driver, then press
+              Refresh status.
             </p>
           )}
 

@@ -143,6 +143,58 @@ test("Refresh status checks the hardware again", async ({ electronApp, controlPa
   await expect(card.getByText("No NVIDIA card", { exact: true })).toHaveCount(0);
 });
 
+test("a late answer from an older check does not overwrite a newer one", async ({
+  electronApp,
+  controlPanel,
+}) => {
+  // The first check, from opening the card, is slow and says AMD. Refresh
+  // starts a second one, which answers NVIDIA at once. The slow one landing
+  // last must not put "No NVIDIA card" back.
+  await fakeGpu(electronApp, controlPanel, AMD_LAPTOP);
+  const amd = await controlPanel.evaluate(() => (window as any).electronAPI.detectHardware());
+  await fakeGpu(electronApp, controlPanel, RTX_DESKTOP);
+  const nvidia = await controlPanel.evaluate(() => (window as any).electronAPI.detectHardware());
+  await electronApp.evaluate(
+    ({ ipcMain }, { amd, nvidia }) => {
+      const g = globalThis as any;
+      let calls = 0;
+      g.__ptHardwareGate = new Promise((resolve) => {
+        g.__ptReleaseHardware = resolve;
+      });
+      ipcMain.removeHandler("detect-hardware");
+      ipcMain.handle("detect-hardware", async () => {
+        calls += 1;
+        if (calls === 1) {
+          await g.__ptHardwareGate;
+          return amd;
+        }
+        return nvidia;
+      });
+    },
+    { amd, nvidia }
+  );
+  await stubEngineNotInstalled(electronApp);
+  await controlPanel.evaluate(() =>
+    (window as any).electronAPI.openControlPanel({ page: "settings", settingsTab: "general" })
+  );
+  const label = controlPanel.getByText("GPU engine", { exact: true }).first();
+  await label.scrollIntoViewIfNeeded();
+  const card = controlPanel
+    .locator("div")
+    .filter({ has: label })
+    .filter({ has: controlPanel.getByRole("button", { name: "Refresh status" }) })
+    .last();
+
+  await card.getByRole("button", { name: "Refresh status" }).click();
+  const download = card.getByRole("button", { name: "Download GPU engine", exact: true });
+  await expect.poll(() => isPrimary(download)).toBe(true);
+
+  await releaseHardware(electronApp);
+  await controlPanel.waitForTimeout(500);
+  await expect(card.getByText("No NVIDIA card", { exact: true })).toHaveCount(0);
+  expect(await isPrimary(download)).toBe(true);
+});
+
 for (const [name, gpu] of [
   ["an NVIDIA card", RTX_DESKTOP],
   ["an NVIDIA card whose driver did not answer", NVIDIA_DRIVER_SILENT],

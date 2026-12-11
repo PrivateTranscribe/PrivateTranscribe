@@ -643,6 +643,27 @@ describe("WhisperServerManager CUDA startup fallback", () => {
       });
     }
 
+    for (const [said, output, notices] of [
+      ["the CPU", CPU_LINES, 1],
+      ["CUDA", GPU_LINES, 0],
+      ["nothing about its backend", "", 0],
+    ] as const) {
+      it(`tells the user ${notices ? "once" : "nothing"} when the GPU engine starts and says ${said}`, async () => {
+        const { manager, events, modelPath } = newManagerWithEvents();
+        launchFakeEngine(manager, () => output);
+
+        // The engine restarts after an idle stop; the notice must not repeat.
+        await manager._doStart(modelPath);
+        await manager._doStart(modelPath);
+
+        expect(events.filter((e) => e.gpuEngineOnCpu)).toHaveLength(notices);
+        expect(events.filter((e) => e.active || e.recovered)).toHaveLength(0);
+        // A working engine is left alone: no fallback, no retry timer.
+        expect(manager.cudaDisabledForSession).toBe(false);
+        expect(manager.getNextCudaRetryAt()).toBeNull();
+      });
+    }
+
     it("only notifies once when the CPU fallback stays engaged across retries", async () => {
       tempDir = mkdtempSync(path.join(tmpdir(), "pt-whisper-"));
       const modelPath = path.join(tempDir, "ggml-test.bin");

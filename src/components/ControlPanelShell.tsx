@@ -29,7 +29,7 @@ import SettingsPageWrapper from "./pages/SettingsPageWrapper";
 import type { SettingsSectionType } from "./SettingsPage";
 
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal";
-import { describeEngineFallback } from "../utils/gpuSetupMessages";
+import { describeEngineFallback, GPU_ENGINE_ON_CPU_NOTICE } from "../utils/gpuSetupMessages";
 
 export default function ControlPanelShell() {
   const [requestedPage, setActivePage] = useState<PageId>("home");
@@ -188,6 +188,8 @@ export default function ControlPanelShell() {
             variant: "success",
             duration: 5000,
           });
+        } else if (data?.gpuEngineOnCpu) {
+          toast({ ...GPU_ENGINE_ON_CPU_NOTICE, duration: 10000 });
         }
       }
     );
