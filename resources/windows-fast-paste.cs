@@ -11,6 +11,12 @@
 // deliberately never read: titles routinely contain document names, URLs, and
 // other user content that this helper has no reason to see.
 //
+// With --text-stdin the app sends the text it just put on the clipboard over
+// standard input, as UTF-8, and the helper compares the target against that
+// instead of reading the clipboard back. The text never appears in an argument,
+// so it never lands in a process list or a log. Without the flag, or when stdin
+// gives nothing in time, it reads the clipboard as before.
+//
 // With --send-enter (Agent Mode's spoken "send") it also presses Enter after the
 // paste, but only when the paste was seen to land or could not be observed at
 // all. A paste that was watched and never arrived gets no Enter: submitting an
@@ -123,6 +129,7 @@ internal static class WindowsFastPaste
         WriteStage("started");
         bool detectOnly = Array.IndexOf(args, "--detect-only") >= 0;
         bool sendEnter = Array.IndexOf(args, "--send-enter") >= 0;
+        bool textOnStdin = Array.IndexOf(args, "--text-stdin") >= 0;
 
         IntPtr window = GetForegroundWindow();
         if (window == IntPtr.Zero)
@@ -137,12 +144,26 @@ internal static class WindowsFastPaste
 
         if (detectOnly)
         {
+            if (textOnStdin)
+            {
+                // Lets a test check the decode without sending a key: the
+                // length and a checksum, never the text.
+                string received = ReadStdinWithDeadline();
+                Console.Write(
+                    "{\"stdinLength\":" + (received == null ? -1 : received.Length) +
+                    ",\"stdinChecksum\":" + Checksum(received) + "}");
+                return 0;
+            }
             WriteResult(EvidenceNone, false, isTerminal, windowClass, processName, sendEnter, false);
             return 0;
         }
 
         WriteStage("clipboard");
-        string clipboardText = ReadClipboardWithDeadline(ReadClipboardText);
+        string clipboardText = textOnStdin ? ReadStdinWithDeadline() : null;
+        if (clipboardText == null)
+        {
+            clipboardText = ReadClipboardWithDeadline(ReadClipboardText);
+        }
         // A cold or hung accessibility provider must not prevent Ctrl+V. UIA
         // calls run off the input thread and only get a short observation budget.
         WriteStage("accessibility");
@@ -210,6 +231,41 @@ internal static class WindowsFastPaste
     private static string ReadClipboardWithDeadline(Func<string> read)
     {
         return ObserveWithDeadline(read, 100, ApartmentState.STA) ?? string.Empty;
+    }
+
+    // The app writes the whole text and closes stdin right after it starts the
+    // helper, so this normally returns at once. Decoded as UTF-8 explicitly:
+    // Console.In would use the console code page and mangle æøå. Null when
+    // nothing arrived in time, and the caller falls back to the clipboard.
+    private static string ReadStdinWithDeadline()
+    {
+        return ObserveWithDeadline<string>(ReadStdinText, 100);
+    }
+
+    private static string ReadStdinText()
+    {
+        using (System.IO.Stream input = Console.OpenStandardInput())
+        using (System.IO.StreamReader reader = new System.IO.StreamReader(
+            input, new UTF8Encoding(false, false), false))
+        {
+            return reader.ReadToEnd();
+        }
+    }
+
+    // 32-bit FNV-1a over the UTF-16 code units, matching the test's own.
+    private static uint Checksum(string value)
+    {
+        uint hash = 2166136261;
+        if (value == null)
+        {
+            return hash;
+        }
+        foreach (char character in value)
+        {
+            hash ^= character;
+            hash = unchecked(hash * 16777619);
+        }
+        return hash;
     }
 
     private static void WriteResult(

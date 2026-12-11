@@ -69,6 +69,14 @@ function summarizePasteMarks(marks) {
     helperToCtrlVMs: span("helperStarted", "ctrlVSent"),
     helperExitMs: span("helperStarted", "helperExited"),
     restoreWaitMs: span("helperExited", "done"),
+    // Inside the helper, from its own stage lines: process start, the target
+    // window's class and process name, the text it compares against (stdin,
+    // or the clipboard on an old helper), and the read of the target field
+    // before Ctrl+V.
+    helperStartMs: span("helperStarted", "helper:started"),
+    helperWindowMs: span("helper:started", "helper:clipboard"),
+    helperTextMs: span("helper:clipboard", "helper:accessibility"),
+    helperFieldReadMs: span("helper:accessibility", "helper:input"),
     ctrlVAtMs: span("started", "ctrlVSent"),
     totalMs: span("started", "done"),
   };
@@ -227,7 +235,7 @@ class ClipboardManager {
         deliveryResult = { delivered: true, method, enterSent: false };
       } else if (platform === "win32") {
         method = "windows-fast-paste";
-        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks });
+        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks, text });
         // The Windows fallback deliberately leaves the text written above in
         // place. Tell the renderer so it does not reopen/rewrite the clipboard
         // while the target may still be consuming the dispatched Ctrl+V.
@@ -241,7 +249,11 @@ class ClipboardManager {
       }
 
       marks.done = performance.now();
-      if (deliveryResult) deliveryResult.timings = summarizePasteMarks(marks);
+      if (deliveryResult) {
+        deliveryResult.timings = summarizePasteMarks(marks);
+        // Durations only, never the text.
+        debugLogger.debug("Paste stages", deliveryResult.timings, "paste");
+      }
 
       // Log successful paste operation timing
       this.safeLog("✅ Paste operation complete", {
@@ -370,7 +382,15 @@ class ClipboardManager {
   async pasteWithFastPaste(fastPastePath, originalClipboard, options = {}) {
     return new Promise((resolve, reject) => {
       const pasteDelay = PASTE_DELAYS.win32_fastpaste;
-      const helperArgs = options?.sendEnter === true ? ["--send-enter"] : [];
+      // The helper compares the target against the text it is given on stdin
+      // rather than reading the clipboard back, which saves it a clipboard
+      // open and a Windows Forms load before Ctrl+V. The clipboard still holds
+      // the same text, written above, because Ctrl+V pastes from it.
+      const textForHelper = typeof options?.text === "string" ? options.text : null;
+      const helperArgs = [
+        ...(textForHelper !== null ? ["--text-stdin"] : []),
+        ...(options?.sendEnter === true ? ["--send-enter"] : []),
+      ];
 
       setTimeout(() => {
         let hasTimedOut = false;
@@ -422,6 +442,19 @@ class ClipboardManager {
           return;
         }
 
+        if (pasteProcess.stdin) {
+          // A helper that exits before reading (no foreground window) closes
+          // the pipe; an unhandled EPIPE here would take down the main process.
+          pasteProcess.stdin.on("error", () => {});
+          try {
+            pasteProcess.stdin.end(
+              textForHelper !== null ? Buffer.from(textForHelper, "utf8") : undefined
+            );
+          } catch (_) {
+            // Same: the helper is already gone, and its exit is handled below.
+          }
+        }
+
         pasteProcess.stdout?.on("data", (data) => {
           if (stdout.length < 4096) stdout += data.toString();
         });
@@ -434,7 +467,11 @@ class ClipboardManager {
           stageBuffer = lines.pop();
           for (const line of lines) {
             const candidate = line.replace(/^PT_PASTE_STAGE /, "");
-            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) stage = candidate;
+            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) {
+              stage = candidate;
+              const stageMark = `helper:${candidate}`;
+              if (!marks[stageMark]) marks[stageMark] = performance.now();
+            }
             if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
               marks.ctrlVSent = performance.now();
           }

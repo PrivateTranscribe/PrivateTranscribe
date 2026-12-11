@@ -66,6 +66,117 @@ describe("ClipboardManager Windows paste routing", () => {
     expect(spawned).toHaveBeenNthCalledWith(2, HELPER_PATH, []);
   });
 
+  test("hands the helper the text over stdin, never as an argument", () => {
+    const manager = new ClipboardManager();
+    const text = "Hej æøå\r\nnæste linje 🎙️";
+    const written: Buffer[] = [];
+    const stdin = { on: vi.fn(), end: vi.fn((chunk?: Buffer) => chunk && written.push(chunk)) };
+    const spawned = vi
+      .spyOn(manager, "_spawnFastPaste")
+      .mockImplementation(() => ({ on() {}, stdin, stdout: null, stderr: null }) as never);
+    vi.useFakeTimers();
+    try {
+      void manager.pasteWithFastPaste(HELPER_PATH, { text: "before" }, { text, sendEnter: true });
+      vi.advanceTimersByTime(50);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(spawned).toHaveBeenCalledWith(HELPER_PATH, ["--text-stdin", "--send-enter"]);
+    expect(JSON.stringify(spawned.mock.calls)).not.toContain("æøå");
+    expect(stdin.end).toHaveBeenCalledTimes(1);
+    expect(Buffer.concat(written).toString("utf8")).toBe(text);
+    // A helper that exits before reading closes the pipe; that must not throw.
+    expect(stdin.on).toHaveBeenCalledWith("error", expect.any(Function));
+  });
+
+  test("a helper that closed its stdin early does not take the paste down", async () => {
+    const { EventEmitter } = await import("node:events");
+    const manager = new ClipboardManager();
+    manager.pasteDiagnostics.record = vi.fn();
+    const stdin = Object.assign(new EventEmitter(), {
+      end: vi.fn(() => {
+        stdin.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+      }),
+    });
+    const child = Object.assign(new EventEmitter(), {
+      stdin,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    });
+    vi.spyOn(manager, "_spawnFastPaste").mockReturnValue(child as never);
+
+    const pending = manager.pasteWithFastPaste(HELPER_PATH, { text: "before" }, { text: "x" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    child.stderr.emit("data", Buffer.from("no foreground window"));
+    child.emit("close", 2);
+
+    await expect(pending).rejects.toThrow("exited with code 2");
+  });
+
+  test("times each of the helper's own stages for the paste timing line", async () => {
+    const { EventEmitter } = await import("node:events");
+    const manager = new ClipboardManager();
+    manager.pasteDiagnostics.record = vi.fn();
+    const child = Object.assign(new EventEmitter(), {
+      stdin: { on() {}, end() {} },
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    });
+    vi.spyOn(manager, "_spawnFastPaste").mockReturnValue(child as never);
+    const marks: Record<string, number> = {};
+
+    const pending = manager.pasteWithFastPaste(HELPER_PATH, {}, { text: "x", marks });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const stage of ["started", "clipboard", "accessibility", "input", "dispatched"]) {
+      child.stderr.emit("data", Buffer.from(`PT_PASTE_STAGE ${stage}\r\n`));
+    }
+    child.emit("close", 1);
+    await expect(pending).rejects.toThrow();
+
+    for (const stage of ["started", "clipboard", "accessibility", "input", "dispatched"]) {
+      expect(marks[`helper:${stage}`], stage).toBeGreaterThanOrEqual(marks.helperStarted);
+    }
+    expect(marks.ctrlVSent).toBeGreaterThanOrEqual(marks["helper:dispatched"]);
+  });
+
+  test("pasteText gives the Windows helper the text it pastes", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const vm = await import("node:vm");
+    const { createRequire } = await import("node:module");
+    const filename = path.resolve("src/helpers/clipboard.js");
+    const requireHelper = createRequire(filename);
+    const clipboard = {
+      read: async () => [],
+      readText: async () => "",
+      writeText: vi.fn(async () => {}),
+      write: vi.fn(async () => {}),
+    };
+    const module = { exports: undefined as any };
+    vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+      module,
+      __dirname: path.dirname(filename),
+      setTimeout,
+      clearTimeout,
+      console,
+      Buffer,
+      process: { platform: "win32", env: {} },
+      require: (name: string) =>
+        name === "electron" ? { clipboard, ClipboardItem: class {}, app: {} } : requireHelper(name),
+    });
+    const manager = new module.exports();
+    const pasteWindows = vi
+      .spyOn(manager, "pasteWindows")
+      .mockResolvedValue({ delivered: true } as never);
+
+    await manager.pasteText("dictated text");
+
+    // The clipboard is written first, as before; the helper gets the same text.
+    expect(clipboard.writeText).toHaveBeenCalledWith("dictated text");
+    expect(pasteWindows.mock.calls[0][1]).toMatchObject({ text: "dictated text" });
+  });
+
   test("reports an Enter the helper pressed on a target it could not read", async () => {
     const manager = new ClipboardManager();
     vi.spyOn(manager, "getFastPastePath").mockReturnValue(HELPER_PATH);

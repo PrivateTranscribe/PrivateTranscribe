@@ -33,6 +33,14 @@ describe("windows-fast-paste source contract", () => {
     expect(helperSource).toContain("return watchedTheSameField ? EvidenceAbsent : EvidenceNone;");
   });
 
+  test("compares against the text on stdin and falls back to the clipboard", () => {
+    expect(helperSource).toContain(
+      "string clipboardText = textOnStdin ? ReadStdinWithDeadline() : null;"
+    );
+    expect(helperSource).toContain("clipboardText = ReadClipboardWithDeadline(ReadClipboardText);");
+    expect(helperSource).toContain("new UTF8Encoding(false, false)");
+  });
+
   test("reads the focused text through TextPattern before ValuePattern", () => {
     const textPatternAt = helperSource.indexOf("TryGetCurrentPattern(TextPattern.Pattern");
     const valuePatternAt = helperSource.indexOf("TryGetCurrentPattern(ValuePattern.Pattern");
@@ -62,6 +70,31 @@ describe.runIf(helperPath)("windows-fast-paste.exe", () => {
     expect(parsed.dispatched).toBe(false);
     expect(typeof parsed.isTerminal).toBe("boolean");
     expect(typeof parsed.windowClass).toBe("string");
+  });
+
+  // The app sends the text over stdin so the helper need not read the
+  // clipboard back. A wrong decode would still paste (Ctrl+V reads the
+  // clipboard) but would compare the wrong text, so every paste would read as
+  // missing. --detect-only reports the length and a checksum, never the text.
+  test("decodes the text on stdin as UTF-8, exactly", () => {
+    const text = "Hej æøå ÆØÅ\r\nnæste linje\n– “citat” 🎙️ slut";
+    const result = spawnSync(helperPath as string, ["--detect-only", "--text-stdin"], {
+      input: Buffer.from(text, "utf8"),
+      encoding: "utf8",
+      timeout: 5000,
+      windowsHide: true,
+    });
+    let checksum = 2166136261;
+    for (let index = 0; index < text.length; index++) {
+      checksum ^= text.charCodeAt(index);
+      checksum = Math.imul(checksum, 16777619) >>> 0;
+    }
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.trim())).toEqual({
+      stdinLength: text.length,
+      stdinChecksum: checksum,
+    });
   });
 
   test("never reports the window title", () => {
