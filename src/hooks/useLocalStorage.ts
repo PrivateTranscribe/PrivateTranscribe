@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 
-const LOCAL_STORAGE_CHANGE_EVENT = "privatetranscribe-local-storage-change";
+/** Fired in a window when its own code saves a value; other windows get "storage". */
+export const LOCAL_STORAGE_CHANGE_EVENT = "privatetranscribe-local-storage-change";
 
 type LocalStorageChangeDetail = {
   key: string;

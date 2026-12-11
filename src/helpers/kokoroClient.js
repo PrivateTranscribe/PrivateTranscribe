@@ -147,6 +147,25 @@ class KokoroClient {
       }
     }
 
+    // The newest interactive synth on a channel is the one the listener waits
+    // on: four fast skips leave three sentences nobody is waiting for. They
+    // stay queued as lookahead, so their callers still get audio, but no
+    // longer run ahead of the sentence wanted now. Only within one epoch: a
+    // newer read already drops the old one's queue, and a lower epoch is a
+    // recreated player whose work keeps its order.
+    if (kind === "interactive") {
+      for (const job of this.queue) {
+        if (
+          job.op === "synth" &&
+          job.chan === chan &&
+          job.epoch === epoch &&
+          job.kind === "interactive"
+        ) {
+          job.kind = "prefetch";
+        }
+      }
+    }
+
     return this._enqueue(
       "synth",
       { text, options: { voice, speed, withWordTimings } },

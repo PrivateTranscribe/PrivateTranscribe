@@ -87,6 +87,119 @@ test("cloud cleanup shows result, timing, errors and preserves its custom prompt
   await page.keyboard.press("Escape");
 });
 
+test("a profile saved with a shut-down OpenAI model cleans text again after launch", async ({
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(180_000);
+  // What a user who picked GPT-5 Mini before OpenAI shut it down on
+  // 11 December 2026 has on disk.
+  await unlockTesterAccess(controlPanel);
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("useReasoningModel", "true");
+    localStorage.setItem("reasoningProvider", "openai");
+    localStorage.setItem("reasoningModel", "gpt-5-mini");
+    localStorage.setItem("openaiApiKey", "e2e-fake-key");
+  });
+
+  const { electronApp, controlPanel: page } = await relaunchElectronApp();
+  await electronApp.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("get-openai-key");
+    ipcMain.handle("get-openai-key", () => "e2e-fake-key");
+  });
+  expect(await page.evaluate(() => localStorage.getItem("reasoningModel"))).toBe("gpt-6-luna");
+  // Users pay with their own key, so the move is said once, by name.
+  await expect(page.getByText("AI cleanup now uses GPT-6 Luna")).toBeVisible();
+  await expect(
+    page.getByText(
+      "OpenAI retired GPT-5 Mini, so PrivateTranscribe switched to GPT-6 Luna. You can choose another model in AI Enhancement."
+    )
+  ).toBeVisible();
+  await capture(page, "retired-model-notice");
+  expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBeNull();
+
+  // The Control Panel starts minimised, or hidden in the tray, and its page
+  // still reports "visible" there, so a toast would time out unseen. A move
+  // made while it is off screen waits until the window is shown.
+  const notice = "Cloud transcription now uses GPT Transcribe";
+  const queue = JSON.stringify([
+    { setting: "transcription", fromName: "Whisper", toName: "GPT Transcribe" },
+  ]);
+  const panelWindow = (action: "minimize" | "hide") =>
+    electronApp.evaluate(({ BrowserWindow }, act) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes("panel=true")
+      );
+      win?.[act]();
+    }, action);
+  for (const action of ["minimize", "hide"] as const) {
+    await panelWindow(action);
+    // Written as this window's hourly check writes it.
+    await page.evaluate((value) => {
+      localStorage.setItem("retiredModelNotices", value);
+      window.dispatchEvent(
+        new CustomEvent("privatetranscribe-local-storage-change", {
+          detail: { key: "retiredModelNotices", value },
+        })
+      );
+    }, queue);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBe(queue);
+    await expect(page.getByText(notice)).toHaveCount(0);
+
+    await page.evaluate(() => window.electronAPI.openControlPanel());
+    await expect(page.getByText(notice)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("retiredModelNotices"))).toBeNull();
+    await page.getByText(notice).waitFor({ state: "detached", timeout: 20_000 });
+  }
+
+  // Stands in for api.openai.com, which refuses a model it has shut down.
+  await page.evaluate(() => {
+    (window as any).__cleanupRequests = [];
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input).startsWith("https://api.openai.com/v1/")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        (window as any).__cleanupRequests.push(body);
+        if (body.model !== "gpt-6-luna")
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: `The model \`${body.model}\` does not exist or you do not have access to it.`,
+                code: "model_not_found",
+              },
+            }),
+            { status: 404 }
+          );
+        return new Response(JSON.stringify({ output_text: "Send the draft on Thursday." }), {
+          status: 200,
+        });
+      }
+      return fetchOriginal(input, init);
+    };
+  });
+
+  await page.getByRole("button", { name: "AI Enhancement", exact: true }).click();
+  await expect(page.getByText("GPT-6 Luna", { exact: true }).first()).toBeVisible();
+  await page.getByRole("textbox", { name: "Text to clean up" }).fill("send the draft on thursday");
+  await page.getByRole("button", { name: "Try cleanup", exact: true }).click();
+  await expect(page.getByTestId("cleanup-result")).toHaveText("Send the draft on Thursday.");
+  await capture(page, "retired-model-moved");
+
+  const requests = await page.evaluate(() => (window as any).__cleanupRequests);
+  expect(requests.map((request: { model: string }) => request.model)).toEqual(["gpt-6-luna"]);
+  expect(requests[0].reasoning).toEqual({ effort: "none" });
+  expect(requests[0].temperature).toBeUndefined();
+
+  await disclosure(page, "Change model or provider").click();
+  await page.getByRole("combobox", { name: "Cloud cleanup model" }).click();
+  await expect(page.getByRole("option", { name: "GPT-6 Luna" })).toBeVisible();
+  await expect(page.getByRole("option", { name: /GPT-5 (Mini|Nano)|GPT-4\.1 Nano/ })).toHaveCount(
+    0
+  );
+  await page.keyboard.press("Escape");
+});
+
 test("local setup downloads the suggested model, tests it and keeps alternatives available", async ({
   controlPanel: page,
   electronApp,

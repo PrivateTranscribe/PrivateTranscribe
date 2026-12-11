@@ -615,6 +615,8 @@ class IPCHandlers {
       return { success: true };
     });
 
+    ipcMain.handle("is-control-panel-shown", () => this.windowManager.isControlPanelShown());
+
     ipcMain.handle("set-main-window-interactivity", (event, shouldCapture) => {
       this.windowManager.setMainWindowInteractivity(Boolean(shouldCapture));
       return { success: true };

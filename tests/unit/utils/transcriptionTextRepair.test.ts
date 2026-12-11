@@ -53,4 +53,50 @@ describe("transcription text repair", () => {
       "et vildt reservat i syd"
     );
   });
+
+  // #154: the engine capitalises every sentence start, so that capital alone
+  // is not evidence of a split name.
+  it("does not join ordinary words whose only capital starts the sentence", () => {
+    expect(repairSplitDictionaryTerms("Fisk er sundt.", ["Fisker"])).toBe("Fisk er sundt.");
+    expect(repairSplitDictionaryTerms("Heat her soup first.", ["Heather"])).toBe(
+      "Heat her soup first."
+    );
+    expect(repairSplitDictionaryTerms("Ja. Fisk er sundt.", ["Fisker"])).toBe("Ja. Fisk er sundt.");
+    expect(repairSplitDictionaryTerms('Han sagde: "Fisk er sundt."', ["Fisker"])).toBe(
+      'Han sagde: "Fisk er sundt."'
+    );
+  });
+
+  it("still joins a split name at a sentence start when a later capital shows it", () => {
+    expect(repairSplitDictionaryTerms("OpenC ode is great.", ["OpenCode"])).toBe(
+      "OpenCode is great."
+    );
+    expect(repairSplitDictionaryTerms("Pri vate Trans cribe works.", ["PrivateTranscribe"])).toBe(
+      "PrivateTranscribe works."
+    );
+  });
+
+  it("does not join after a list dash, a bullet or a Danish quote", () => {
+    expect(repairSplitDictionaryTerms("- Fisk er sundt", ["Fisker"])).toBe("- Fisk er sundt");
+    expect(repairSplitDictionaryTerms("• Fisk er sundt", ["Fisker"])).toBe("• Fisk er sundt");
+    expect(repairSplitDictionaryTerms("»Fisk er sundt«", ["Fisker"])).toBe("»Fisk er sundt«");
+    expect(repairSplitDictionaryTerms("Han sagde: „Fisk er sundt“", ["Fisker"])).toBe(
+      "Han sagde: „Fisk er sundt“"
+    );
+  });
+
+  // Rule 3 of #154: a term with an inner capital was saved for that exact
+  // spelling, so the sentence-start discount does not apply to it.
+  it("still joins a term with an inner capital at a sentence start", () => {
+    expect(repairSplitDictionaryTerms("Mac book is nice", ["MacBook"])).toBe("MacBook is nice");
+    expect(repairSplitDictionaryTerms("Private transcribe virker", ["PrivateTranscribe"])).toBe(
+      "PrivateTranscribe virker"
+    );
+  });
+
+  it("still joins a capitalised split inside a sentence", () => {
+    expect(repairSplitDictionaryTerms("I spoke to Fisk Er today", ["Fisker"])).toBe(
+      "I spoke to Fisker today"
+    );
+  });
 });

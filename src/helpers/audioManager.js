@@ -14,6 +14,7 @@ import { isValidApiUrl } from "./urlValidation";
 import { resolveTranscriptionLanguage } from "../utils/languageCompat";
 import { readSpokenLanguages } from "../utils/spokenLanguages";
 import { repairSplitDictionaryTerms } from "../utils/transcriptionTextRepair";
+import { keepsEngineCasing, ordinaryWordsFor } from "../utils/ordinaryWords";
 import { assessTranscriptionCompleteness } from "../utils/transcriptionCompleteness";
 import { getSharedAudioContext } from "../utils/sharedAudioContext";
 import { frameRmsLevels, summarizeSpeechLevels } from "../utils/speechPresence";
@@ -1070,6 +1071,7 @@ class AudioManager {
       sessionId: state.sessionId,
       attempts: 0,
       trimTrailingSilence: options.trimTrailingSilence === true,
+      finalChunk: options.finalChunk === true,
     };
 
     state.queue.push(item);
@@ -1169,7 +1171,8 @@ class AudioManager {
       this.enqueueLongSessionChunk(
         new Blob(segment.chunks, { type: segment.recorder.mimeType || this.recordingMimeType }),
         durationMs,
-        { trimTrailingSilence: true }
+        // The segment that is not followed by another ends the dictation.
+        { trimTrailingSilence: true, finalChunk: !shouldRestart }
       );
     }
 
@@ -1515,6 +1518,7 @@ class AudioManager {
             skipOptimization: true,
             chunkIndex: item.index,
             trimTrailingSilence: item.trimTrailingSilence,
+            finalChunk: item.finalChunk,
             lockedLanguage: state.detectedLanguage,
             smartContextCapture: state.smartContextCapture,
           });
@@ -1648,6 +1652,7 @@ class AudioManager {
           skipOptimization: true,
           chunkIndex: item.index,
           trimTrailingSilence: item.trimTrailingSilence,
+          finalChunk: item.finalChunk,
           lockedLanguage: state.detectedLanguage,
           smartContextCapture: state.smartContextCapture,
         });
@@ -2732,6 +2737,7 @@ class AudioManager {
       };
       if (metadata?.source === "long-session") {
         options.longSessionChunk = true;
+        options.longSessionFinalChunk = metadata.finalChunk === true;
         options.trimTrailingSilence = metadata.trimTrailingSilence === true;
       } else if (!metadata?.fileMode) {
         // Every dictation ends with silence — the speaker stops talking before
@@ -3474,7 +3480,11 @@ class AudioManager {
       if (repairWords.length === 0) return text;
 
       let result = repairSplitDictionaryTerms(text, repairWords);
+      const ordinaryWords = ordinaryWordsFor(readSpokenLanguages());
       for (const word of repairWords) {
+        // A saved name that is also an ordinary word ("Hans", Danish "his")
+        // keeps the engine's casing; see keepsEngineCasing (#154).
+        if (keepsEngineCasing(word, ordinaryWords)) continue;
         // Escape special regex chars in the dictionary word, then match whole-word, case-insensitive.
         // \b only knows ASCII letters, so the edges check Unicode letters: "Østerbro" matches,
         // and "Øl" stays out of "tuborgøl".

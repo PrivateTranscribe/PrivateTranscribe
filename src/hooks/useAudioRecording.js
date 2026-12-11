@@ -10,6 +10,7 @@ import {
 import { isFeatureUnlocked } from "../utils/betaFeatures";
 import { areExperimentalFeaturesEnabled, isAgentModeActive } from "../utils/experimentalFeatures";
 import { deliverDictation } from "../utils/dictationDelivery";
+import { readSpokenLanguages } from "../utils/spokenLanguages";
 import { formatHotkeyLabel, readStoredHotkey } from "../utils/hotkeys";
 
 const openSpeechModelSettings = () => {
@@ -437,7 +438,12 @@ export const useAudioRecording = (toast, options = {}) => {
             const corrections = isBetaFeatureUnlocked("correction-memory")
               ? await window.electronAPI?.getCorrectionMemory?.(200)
               : [];
-            text = snapTranscript({ transcript: rawText, dictionaryWords, corrections });
+            text = snapTranscript({
+              transcript: rawText,
+              dictionaryWords,
+              corrections,
+              languages: readSpokenLanguages(),
+            });
           }
         } catch {
           // Non-fatal: snapping is best-effort.

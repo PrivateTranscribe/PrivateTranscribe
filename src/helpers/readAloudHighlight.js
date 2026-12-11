@@ -41,6 +41,17 @@ const COMMAND_TIMEOUT_MS = 4000;
 /** Delay after a completed geometry request. Requests never overlap. */
 const TRACK_INTERVAL_MS = 50;
 /**
+ * A sentence the source does not show is looked for again, fast at first
+ * since its text often appears a moment later, then less and less often.
+ */
+const FAST_LOCATE_RETRIES = 5;
+const MAX_LOCATE_RETRY_MS = 2000;
+
+function locateRetryDelay(misses) {
+  if (misses <= FAST_LOCATE_RETRIES) return TRACK_INTERVAL_MS;
+  return Math.min(TRACK_INTERVAL_MS * 2 ** (misses - FAST_LOCATE_RETRIES), MAX_LOCATE_RETRY_MS);
+}
+/**
  * How often the highlight retakes its place above the source window. The
  * source jumps above it whenever it is activated; this bounds how long the
  * highlight stays hidden under it.
@@ -166,6 +177,8 @@ class ReadAloudHighlight {
     this.generation = 0;
     this.target = null;
     this.workerTargetKey = "";
+    /** Failed lookups in a row for the sentence `key`. */
+    this.locateMisses = { key: "", count: 0 };
     this.refreshing = false;
     this.wordGeometry = null;
     /** `{ hwnd, topmost }` of the window the anchored text lives in. */
@@ -350,6 +363,7 @@ class ReadAloudHighlight {
     const generation = ++this.generation;
     this.target = null;
     this.workerTargetKey = "";
+    this.locateMisses = { key: "", count: 0 };
     this.wordGeometry = null;
     this.sourceWindow = null;
     this.stopTracking();
@@ -416,6 +430,7 @@ class ReadAloudHighlight {
       key: JSON.stringify({ index, sentence }),
       payload,
       silent: preparing || word === null,
+      paused: status === "paused",
     };
     this.target = target;
     if (target.silent) this.hide();
@@ -428,6 +443,15 @@ class ReadAloudHighlight {
     }
     if (generation !== this.generation || this.target !== target) return;
     this.lastIndex = index;
+    // A sentence that was not found is looked for on the back-off timer, not
+    // on every spoken word, and not at all while the read is paused.
+    if (this.workerTargetKey !== target.key && this.locateMisses.key === target.key) {
+      if (target.paused) {
+        this.stopTracking();
+        return;
+      }
+      if (this.locateMisses.count >= FAST_LOCATE_RETRIES && this.trackTimer) return;
+    }
     this.stopTracking();
     await this.refresh();
   }
@@ -451,6 +475,13 @@ class ReadAloudHighlight {
         reply.startsWith("WORDS ") || reply.startsWith("RECTS ") || reply === "NONE off-screen"
           ? target.key
           : "";
+      if (command !== "rects") {
+        const missed = this.workerTargetKey !== target.key;
+        const earlier = this.locateMisses.key === target.key ? this.locateMisses.count : 0;
+        this.locateMisses = missed
+          ? { key: target.key, count: earlier + 1 }
+          : { key: "", count: 0 };
+      }
       if (this.target?.key === target.key) this.applyReply(reply);
     } finally {
       this.refreshing = false;
@@ -512,10 +543,17 @@ class ReadAloudHighlight {
   /** Re-measure cached word ranges, even while the source text is offscreen. */
   startTracking() {
     if (this.trackTimer) return;
+    let delay = TRACK_INTERVAL_MS;
+    const target = this.target;
+    if (target && this.workerTargetKey !== target.key && this.locateMisses.key === target.key) {
+      // Rest while paused; onSentence looks again when the read resumes.
+      if (target.paused) return;
+      delay = locateRetryDelay(this.locateMisses.count);
+    }
     this.trackTimer = setTimeout(() => {
       this.trackTimer = null;
       void this.refresh();
-    }, TRACK_INTERVAL_MS);
+    }, delay);
   }
 
   stopTracking() {
@@ -653,6 +691,7 @@ class ReadAloudHighlight {
     this.generation++;
     this.target = null;
     this.workerTargetKey = "";
+    this.locateMisses = { key: "", count: 0 };
     this.wordGeometry = null;
     this.sourceWindow = null;
     this.stopTracking();

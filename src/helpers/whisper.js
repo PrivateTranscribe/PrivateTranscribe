@@ -452,6 +452,7 @@ class WhisperManager {
         diarize: options.diarize === true,
         vad: options.vad === true,
         longSessionChunk: options.longSessionChunk === true,
+        longSessionFinalChunk: options.longSessionFinalChunk === true,
         trimTrailingSilence: options.trimTrailingSilence === true,
         onProgress: options.onProgress,
         signal: options.signal,

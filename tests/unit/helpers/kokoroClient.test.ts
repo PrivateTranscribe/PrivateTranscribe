@@ -149,6 +149,34 @@ describe("KokoroClient queue", () => {
     await expect(lookahead).resolves.toBe("lookahead-audio");
   });
 
+  it("runs the newest interactive synth on a channel before older ones it supersedes", async () => {
+    vi.useFakeTimers();
+    const { client } = await loadClient();
+    const options = { channel: "readaloud", epoch: 1 };
+
+    // Four fast skips: the first is in the engine, three wait behind it.
+    const jobs = ["one", "two", "three", "four"].map((text) => client.synthesize(text, options));
+    // Another channel's waiting sentence is not superseded by these.
+    const converse = client.synthesize("reply", { channel: "converse", epoch: 1 });
+    const child = children[0];
+
+    child.reply("one-audio");
+    await jobs[0];
+    child.reply("four-audio");
+    await jobs[3];
+    child.reply("reply-audio");
+    await converse;
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "four", "reply"]);
+
+    // The skipped-over sentences still get their audio, as lookahead.
+    await vi.advanceTimersByTimeAsync(400);
+    child.reply("two-audio");
+    await expect(jobs[1]).resolves.toBe("two-audio");
+    child.reply("three-audio");
+    await expect(jobs[2]).resolves.toBe("three-audio");
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "four", "reply", "two", "three"]);
+  });
+
   it("holds a prefetch synth for the hold window before it may start", async () => {
     vi.useFakeTimers();
     const { client, PREFETCH_HOLD_MS } = await loadClient();

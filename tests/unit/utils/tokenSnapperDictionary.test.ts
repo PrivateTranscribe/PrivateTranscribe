@@ -101,3 +101,88 @@ describe("snapTranscript correction targets", () => {
     expect(snapTranscript({ transcript, corrections: confirmed(source, target) })).toBe(expected);
   });
 });
+
+// #154: a saved plain name that is also an ordinary word rewrote normal
+// sentences. The rule lives on snapTranscript in src/utils/tokenSnapper.js.
+describe("snapTranscript saved names that are also ordinary words", () => {
+  const snapIn = (transcript: string, dictionaryWords: string[], languages?: string[]) =>
+    snapTranscript({ transcript, dictionaryWords, languages });
+
+  it("leaves Danish 'hans' as dictated when Hans is saved", () => {
+    expect(snapIn("hans bil er rød og hans hus er stort", ["Hans"], ["da"])).toBe(
+      "hans bil er rød og hans hus er stort"
+    );
+  });
+
+  it("leaves English 'will' and 'mark' as dictated when Will and Mark are saved", () => {
+    expect(snapIn("I will mark the task", ["Mark", "Will"], ["en"])).toBe("I will mark the task");
+  });
+
+  it("keeps the engine's capital on a name the engine capitalised", () => {
+    expect(snapIn("Hans kommer i morgen, og hans bil er rød", ["Hans"], ["da"])).toBe(
+      "Hans kommer i morgen, og hans bil er rød"
+    );
+  });
+
+  it("still capitalises a saved name that is not an ordinary word", () => {
+    expect(snapIn("ring til søren nu", ["Søren"], ["da"])).toBe("ring til Søren nu");
+    expect(snapIn("ask peter and john", ["Peter", "John"], ["en"])).toBe("ask Peter and John");
+  });
+
+  it("decides by the languages the user dictates in", () => {
+    // "hans" is ordinary in Danish only, so an English-only user still gets the name.
+    expect(snapIn("hans is coming", ["Hans"], ["en"])).toBe("Hans is coming");
+    // "will" is ordinary in English only.
+    expect(snapIn("ring til will", ["Will"], ["da"])).toBe("ring til Will");
+    expect(snapIn("I will go", ["Will"], ["da", "en"])).toBe("I will go");
+  });
+
+  it("uses every built-in list when no dictation language is known", () => {
+    expect(snapIn("hans bil", ["Hans"])).toBe("hans bil");
+    expect(snapIn("I will go", ["Will"], [])).toBe("I will go");
+  });
+
+  it("capitalises as before for a spoken language that has no list", () => {
+    expect(snapIn("frag max morgen", ["Max"], ["de"])).toBe("frag Max morgen");
+  });
+
+  it("leaves English 'else' and 'who' as dictated when Else and WHO are saved", () => {
+    expect(snapIn("what else do we need", ["Else"], ["en"])).toBe("what else do we need");
+    expect(snapIn("who is coming", ["WHO"], ["en"])).toBe("who is coming");
+  });
+
+  it("leaves 'it' as dictated when the acronym IT is saved", () => {
+    expect(snapIn("it is late", ["IT"], ["en"])).toBe("it is late");
+  });
+
+  it("keeps whatever casing the engine gave 'the IT department'", () => {
+    expect(snapIn("the IT department", ["IT"], ["en"])).toBe("the IT department");
+    expect(snapIn("tell us about the it department", ["IT", "US"], ["en"])).toBe(
+      "tell us about the it department"
+    );
+  });
+
+  it("still snaps an acronym that is not an ordinary word", () => {
+    expect(snapIn("the http server", ["HTTP"], ["en"])).toBe("the HTTP server");
+  });
+
+  // Decision, not an oversight: a word with an inner capital or several spoken
+  // words is saved to get exactly that spelling, so its spoken form snaps even
+  // when it is made of ordinary words.
+  it("by decision still snaps OpenCode from 'open code', which is ordinary words", () => {
+    expect(snapIn("I will open code review now", ["OpenCode"], ["en"])).toBe(
+      "I will OpenCode review now"
+    );
+  });
+
+  it("leaves confirmed spelling repairs to a saved name untouched", () => {
+    expect(
+      snapTranscript({
+        transcript: "hans bil og søran",
+        dictionaryWords: ["Hans", "Søren"],
+        corrections: [{ source: "søran", target: "Søren", confirmed: true }],
+        languages: ["da"],
+      })
+    ).toBe("hans bil og Søren");
+  });
+});

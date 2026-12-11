@@ -31,7 +31,7 @@ import { buildQuickLanguageCodes, readSpokenLanguages } from "./utils/spokenLang
 import { DEFAULT_READ_ALOUD_HOTKEY } from "./utils/hotkeys";
 import { readStoredReadAloudSpeed } from "./utils/readAloudSpeed";
 import { getHotkeyListenerNotice } from "./utils/hotkeyListenerNotice";
-import { describeEngineFallback } from "./utils/gpuSetupMessages";
+import { describeEngineFallback, GPU_ENGINE_ON_CPU_NOTICE } from "./utils/gpuSetupMessages";
 import { VOICE_STORAGE_KEY, readStoredVoiceId } from "./models/kokoroVoices";
 
 const OVERLAY_SNOOZE_DURATION_MS = 60 * 60 * 1000;
@@ -1046,6 +1046,8 @@ export default function App() {
           description: "The CUDA engine started successfully and is back in use.",
           duration: 5000,
         });
+      } else if (data?.gpuEngineOnCpu) {
+        toast({ ...GPU_ENGINE_ON_CPU_NOTICE, duration: 10000 });
       }
     });
     return () => unsubscribe?.();
