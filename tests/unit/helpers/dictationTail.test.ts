@@ -49,9 +49,24 @@ describe("cleanDictationTail", () => {
     ["cleanup", 1.0],
   ] as const;
   const OFFSETS = [0, 0.2, 0.45];
+  // Spoken dictations whose quiet last sentence the detector missed. Missed
+  // real words started 0.04 to 0.21 s after its speech end (15 of 15).
+  const SAID = [
+    [" Thanks for the report.", " Transcribed by Sarah Jensen."],
+    [" Musik av Benny Andersson.", " Text av Björn Ulvaeus."],
+    [" I'll send the video tonight.", " Text av Bo."],
+    [" I'll send the video tonight.", " Subs by Ann."],
+  ] as const;
 
   describe.each(MODES)("in %s mode (%s s after the speech end)", (_mode, pad) => {
-    test.each(OFFSETS)("drops a credit-shaped segment at +%s s after a sentence", (offset) => {
+    describe.each([0.04, 0.21])("a missed last sentence at +%s s", (offset) => {
+      test.each(SAID)("keeps %s + %s", (head, tail) => {
+        const audio = geometry(pad, offset, head, tail);
+        expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
+      });
+    });
+
+    test.each([0.3, 0.45])("drops an unlisted credit at +%s s after a sentence", (offset) => {
       const audio = geometry(
         pad,
         offset,
@@ -60,6 +75,18 @@ describe("cleanDictationTail", () => {
       );
       expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).result.text).toBe(
         " Thanks for the report.\n"
+      );
+    });
+
+    describe.each([0, 0.1])("a known credit at +%s s", (offset) => {
+      test.each([" Thanks for the report.", " Det er fint for mig"])(
+        "is dropped after%s",
+        (head) => {
+          const audio = geometry(pad, offset, head, " Danske tekster af Nicolai Winther.");
+          expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).result.text).toBe(
+            `${head}\n`
+          );
+        }
       );
     });
 
@@ -83,6 +110,15 @@ describe("cleanDictationTail", () => {
       ]);
       expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
     });
+  });
+
+  test("keeps a credit-shaped segment that starts within the margin after the speech end", () => {
+    // Real words the detector missed started 0.04 to 0.21 s after its end.
+    const close = response([
+      [0, 3.2, " Thanks for the report."],
+      [3.6, 5.0, " Transcribed by Sarah Jensen."],
+    ]);
+    expect(cleanDictationTail(close, { speechEndSeconds: 3.4 }).dropped).toBeNull();
   });
 
   test.each([

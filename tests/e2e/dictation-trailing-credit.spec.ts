@@ -112,25 +112,28 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
 
     // Each answer below is what whisper-server sends back, shaped like its
     // verbose_json: segment texts open with a space, the text breaks lines.
-    const answers: Array<(seconds: number) => Array<[number, string]>> = [
-      // A known credit as its own segment, over the padding after speech.
-      (seconds) => [
+    // Late segments are stamped from the speech end the app logged for this
+    // dictation, not from the audio length, which moves with the fake mic's
+    // loop. A known credit needs no margin; any other credit 0.3 s.
+    const answers: Array<(speechEnd: number) => Array<[number, string]>> = [
+      // A known credit as its own segment, just after the speech end.
+      (speechEnd) => [
         [0, ` ${SPOKEN}`],
-        [seconds - 0.2, " Danske tekster af Nicolai Winther."],
+        [speechEnd + 0.1, " Danske tekster af Nicolai Winther."],
       ],
       // A known credit inside the last segment, after a full stop.
       () => [[0, ` ${SPOKEN} Subtitles by the Amara.org community`]],
       // The same words before real speech are speech, and stay.
       () => [[0, ` Danske tekster af Nicolai Winther. ${SPOKEN}`]],
       // A real word the speech detector missed, placed after the speech end.
-      (seconds) => [
+      (speechEnd) => [
         [0, ` ${SPOKEN}`],
-        [seconds - 0.2, " Okay."],
+        [speechEnd + 0.1, " Okay."],
       ],
-      // A credit no list knows, over the padding after speech.
-      (seconds) => [
+      // A credit no list knows, past the margin after the speech end.
+      (speechEnd) => [
         [0, ` ${SPOKEN}`],
-        [seconds - 0.2, " Transcribed by Sarah Jensen."],
+        [speechEnd + 0.4, " Transcribed by Sarah Jensen."],
       ],
       // The same sentence inside the last segment could have been said.
       () => [[0, ` ${SPOKEN} Transcribed by Sarah Jensen.`]],
@@ -155,15 +158,26 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       ],
       // The French Amara.org line with a typographic apostrophe.
       () => [[0, " Cliquez-vous sur les sous-titres et abonnez-vous à la chaîne d’Amara.org."]],
+      // The same unlisted credit inside the margin could be a quiet last
+      // sentence the detector missed, and stays.
+      (speechEnd) => [
+        [0, ` ${SPOKEN}`],
+        [speechEnd + 0.1, " Transcribed by Sarah Jensen."],
+      ],
     ];
     const DROPPED_ANSWERS = new Set([7, 8, 9, 10, 11]);
     let answerIndex = 0;
-    const engine = await startStubServer((request, reply) => {
+    const engine = await startStubServer(async (request, reply) => {
       if (request.method !== "POST") return reply.json({ status: "ok" });
       const seconds = postedSeconds(request.body);
-      const segments = answers[answerIndex](seconds).map(([start, text]) => ({
+      const prepared = (await readMainLog(electronApp)).filter(
+        (line) => line.message === "Prepared dictation speech"
+      );
+      const speechEnd = Number(JSON.parse(prepared.at(-1)?.detail || "{}").speechEndSeconds);
+      if (!Number.isFinite(speechEnd)) throw new Error("no speech end logged for this dictation");
+      const segments = answers[answerIndex](speechEnd).map(([start, text]) => ({
         start,
-        end: Math.min(seconds, start + 3),
+        end: Math.max(start, Math.min(seconds, start + 3)),
         text,
       }));
       reply.json({
@@ -244,6 +258,7 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
     for (const answer of DROPPED_ANSWERS) {
       expect(results[answer]).toMatchObject({ answer, historyCount: 8, newPastes: 0 });
     }
+    expect(results[12]).toMatchObject({ text: `${SPOKEN} Transcribed by Sarah Jensen.` });
   });
 });
 
