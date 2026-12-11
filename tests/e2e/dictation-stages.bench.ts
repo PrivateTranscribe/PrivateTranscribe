@@ -59,7 +59,7 @@ const CPU_DISTURBED_PERCENT = Number(env.PT_BENCH_CPU_DISTURBED || CPU_BUSY_PERC
 // A run is also set aside when Windows' own background processes
 // (WINDOWS_BACKGROUND) used more than this between key release and paste: the
 // run was disturbed, whoever made Windows that busy.
-const WINDOWS_DISTURBED_PERCENT = Number(env.PT_BENCH_WINDOWS_DISTURBED || 30);
+const WINDOWS_DISTURBED_PERCENT = Number(env.PT_BENCH_WINDOWS_DISTURBED || 10);
 const QUIET_SECONDS = 3;
 // The length of the CPU sample the script takes before it measures.
 const SAMPLE_SECONDS = Number(env.PT_BENCH_SAMPLE_SECONDS || 60);
