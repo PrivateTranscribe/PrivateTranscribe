@@ -1,0 +1,342 @@
+const { spawn } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { withUtf8Bom } = require("./powershellQuote");
+
+/**
+ * One long-lived PowerShell process that has already compiled a C# type, so a
+ * script that uses the type runs in milliseconds instead of paying a new
+ * process and an Add-Type compile every time.
+ *
+ * Both duckers used to start PowerShell and compile their C# on every
+ * dictation and every read, twice: once to lower the volume and once to bring
+ * it back. On this PC that was about 500 ms before the music went quiet (#160).
+ *
+ * The scripts are unchanged. Each call writes its script to its own temp file
+ * and the worker runs that file, exactly as `powershell -File` ran it before,
+ * so every rule a script keeps (the state file is written before any volume
+ * moves) holds the same way. The worker only removes the start-up cost.
+ *
+ * Protocol, one line each way on stdin and stdout:
+ *   <- READY            once, after the C# compiled
+ *   -> RUN <n>          run <body base>.<n>.ps1
+ *   <- ...output...     the script's own output lines
+ *   <- <end marker>     the script finished
+ * The worker leaves when stdin closes, so it never outlives the app.
+ *
+ * Whatever goes wrong with the worker, the caller still gets today's one-shot
+ * path: a worker that will not start sends every call there, and a call marked
+ * `retryOneShot` (a restore, a read) is run there again when the worker dies or
+ * stalls under it. A duck is never retried, because a duck that half ran must
+ * not be applied a second time from the volume it already lowered.
+ */
+
+const WORKER_LOOP = `
+[Console]::Out.WriteLine('READY')
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  if (-not $line.StartsWith('RUN ')) { continue }
+  $script = $BodyBase + '.' + $line.Substring(4).Trim() + '.ps1'
+  try {
+    & $script 2>&1 | ForEach-Object {
+      if ($_ -is [System.Management.Automation.ErrorRecord]) {
+        [Console]::Error.WriteLine($_.ToString())
+      } else {
+        [Console]::Out.WriteLine([string]$_)
+      }
+    }
+  } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+  }
+  [Console]::Out.WriteLine($EndMarker)
+}
+`.trim();
+
+/** The whole worker script: compile the type once, then serve RUN lines. */
+function buildWorkerScript(typeDefinition) {
+  return [
+    "param([string]$BodyBase, [string]$EndMarker)",
+    "$ErrorActionPreference = 'Continue'",
+    // UTF-8 out, so a session id with a non-ASCII path survives the trip.
+    "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)",
+    "try {",
+    'Add-Type -ErrorAction Stop -TypeDefinition @"',
+    typeDefinition,
+    '"@',
+    "} catch {",
+    "  [Console]::Error.WriteLine('Add-Type failed: ' + $_.Exception.Message)",
+    "  exit 3",
+    "}",
+    WORKER_LOOP,
+  ].join("\n");
+}
+
+class PowerShellWorker {
+  /**
+   * @param {object} options
+   * @param {string} options.name          short, file-name safe, distinct per worker
+   * @param {string} options.typeDefinition the C# to compile once
+   * @param {(body: string, opts: {timeoutMs?: number}) => Promise<string>} options.runOneShot
+   *   today's path: a fresh PowerShell for this one script
+   */
+  constructor({
+    name,
+    typeDefinition,
+    runOneShot,
+    logger = console,
+    spawnFn = spawn,
+    fsModule = fs,
+    tmpDir = os.tmpdir(),
+    startTimeoutMs = 15000,
+  }) {
+    this.name = name;
+    this.typeDefinition = typeDefinition;
+    this.runOneShot = runOneShot;
+    this.logger = logger;
+    this.spawnFn = spawnFn;
+    this.fs = fsModule;
+    this.startTimeoutMs = startTimeoutMs;
+    const base = path.join(tmpDir, `privatetranscribe_${name}_worker_${process.pid}`);
+    this.scriptPath = `${base}.ps1`;
+    this.bodyBase = `${base}_body`;
+    this.child = null;
+    this.ready = null;
+    this.broken = false;
+    this.seq = 0;
+    this.pending = null;
+    this.tail = Promise.resolve();
+    this.stats = { starts: 0, runs: 0, oneShotRuns: 0 };
+  }
+
+  /** Run `body` (a script that uses the compiled type) and resolve its stdout. */
+  run(body, { timeoutMs = 8000, retryOneShot = false } = {}) {
+    // One script at a time: the worker has one stdin and one stdout.
+    const result = this.tail.then(() => this._run(body, { timeoutMs, retryOneShot }));
+    this.tail = result.then(
+      () => {},
+      () => {}
+    );
+    return result;
+  }
+
+  /** Close the worker's stdin; it finishes what it has and leaves. */
+  dispose() {
+    const child = this.child;
+    this.child = null;
+    this.ready = null;
+    this._removeScript();
+    if (!child) return;
+    try {
+      child.stdin.end();
+    } catch {
+      // Already closed.
+    }
+  }
+
+  _removeScript() {
+    try {
+      this.fs.unlinkSync(this.scriptPath);
+    } catch {
+      // Not written yet, or already gone.
+    }
+  }
+
+  async _run(body, { timeoutMs, retryOneShot }) {
+    let started = false;
+    if (!this.broken) {
+      try {
+        await this._ensureStarted();
+        started = true;
+      } catch (error) {
+        // A worker that cannot start never will on this PC: Add-Type refused,
+        // or PowerShell itself is blocked. Every later call goes one-shot.
+        this.broken = true;
+        this.logger.warn?.(`[PowerShellWorker:${this.name}] Worker unavailable, running one-shot`, {
+          error: error?.message,
+        });
+      }
+    }
+    if (!started) return this._oneShot(body, timeoutMs);
+
+    try {
+      return await this._send(body, timeoutMs);
+    } catch (error) {
+      if (!retryOneShot) throw error;
+      this.logger.warn?.(
+        `[PowerShellWorker:${this.name}] Worker failed a call, retrying one-shot`,
+        {
+          error: error?.message,
+        }
+      );
+      return this._oneShot(body, timeoutMs);
+    }
+  }
+
+  _oneShot(body, timeoutMs) {
+    this.stats.oneShotRuns += 1;
+    return this.runOneShot(body, { timeoutMs });
+  }
+
+  _ensureStarted() {
+    if (this.child && this.ready) return this.ready;
+    this.stats.starts += 1;
+
+    this.fs.writeFileSync(
+      this.scriptPath,
+      withUtf8Bom(buildWorkerScript(this.typeDefinition)),
+      "utf8"
+    );
+    const endMarker = `__PT_END_${crypto.randomBytes(8).toString("hex")}__`;
+    const child = this.spawnFn(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-NoLogo",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        this.scriptPath,
+        "-BodyBase",
+        this.bodyBase,
+        "-EndMarker",
+        endMarker,
+      ],
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }
+    );
+    this.child = child;
+    this.endMarker = endMarker;
+
+    let buffer = "";
+    let stderr = "";
+    let onReady;
+    let onFail;
+    this.ready = new Promise((resolve, reject) => {
+      onReady = resolve;
+      onFail = reject;
+    });
+    // Nobody may be awaiting it yet; a rejection here is handled by _run.
+    this.ready.catch(() => {});
+    const startTimer = setTimeout(() => {
+      onFail(new Error(`worker not ready after ${this.startTimeoutMs} ms`));
+      this._retire(child);
+    }, this.startTimeoutMs);
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        buffer = buffer.slice(newline + 1);
+        if (line === "READY" && this.child === child) {
+          clearTimeout(startTimer);
+          // PowerShell parsed the whole file before READY, so the script can
+          // go now and leaves nothing in temp even if the app crashes later.
+          this._removeScript();
+          onReady();
+          continue;
+        }
+        const pending = this.pending;
+        if (!pending || pending.child !== child) continue;
+        if (line === endMarker) {
+          this.pending = null;
+          pending.finish(null, pending.lines.join("\n").trim());
+        } else {
+          pending.lines.push(line);
+        }
+      }
+    });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      const text = String(chunk);
+      if (this.pending && this.pending.child === child) this.pending.stderr += text;
+      else stderr += text;
+    });
+    const gone = (reason) => {
+      clearTimeout(startTimer);
+      onFail(
+        new Error(`worker ${reason}${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : ""}`)
+      );
+      if (this.child === child) {
+        this.child = null;
+        this.ready = null;
+      }
+      if (this.pending && this.pending.child === child) {
+        const pending = this.pending;
+        this.pending = null;
+        pending.finish(new Error(`worker ${reason}`));
+      }
+    };
+    child.on("error", (error) => gone(`error: ${error.message}`));
+    child.on("exit", (code, signal) => gone(`exited (${code ?? signal})`));
+    return this.ready;
+  }
+
+  _send(body, timeoutMs) {
+    const child = this.child;
+    const seq = ++this.seq;
+    const bodyPath = `${this.bodyBase}.${seq}.ps1`;
+    // Synchronous, so a restore asked for on the way out is on disk and on the
+    // worker's stdin before the app can exit.
+    this.fs.writeFileSync(bodyPath, withUtf8Bom(body), "utf8");
+    this.stats.runs += 1;
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending !== pending) return;
+        this.pending = null;
+        pending.finish(new Error(`worker timed out after ${timeoutMs} ms`));
+        // A late reply must never be read as the next call's output.
+        this._retire(child);
+      }, timeoutMs);
+      const pending = {
+        child,
+        lines: [],
+        stderr: "",
+        finish: (error, stdout) => {
+          clearTimeout(timer);
+          try {
+            this.fs.unlinkSync(bodyPath);
+          } catch {
+            // Already gone.
+          }
+          const stderrText = pending.stderr.trim();
+          if (error) {
+            if (stderrText)
+              this.logger.error?.(`[PowerShellWorker:${this.name}] stderr:`, stderrText);
+            reject(error);
+            return;
+          }
+          if (stderrText)
+            this.logger.debug?.(`[PowerShellWorker:${this.name}] stderr:`, stderrText);
+          resolve(stdout);
+        },
+      };
+      this.pending = pending;
+      try {
+        child.stdin.write(`RUN ${seq}\n`);
+      } catch (error) {
+        this.pending = null;
+        pending.finish(error);
+      }
+    });
+  }
+
+  _retire(child) {
+    if (this.child === child) {
+      this.child = null;
+      this.ready = null;
+    }
+    try {
+      child.kill();
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+module.exports = { PowerShellWorker, buildWorkerScript };

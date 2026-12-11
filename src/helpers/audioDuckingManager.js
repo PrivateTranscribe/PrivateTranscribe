@@ -1,6 +1,7 @@
 const { execFile } = require("child_process");
 const debugLogger = require("./debugLogger");
 const { psQuote, withUtf8Bom } = require("./powershellQuote");
+const { PowerShellWorker } = require("./powershellWorker");
 
 /**
  * Set by the e2e fixture so a test run never touches the machine's audio.
@@ -104,8 +105,12 @@ const path = require("path");
 
 const SCRIPT_DIR = os.tmpdir();
 
-/** Write a ps1 script temp-file and execute it. Returns stdout as a string. */
-function runPs(scriptBody) {
+/**
+ * One-shot fallback: write a ps1 script temp-file and execute it in a fresh
+ * PowerShell. Returns stdout as a string. Used only when the warm worker below
+ * cannot start, or for a restore the worker failed to finish.
+ */
+function runPsOneShot(scriptBody, { timeoutMs = 8000 } = {}) {
   return new Promise((resolve, reject) => {
     // Give each script a predictable path (overwritten each call)
     const scriptPath = path.join(SCRIPT_DIR, "privoca_audio_duck.ps1");
@@ -125,7 +130,7 @@ function runPs(scriptBody) {
       execFile(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-        { windowsHide: true, timeout: 8000 },
+        { windowsHide: true, timeout: timeoutMs },
         (err, stdout, stderr) => {
           if (err) {
             if (stderr) debugLogger.error("[AudioDucking] PS stderr:", stderr.trim());
@@ -140,6 +145,28 @@ function runPs(scriptBody) {
       );
     });
   });
+}
+
+/**
+ * The warm helper: compiles the Audio type once, on the first duck, and runs
+ * every duck and restore after that without a new process. It starts only when
+ * a dictation first asks for a duck, so it never runs for anyone who turned
+ * ducking off. See powershellWorker.js.
+ */
+const duckWorker = new PowerShellWorker({
+  name: "audio_duck",
+  typeDefinition: WIN_CS,
+  runOneShot: runPsOneShot,
+  logger: debugLogger,
+  tmpDir: SCRIPT_DIR,
+});
+
+/**
+ * Run a script that uses the Audio type. `retryOneShot` marks a call that is
+ * safe to run twice (a read, a restore to absolute levels); a duck is not.
+ */
+function runPs(scriptBody, { retryOneShot = false } = {}) {
+  return duckWorker.run(scriptBody, { timeoutMs: 8000, retryOneShot });
 }
 
 // ─── macOS ───────────────────────────────────────────────────────────────────
@@ -371,7 +398,8 @@ const windows = {
         "$vol = [Audio]::GetVolume()",
         "$mute = [Audio]::GetMute()",
         "Write-Output ($vol.ToString('F4', [System.Globalization.CultureInfo]::InvariantCulture) + '|' + $mute.ToString())",
-      ].join("\n")
+      ].join("\n"),
+      { retryOneShot: true }
     );
     const firstLine = stdout.split(/\r?\n/)[0].trim();
     const pipeIdx = firstLine.indexOf("|");
@@ -394,7 +422,7 @@ const windows = {
    * for anyone who was already muted when the recording started.
    */
   async restore(savedState) {
-    await runPs(buildWindowsRestoreScriptLines(savedState).join("\n"));
+    await runPs(buildWindowsRestoreScriptLines(savedState).join("\n"), { retryOneShot: true });
   },
 };
 
@@ -816,6 +844,11 @@ class AudioDuckingManager {
   }
 }
 
+/** Stop the warm helper. It also leaves by itself when the app exits. */
+AudioDuckingManager.prototype.dispose = function dispose() {
+  duckWorker.dispose();
+};
+
 module.exports = new AudioDuckingManager();
 module.exports.AudioDuckingManager = AudioDuckingManager;
 module.exports.buildWindowsDuckScriptLines = buildWindowsDuckScriptLines;
@@ -827,3 +860,5 @@ module.exports.STATE_FILE_NAME = STATE_FILE_NAME;
 module.exports.STILL_DUCKED_EPSILON = STILL_DUCKED_EPSILON;
 module.exports.DUCK_WATCHDOG_MS = DUCK_WATCHDOG_MS;
 module.exports.DIAG_DISABLE_FLAG = DIAG_DISABLE_FLAG;
+module.exports.WIN_CS = WIN_CS;
+module.exports.duckWorker = duckWorker;

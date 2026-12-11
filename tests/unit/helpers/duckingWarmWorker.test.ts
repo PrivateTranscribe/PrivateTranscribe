@@ -1,0 +1,89 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Both duckers run their Windows scripts in a warm PowerShell worker, not in a
+ * fresh PowerShell that compiles C# on every dictation and every read (#160).
+ *
+ * The scripts themselves are unchanged, so the rule that saved Kristian's
+ * volume still holds inside the worker: the state file is written before any
+ * volume moves. A duck is never retried on the one-shot path (a half-run duck
+ * must not be applied twice); a restore is.
+ */
+
+const DUCK_MODULE = "../../../src/helpers/audioDuckingManager.js";
+const READ_MODULE = "../../../src/helpers/readAloudDucking.js";
+
+let tmpDir: string;
+const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+beforeEach(() => {
+  delete process.env.PRIVATETRANSCRIBE_DIAG_DISABLE_AUDIO_DUCKING;
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pt-warm-duck-"));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe("dictation ducking runs in the warm worker", () => {
+  it("sends the duck, state file before volume, and the restore to the worker", async () => {
+    const mod = (await import(DUCK_MODULE)) as any;
+    const run = vi
+      .spyOn(mod.duckWorker, "run")
+      .mockResolvedValueOnce("0.8000|False")
+      .mockResolvedValueOnce("");
+    const manager = new mod.AudioDuckingManager({
+      platform: "win32",
+      logger,
+      stateFilePath: path.join(tmpDir, "audio-ducking-state.json"),
+    });
+
+    await manager.duck({ mode: "duck", duckLevel: 0.5 });
+    await manager.restore();
+
+    expect(run).toHaveBeenCalledTimes(2);
+    const [duckBody, duckOptions] = run.mock.calls[0];
+    expect(duckBody).not.toContain("Add-Type");
+    const write = duckBody.indexOf("WriteAllText");
+    const set = duckBody.indexOf("[Audio]::SetVolume");
+    expect(write).toBeGreaterThan(-1);
+    expect(write, "the state file is on disk before the volume moves").toBeLessThan(set);
+    expect(duckOptions).toMatchObject({ retryOneShot: false });
+
+    const [restoreBody, restoreOptions] = run.mock.calls[1];
+    expect(restoreBody).toContain("[Audio]::SetVolume([float]::Parse('0.8000'");
+    expect(restoreOptions).toMatchObject({ retryOneShot: true });
+  });
+});
+
+describe("Read Aloud ducking runs in the warm worker", () => {
+  it("sends the duck and the restore to the worker", async () => {
+    const mod = (await import(READ_MODULE)) as any;
+    const row = "4242|0.8000|0.2400|{0.0.0.00000000}.{abc}|C:\\Apps\\music.exe%b{x}";
+    const run = vi
+      .spyOn(mod.sessionWorker, "run")
+      .mockResolvedValueOnce(row)
+      .mockResolvedValueOnce("restored=1");
+    const ducking = new mod.ReadAloudDucking({
+      platform: "win32",
+      logger,
+      stateFilePath: path.join(tmpDir, "readaloud-ducking-state.txt"),
+    });
+
+    await ducking.duckOthers();
+    await ducking.restore();
+
+    expect(run).toHaveBeenCalledTimes(2);
+    const [duckBody, duckOptions] = run.mock.calls[0];
+    expect(duckBody).toContain("[AudioSessions]::DuckOthers(");
+    expect(duckBody).not.toContain("Add-Type");
+    expect(duckOptions).toMatchObject({ retryOneShot: false });
+    const [restoreBody, restoreOptions] = run.mock.calls[1];
+    expect(restoreBody).toContain("[AudioSessions]::RestoreSessions(");
+    expect(restoreOptions).toMatchObject({ retryOneShot: true });
+  });
+});
