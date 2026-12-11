@@ -2800,7 +2800,15 @@ class AudioManager {
         // Nothing has pinned the language, so this recording will be
         // auto-detected. Send the languages the user told us they speak so the
         // detector cannot answer with one of the neighbours they do not.
-        options.allowedLanguages = readSpokenLanguages();
+        const spokenLanguages = readSpokenLanguages();
+        if (spokenLanguages.length === 1) {
+          // Detection inside a set of one can only end in that language, and
+          // it costs a second encoder pass plus the richer response. Send it.
+          // resolvedLanguage stays empty, so translation stays off as on auto.
+          options.language = spokenLanguages[0];
+        } else {
+          options.allowedLanguages = spokenLanguages;
+        }
       }
       const shouldTranslate = shouldTranslateLocalWhisperToEnglish({
         translateToEnglish,
