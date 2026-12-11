@@ -1,0 +1,144 @@
+{
+  "consonant clusters": [
+    {
+      "text": "bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm bcdfghjklm",
+      "phonemeIds": 1106
+    },
+    {
+      "text": "strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm strngth twlfths rhythm",
+      "phonemeIds": 896
+    }
+  ],
+  "unit abbreviations": [
+    {
+      "text": "the run was 5 km at 12 km/h with 12 kg of gear, 500 ml of water, 30 cm of rope and 4 mm cord, the run was 5 km at 12 km/h with 12 kg of gear, 500 ml of water, 30 cm of rope and 4 mm cord, the run was 5 km at 12 km/h with 12 kg of gear, 500 ml of water, 30 cm of rope and 4 mm cord, the run was 5 km",
+      "phonemeIds": 526
+    },
+    {
+      "text": "km kg ml cm mm mg kb mb gb hz kw ms ns px pt rpm kwh mph bpm",
+      "phonemeIds": 188
+    }
+  ],
+  "mixed letter-digit": [
+    {
+      "text": "Windows11 mp3 21st 4K 3D h264 x86 ARM64 ipv6 2nd 3rd Windows11 mp3 21st 4K 3D h264 x86 ARM64 ipv6 2nd 3rd Windows11 mp3",
+      "phonemeIds": 370
+    },
+    {
+      "text": "the 21st and 22nd runs used mp3 and mp4 files on Windows11, the 21st and 22nd runs used mp3 and mp4 files on Windows11, the 21st and 22nd runs used mp3 and mp4 files on Windows11, the 21st and 22nd runs used mp3 and mp4 files on Windows11, the 21st and 22nd runs used mp3 and mp4 files on Windows11,",
+      "phonemeIds": 554
+    }
+  ],
+  "capitals": [
+    {
+      "text": "W WWW W3C HTML XKCD Q",
+      "phonemeIds": 102
+    },
+    {
+      "text": "the FBI and CIA used HTML, CSS and an API on the GPU",
+      "phonemeIds": 100
+    }
+  ],
+  "Greek": [
+    {
+      "text": "Η ομάδα κοίταξε ξανά τους αριθμούς και συμφώνησε ότι το σχέδιο είχε ακόμα νόημα, Η ομάδα κοίταξε ξανά τους αριθμούς και συμφώνησε ότι το σχέδιο είχε ακόμα",
+      "phonemeIds": 824
+    }
+  ],
+  "Cyrillic": [
+    {
+      "text": "Команда снова посмотрела на цифры и согласилась, что план всё ещё имеет смысл, Команда снова посмотрела на цифры и согласилась, что план всё ещё имеет смысл, Команда снова посмотрела на цифры и",
+      "phonemeIds": 703
+    }
+  ],
+  "Chinese": [
+    {
+      "text": "团队再次查看了这些数字，并一致认为这个计划仍然有意义，团队再次查看了这些数字，并一致认为这个计划仍然有意义，团队再次查看",
+      "phonemeIds": 843
+    }
+  ],
+  "Japanese": [
+    {
+      "text": "こんにちは カタカナ あ",
+      "phonemeIds": 159
+    }
+  ],
+  "Arabic": [
+    {
+      "text": "نظر الفريق إلى الأرقام مرة أخرى واتفق على أن الخطة لا تزال منطقية، نظر الفريق إلى الأرقام",
+      "phonemeIds": 1028
+    }
+  ],
+  "Hebrew": [
+    {
+      "text": "שלום א שלום",
+      "phonemeIds": 119
+    }
+  ],
+  "Thai": [
+    {
+      "text": "สวัสดี ก สวัสดี",
+      "phonemeIds": 281
+    }
+  ],
+  "emoji": [
+    {
+      "text": "😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣😀😃😄😁😆😅😂🤣",
+      "phonemeIds": 182
+    },
+    {
+      "text": "great 🎉 news 👍 today 😀 great 🎉 news 👍 today 😀 great 🎉 news 👍 today 😀 great 🎉 news 👍 today 😀 great 🎉 news 👍 today 😀",
+      "phonemeIds": 289
+    },
+    {
+      "text": "👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦 👨‍👩‍👧‍👦",
+      "phonemeIds": 464
+    }
+  ],
+  "Danish": [
+    {
+      "text": "Vi kørte til Århus i går, og på vejen hjem stoppede vi ved en lille gård, hvor de solgte æbler, blåbær og hjemmelavet rødgrød med fløde, og børnene løb rundt på græsplænen, mens vi købte for meget, fordi alt så så godt ud, og ejeren fortalte om sin bedstefar, der havde bygget huset af egne hænder i",
+      "phonemeIds": 395
+    },
+    {
+      "text": "æ ø å Æ Ø Å æ ø å",
+      "phonemeIds": 80
+    },
+    {
+      "text": "Vi kørte til Århus i går, og på vejen hjem stoppede vi ved en lille gård",
+      "phonemeIds": 103
+    }
+  ],
+  "other Latin languages": [
+    {
+      "text": "Wir fuhren gestern nach München und kauften dort frische Brötchen beim Bäcker um die Ecke",
+      "phonemeIds": 97
+    },
+    {
+      "text": "Nous sommes allés à Paris hier et nous avons acheté du pain frais chez le boulanger du coin",
+      "phonemeIds": 110
+    },
+    {
+      "text": "Fuimos a Madrid ayer y compramos pan fresco en la panadería de la esquina con mis amigos",
+      "phonemeIds": 114
+    },
+    {
+      "text": "Vi åkte till Stockholm igår och köpte färskt bröd hos bagaren på hörnet med våra vänner",
+      "phonemeIds": 102
+    },
+    {
+      "text": "Wij gingen gisteren naar Amsterdam en kochten vers brood bij de bakker op de hoek van de straat",
+      "phonemeIds": 114
+    }
+  ],
+  "English": [
+    {
+      "text": "I went to the shop and bought a loaf of bread, a pint of milk and a bag of apples for the week",
+      "phonemeIds": 96
+    },
+    {
+      "text": "In 2026 the company sold 1,234,567 units at $1,299.99 each across 47 countries, up 12.5% on 2025",
+      "phonemeIds": 308
+    }
+  ]
+}
