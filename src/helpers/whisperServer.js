@@ -21,6 +21,7 @@ const {
 const {
   resolveLockableLanguage,
   resolveAllowedLanguage,
+  normalizeAllowedLanguages,
   isKnownWhisperLanguage,
 } = require("./whisperLanguage");
 const GpuBinaryManager = require("./gpuBinaryManager");
@@ -1674,6 +1675,13 @@ class WhisperServerManager {
       // dictation, which is the one that ends where speech ends.
       const wantsSegments = (index) => endsDictation(index) && Number.isFinite(speechEndSeconds);
 
+      // The full language distribution costs whisper-server another encoder
+      // pass after the text is done (about 80 ms on a GPU). Only two readers
+      // need it: the snap to a spoken language while the language is still
+      // open, and a file's language notice.
+      const hasSpokenLanguages = normalizeAllowedLanguages(allowedLanguages).length > 0;
+      const wantsLanguageProbabilities = () => fileMode || (!lockedLanguage && hasSpokenLanguages);
+
       const results = [];
       const engineStartedAt = performance.now();
       for (let index = 0; index < chunks.length; index += 1) {
@@ -1702,6 +1710,7 @@ class WhisperServerManager {
             vad,
             longSessionChunk,
             wantSegments: wantsSegments(index),
+            languageProbabilities: wantsLanguageProbabilities(),
             signal,
           });
         } catch (error) {
@@ -1768,6 +1777,7 @@ class WhisperServerManager {
                 vad,
                 longSessionChunk,
                 wantSegments: wantsSegments(index),
+                languageProbabilities: fileMode,
                 signal,
               });
             } catch (error) {
@@ -1925,6 +1935,7 @@ class WhisperServerManager {
       longSessionChunk = false,
       detectLanguage = false,
       wantSegments = false,
+      languageProbabilities = true,
       signal,
     } = options;
 
@@ -1965,6 +1976,10 @@ class WhisperServerManager {
     // when one of those is needed, so other requests keep the cheaper one.
     const responseFormat = fileMode || detectLanguage || wantSegments ? "verbose_json" : "json";
     form.append("response_format", responseFormat);
+    // Sent only where no reader needs the distribution. The text, segments and
+    // detected `language` come from the decode itself and do not change.
+    const skipLanguageProbabilities = responseFormat === "verbose_json" && !languageProbabilities;
+    if (skipLanguageProbabilities) form.append("no_language_probabilities", "true");
     // verbose_json enables token timestamps even for auto-detected dictation;
     // some engines enable them for json too. Their default 60-character wrap
     // can split a word, then output_str adds a newline that our cleanup turns
@@ -1998,6 +2013,7 @@ class WhisperServerManager {
       detectLanguage: !!detectLanguage,
       translate: !!translate,
       responseFormat,
+      languageProbabilities: !skipLanguageProbabilities,
       fileMode: !!fileMode,
       longSessionChunk: !!longSessionChunk,
       durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
