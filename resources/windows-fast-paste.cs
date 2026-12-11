@@ -169,9 +169,6 @@ internal static class WindowsFastPaste
         WriteStage("accessibility");
         AccessibleTextSnapshot textBefore = ObserveWithDeadline(ReadFocusedAccessibleText, 100);
 
-        // Give the foreground window a moment to settle after the hotkey release.
-        Thread.Sleep(10);
-
         targetChanged = GetForegroundWindow() != window;
         WriteStage("input");
         ushort[] heldModifiers = ReleaseHeldModifiers();

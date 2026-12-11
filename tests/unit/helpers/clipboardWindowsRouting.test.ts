@@ -66,6 +66,21 @@ describe("ClipboardManager Windows paste routing", () => {
     expect(spawned).toHaveBeenNthCalledWith(2, HELPER_PATH, []);
   });
 
+  test("starts the helper without a fixed wait after the clipboard write", () => {
+    const manager = new ClipboardManager();
+    const spawned = vi
+      .spyOn(manager, "_spawnFastPaste")
+      .mockImplementation(() => ({ on() {}, stdout: null, stderr: null }) as never);
+    vi.useFakeTimers();
+    try {
+      void manager.pasteWithFastPaste(HELPER_PATH, { text: "before" }, { text: "x" });
+      vi.advanceTimersByTime(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(spawned).toHaveBeenCalledTimes(1);
+  });
+
   test("hands the helper the text over stdin, never as an argument", () => {
     const manager = new ClipboardManager();
     const text = "Hej æøå\r\nnæste linje 🎙️";

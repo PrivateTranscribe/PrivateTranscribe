@@ -40,7 +40,10 @@ const getLinuxSessionInfo = () => {
 // Each platform has different timing requirements based on their paste mechanism
 const PASTE_DELAYS = {
   darwin: 50, // macOS: AppleScript keystroke is async, needs time for clipboard to settle
-  win32_fastpaste: 30, // Windows native helper: give clipboard time to sync
+  // Windows native helper: none. The clipboard write has finished when its
+  // promise resolves, and the helper takes tens of ms to start before it
+  // sends Ctrl+V, so a wait here only delayed every paste.
+  win32_fastpaste: 0,
   linux: 50, // Linux: Allow time for focus to return to target window on X11
 };
 
