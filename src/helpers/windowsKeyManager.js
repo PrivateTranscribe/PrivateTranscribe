@@ -20,6 +20,11 @@ const MAX_LISTENER_RESTARTS = 2;
 const LISTENER_RESTART_DELAY_MS = 500;
 // A listener that has run this long has recovered; a later crash gets fresh restarts.
 const LISTENER_STABLE_MS = 60_000;
+// The listener prints HEARTBEAT once a second from its hook's thread. Silence
+// this long means that thread stopped answering, and with it the hook, so the
+// listener is started again.
+const LISTENER_SILENCE_LIMIT_MS = 5_000;
+const LISTENER_WATCHDOG_INTERVAL_MS = 1_000;
 
 const isDiagFlagEnabled = (name) => {
   const raw = String(process.env[name] || "")
@@ -50,6 +55,10 @@ class WindowsKeyManager extends EventEmitter {
     this.stableAfterMs = LISTENER_STABLE_MS;
     this._restartTimer = null;
     this._stableTimer = null;
+    this.silenceLimitMs = LISTENER_SILENCE_LIMIT_MS;
+    this.watchdogIntervalMs = LISTENER_WATCHDOG_INTERVAL_MS;
+    this._watchdog = null;
+    this._lastOutputAt = 0;
   }
 
   /**
@@ -118,6 +127,7 @@ class WindowsKeyManager extends EventEmitter {
     const listenerProcess = this.process;
     listenerProcess.stdout.setEncoding("utf8");
     listenerProcess.stdout.on("data", (chunk) => {
+      if (this.process === listenerProcess) this._lastOutputAt = Date.now();
       chunk
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -127,6 +137,7 @@ class WindowsKeyManager extends EventEmitter {
             debugLogger.debug("[WindowsKeyManager] Listener ready", { key });
             this.isReady = true;
             this._markStableLater(listenerProcess);
+            this._startWatchdog(listenerProcess, key);
             this.emit("ready");
           } else if (line === "KEY_DOWN") {
             debugLogger.debug("[WindowsKeyManager] KEY_DOWN detected", { key });
@@ -137,6 +148,22 @@ class WindowsKeyManager extends EventEmitter {
           } else if (line === "KEY_CANCEL") {
             debugLogger.debug("[WindowsKeyManager] KEY_CANCEL detected", { key });
             this.emit("key-cancel", key);
+          } else if (line === "KEY_LOST") {
+            // The key's release never reached the hook: the PC locked or a
+            // secure prompt took the desktop while it was held. Nothing that
+            // press started may be pasted into whatever is in front now.
+            debugLogger.warn(
+              "[WindowsKeyManager] The dictation key's release was never seen (locked PC or a secure prompt); dropping the press",
+              { key }
+            );
+            this.emit("key-cancel", key);
+          } else if (line === "HEARTBEAT") {
+            // Only resets the silence the watchdog looks for.
+          } else if (line === "REHOOKED") {
+            debugLogger.warn(
+              "[WindowsKeyManager] Windows had removed the keyboard hook; the listener installed it again",
+              { key }
+            );
           } else {
             // Log unknown output at debug level (could be native binary's stderr info)
             debugLogger.debug("[WindowsKeyManager] Unknown output", { line });
@@ -171,6 +198,7 @@ class WindowsKeyManager extends EventEmitter {
     listenerProcess.on("exit", (code, signal) => {
       const isCurrentProcess = this.process === listenerProcess;
       if (isCurrentProcess) {
+        this._stopWatchdog();
         this.process = null;
         this.isReady = false;
         this.currentKey = null;
@@ -205,9 +233,9 @@ class WindowsKeyManager extends EventEmitter {
     });
   }
 
-  _scheduleRestart(key, code, signal) {
+  _scheduleRestart(key, code, signal, why = "crashed") {
     this.restartCount += 1;
-    debugLogger.warn("[WindowsKeyManager] Listener crashed; starting it again", {
+    debugLogger.warn(`[WindowsKeyManager] Listener ${why}; starting it again`, {
       code,
       signal,
       attempt: this.restartCount,
@@ -220,6 +248,75 @@ class WindowsKeyManager extends EventEmitter {
       if (this.process || this.currentKey) return;
       this.start(key, { isRestart: true });
     }, this.restartDelayMs);
+  }
+
+  /**
+   * Restarts a listener that stopped printing, heartbeats included. A check that
+   * itself ran late means this process slept or was busy, not the listener, so
+   * it starts the count again. Silence is confirmed on a second check, so output
+   * already waiting in the pipe is read first.
+   */
+  _startWatchdog(listenerProcess, key) {
+    this._stopWatchdog();
+    let lastCheckAt = Date.now();
+    let silenceSeen = false;
+    this._lastOutputAt = lastCheckAt;
+    this._watchdog = setInterval(() => {
+      if (this.process !== listenerProcess) {
+        this._stopWatchdog();
+        return;
+      }
+      const now = Date.now();
+      const checkWasLate = now - lastCheckAt > this.watchdogIntervalMs * 2.5;
+      lastCheckAt = now;
+      if (checkWasLate) {
+        this._lastOutputAt = now;
+        silenceSeen = false;
+        return;
+      }
+      const silentMs = now - this._lastOutputAt;
+      if (silentMs < this.silenceLimitMs) {
+        silenceSeen = false;
+        return;
+      }
+      if (!silenceSeen) {
+        silenceSeen = true;
+        return;
+      }
+      this._restartSilentListener(listenerProcess, key, silentMs);
+    }, this.watchdogIntervalMs);
+    this._watchdog.unref?.();
+  }
+
+  _stopWatchdog() {
+    if (this._watchdog) {
+      clearInterval(this._watchdog);
+      this._watchdog = null;
+    }
+  }
+
+  _restartSilentListener(listenerProcess, key, silentMs) {
+    debugLogger.warn("[WindowsKeyManager] Listener stopped answering", { key, silentMs });
+    this._stopWatchdog();
+    this.process = null;
+    this.isReady = false;
+    this.currentKey = null;
+    try {
+      listenerProcess.kill();
+    } catch {
+      // Already gone.
+    }
+    this.emit("stopped");
+    if (this.restartCount < MAX_LISTENER_RESTARTS) {
+      this._scheduleRestart(key, null, null, "stopped answering");
+    } else {
+      this.reportError(
+        Object.assign(new Error("Windows key listener stopped answering"), {
+          reason: "crashed",
+          restarts: this.restartCount,
+        })
+      );
+    }
   }
 
   _markStableLater(listenerProcess) {
@@ -247,6 +344,7 @@ class WindowsKeyManager extends EventEmitter {
    */
   stop() {
     this._clearRestartTimers();
+    this._stopWatchdog();
     const wasListening = Boolean(this.process || this.isReady || this.currentKey);
     if (this.process) {
       debugLogger.debug("[WindowsKeyManager] Stopping key listener");
@@ -284,6 +382,7 @@ class WindowsKeyManager extends EventEmitter {
       return;
     }
     this.hasReportedError = true;
+    this._stopWatchdog();
 
     if (this.process) {
       try {

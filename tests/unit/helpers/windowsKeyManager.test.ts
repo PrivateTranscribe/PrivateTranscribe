@@ -144,3 +144,106 @@ describe("WindowsKeyManager", () => {
     expect(manager.process).toBeNull();
   });
 });
+
+describe("WindowsKeyManager when the listener stops answering or loses a key", () => {
+  it("drops a press whose release the listener never saw", async () => {
+    const { manager, hotkey } = managerRunning(
+      'process.stdout.write("READY\\nKEY_DOWN\\nKEY_LOST\\n"); setTimeout(() => {}, 200);'
+    );
+    const events: string[] = [];
+    for (const name of ["key-down", "key-cancel", "key-up"]) {
+      manager.on(name, () => events.push(name));
+    }
+    const stopped = new Promise((resolve) => manager.once("stopped", resolve));
+
+    manager.start(hotkey);
+    await stopped;
+
+    expect(events).toEqual(["key-down", "key-cancel"]);
+  });
+
+  it("starts a listener that went silent again", async () => {
+    const runs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pt-key-runs-")), "runs.txt");
+    tempDirs.push(path.dirname(runs));
+    // Says READY and then nothing, as a listener whose hook thread hangs.
+    const { manager, hotkey } = managerRunning(
+      `require("fs").appendFileSync(${JSON.stringify(runs)}, "run\\n");` +
+        'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);'
+    );
+    manager.restartDelayMs = 10;
+    manager.silenceLimitMs = 150;
+    manager.watchdogIntervalMs = 50;
+    let readyCount = 0;
+    const secondReady = new Promise<void>((resolve) =>
+      manager.on("ready", () => {
+        readyCount += 1;
+        if (readyCount === 2) resolve();
+      })
+    );
+
+    manager.start(hotkey);
+    await secondReady;
+    manager.stop();
+
+    expect(fs.readFileSync(runs, "utf8").trim().split(/\r?\n/)).toHaveLength(2);
+    expect(manager.restartCount).toBe(1);
+  });
+
+  it("reports a listener that keeps going silent", async () => {
+    const { manager, hotkey } = managerRunning(
+      'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);'
+    );
+    manager.restartDelayMs = 10;
+    manager.silenceLimitMs = 100;
+    manager.watchdogIntervalMs = 40;
+    const errored = new Promise<any>((resolve) => manager.once("error", resolve));
+
+    manager.start(hotkey);
+    const error = await errored;
+
+    expect(error.message).toBe("Windows key listener stopped answering");
+    expect(error.restarts).toBe(2);
+    expect(manager.isListening()).toBe(false);
+  });
+
+  it("leaves a listener that keeps sending heartbeats alone", async () => {
+    const { manager, hotkey } = managerRunning(
+      'process.stdout.write("READY\\n"); setInterval(() => process.stdout.write("HEARTBEAT\\n"), 30);'
+    );
+    manager.restartDelayMs = 10;
+    manager.silenceLimitMs = 150;
+    manager.watchdogIntervalMs = 50;
+    let readyCount = 0;
+    manager.on("ready", () => (readyCount += 1));
+    const ready = new Promise((resolve) => manager.once("ready", resolve));
+
+    manager.start(hotkey);
+    await ready;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    manager.stop();
+
+    expect(readyCount).toBe(1);
+    expect(manager.restartCount).toBe(0);
+  });
+
+  it("does not blame the listener for time this process was asleep", () => {
+    vi.useFakeTimers();
+    try {
+      const manager = new WindowsKeyManager();
+      const fakeListener = { kill: vi.fn() };
+      manager.process = fakeListener;
+      manager._startWatchdog(fakeListener, "F20");
+
+      // A PC asleep for a minute: no timer and no output ran in that time.
+      vi.setSystemTime(Date.now() + 60_000);
+      vi.advanceTimersByTime(1_000);
+      vi.advanceTimersByTime(1_000);
+
+      expect(fakeListener.kill).not.toHaveBeenCalled();
+      expect(manager.process).toBe(fakeListener);
+      manager._stopWatchdog();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
