@@ -305,6 +305,13 @@ test("measure the app's cost idle and while recording", async ({
   }).trim();
   const electronVersion = await electronApp.evaluate(() => process.versions.electron);
 
+  // The fixture traces with screenshots, so Playwright copies and encodes every
+  // frame the overlay presents. While recording that added about 12% of a core
+  // to the main process alone. A trace without screenshots keeps the fixture's
+  // teardown working and leaves only the app's own cost.
+  await electronApp.context().tracing.stop();
+  await electronApp.context().tracing.start({ screenshots: false, snapshots: false });
+
   await installCounters(electronApp);
   // Catch the live window manager on the probe it runs anyway.
   await electronApp.evaluate(() => {
