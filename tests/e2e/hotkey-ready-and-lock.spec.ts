@@ -109,6 +109,7 @@ test.describe("a lock during a hands-free dictation", () => {
     electronApp,
     overlayWindow,
   }) => {
+    await installAppRequire(electronApp);
     await configureLocalWhisperDictation(overlayWindow);
     await recordPastes(electronApp);
     await electronApp.evaluate(() => {
