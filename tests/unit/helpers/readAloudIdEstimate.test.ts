@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import counted from "../fixtures/kokoroPhonemeIds.json";
 const { estimateIds, splitReadableText } = require("../../../src/helpers/readAloudText");
@@ -48,6 +50,34 @@ describe("Read Aloud prices whole sentences fairly", () => {
 
   it("prices a sentence in capitals throughout as words, not spelled letters", () => {
     expect(estimateIds(plain.toUpperCase())).toBeLessThan(estimateIds(plain) * 1.2);
+  });
+
+  it("prices a contraction as one word, not a spelled stem and ending", () => {
+    for (const [contraction, word] of [
+      ["we're", "were"],
+      ["isn't", "isnt"],
+      ["they\u2019d", "theyd"],
+      ["I'm", "Im"],
+    ]) {
+      // The apostrophe costs one id more than the word without it.
+      expect(estimateIds(contraction), contraction).toBeLessThanOrEqual(estimateIds(word) + 1.5);
+    }
+  });
+
+  it("reads each sentence of an ordinary English article as one piece", async () => {
+    // Written for this test: six paragraphs with contractions, and one
+    // sentence of about 370 characters without a comma. A price change that
+    // cuts ordinary prose earlier makes this count grow.
+    const article = fs.readFileSync(
+      path.join(__dirname, "../fixtures/readAloudEnglishArticle.txt"),
+      "utf8"
+    );
+    const bySentence = async (span: string) => span.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const sentences = (
+      await Promise.all(article.split(/\n\s*\n/).map((paragraph) => bySentence(paragraph.trim())))
+    ).flat();
+    const pieces = await splitReadableText(article, bySentence);
+    expect(pieces).toHaveLength(sentences.length);
   });
 });
 

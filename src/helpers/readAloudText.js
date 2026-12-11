@@ -171,6 +171,7 @@ function scriptIds(ch) {
  */
 const FOREIGN_LATIN = /(?![\u0000-\u007f\u00d7\u00f7])\p{Script=Latin}/u;
 const WORD = /[\p{L}\p{M}]+/uy;
+const APOSTROPHE = /['\u2019]/;
 /** A lone letter is read by name: "a" and "x" are 3 to 4 ids, "ø" 10. */
 const LONE_LETTER_IDS = 4;
 const LONE_ACCENTED_LETTER_IDS = 10;
@@ -205,13 +206,18 @@ const SHORT_ENGLISH_WORDS = new Set(
 /** Read as a roman numeral when not a word: "vi" is 13 ids, "xi" 15, "vii" 14. */
 const ROMAN_LETTER_IDS = 8;
 
-function wordIds(word) {
+/**
+ * `joined` marks a part of a contraction ("we" and "re" in "we're", "isn"
+ * and "t" in "isn't"), read with its other part as one word: never spelled.
+ */
+function wordIds(word, joined = false) {
   if (/[^\p{Script=Latin}\p{M}]/u.test(word)) {
     let ids = 0;
     for (const ch of word) ids += scriptIds(ch);
     return ids;
   }
   const foreign = FOREIGN_LATIN.test(word);
+  if (joined) return foreign ? Math.max(1.2 * word.length, word.length + 2) : 1.2 * word.length;
   if (word.length === 1) {
     if (/w/i.test(word)) return SPELLED_W_IDS;
     return foreign ? LONE_ACCENTED_LETTER_IDS : LONE_LETTER_IDS;
@@ -281,13 +287,17 @@ function prefixIds(text) {
       WORD.lastIndex = i;
       const word = WORD.exec(text)[0];
       end = i + word.length;
+      const joined =
+        (APOSTROPHE.test(text[i - 1] ?? "") && /\p{L}/u.test(text[i - 2] ?? "")) ||
+        (APOSTROPHE.test(text[end] ?? "") && /\p{L}/u.test(text[end + 1] ?? ""));
       // Lowercased letter by letter, so the word keeps its length.
       ids = wordIds(
         shouted
           ? Array.from(word, (ch) => (ch.toLowerCase().length === 1 ? ch.toLowerCase() : ch)).join(
               ""
             )
-          : word
+          : word,
+        joined
       );
     } else {
       ids = charIds(text[i]);
