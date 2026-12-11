@@ -118,6 +118,8 @@ describe("PowerShellWorker", () => {
     const { worker, children } = await makeWorker({}, { isPidAlive: (pid: number) => pid === 222 });
 
     await worker.run("duck");
+    // The sweep runs after the worker is up, off the duck's path.
+    await worker.sweep;
     expect(fs.existsSync(worker.scriptPath), "launcher kept while the worker lives").toBe(true);
     expect(fs.existsSync(stale(111))).toBe(false);
     expect(fs.existsSync(stale(111, "_body.4"))).toBe(false);

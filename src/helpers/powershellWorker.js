@@ -157,6 +157,7 @@ class PowerShellWorker {
     this.tmpDir = tmpDir;
     this.isPidAlive = isPidAlive;
     this.swept = false;
+    this.sweep = null;
   }
 
   /** Run `body` (a script that uses the compiled type) and resolve its stdout. */
@@ -229,17 +230,26 @@ class PowerShellWorker {
 
   /**
    * Once per app run: delete this worker's files left by an earlier run that
-   * crashed or was killed, so temp never collects one per launch.
+   * crashed or was killed, so temp never collects one per launch. Async and
+   * started only once the worker is up, so a cluttered temp folder never
+   * delays a duck. The promise is kept for tests.
    */
   _sweepStaleFiles() {
-    if (this.swept) return;
+    if (this.swept) return this.sweep;
     this.swept = true;
+    this.sweep = this._sweep().catch(() => {});
+    return this.sweep;
+  }
+
+  async _sweep() {
     const pattern = new RegExp(
       `^privatetranscribe_${this.name}_worker_(\\d+)(?:_body\\.\\d+)?\\.ps1$`
     );
+    const fsp = this.fs.promises;
+    if (!fsp) return;
     let names = [];
     try {
-      names = this.fs.readdirSync(this.tmpDir);
+      names = await fsp.readdir(this.tmpDir);
     } catch {
       return;
     }
@@ -249,7 +259,7 @@ class PowerShellWorker {
       const pid = Number(match[1]);
       if (pid === process.pid || this.isPidAlive(pid)) continue;
       try {
-        this.fs.unlinkSync(path.join(this.tmpDir, fileName));
+        await fsp.unlink(path.join(this.tmpDir, fileName));
       } catch {
         // In use or already gone.
       }
@@ -325,7 +335,6 @@ class PowerShellWorker {
   _ensureStarted() {
     if (this.child && this.ready) return this.ready;
     this.stats.starts += 1;
-    this._sweepStaleFiles();
 
     this.fs.writeFileSync(
       this.scriptPath,
@@ -380,6 +389,7 @@ class PowerShellWorker {
           clearTimeout(startTimer);
           this.readyChild = child;
           onReady();
+          void this._sweepStaleFiles();
           continue;
         }
         const pending = this.pending;
