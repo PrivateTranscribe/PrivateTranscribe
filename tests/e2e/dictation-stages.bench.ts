@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,12 +9,12 @@ import { expect, test } from "./fixtures/electron-app";
 import {
   catchInstance,
   installAppRequire,
-  readPastes,
-  recordPastes,
   recordingHalo,
   toggleDictation,
 } from "./fixtures/app-drive";
 import {
+  armPasteTarget,
+  awaitPasteTarget,
   closePasteTarget,
   focusPasteTarget,
   openPasteTarget,
@@ -63,6 +64,12 @@ const REAL_PASTE = env.PT_BENCH_REAL_PASTE === "1";
 // Pasted text only, for a build without the stage timings: it shows that adding
 // them changed nothing a user gets.
 const TEXT_ONLY = env.PT_BENCH_TEXT_ONLY === "1";
+// "debug" writes the stage line; "info", the app's default, times the whole
+// dictation only, which shows what debug logging itself costs.
+const LOG_LEVEL = env.PT_BENCH_LOG_LEVEL || "debug";
+const STAGE_LINES = LOG_LEVEL === "debug" && !TEXT_ONLY;
+// The text every measured run must paste, pinned from an earlier clean run.
+const EXPECT_TEXT = env.PT_BENCH_EXPECT_TEXT || "";
 
 const execFileAsync = promisify(execFile);
 
@@ -78,17 +85,20 @@ function clipSeconds(file: string): number {
 }
 
 /**
- * Per-process GPU load from `nvidia-smi pmon` while `fn` runs. Our own engine
- * is left out by pid; everything else counts as another program.
+ * Per-process GPU load from `nvidia-smi pmon` while `fn` runs. The app under
+ * test is left out by pid, its own GPU process and engine included; everything
+ * else counts as another program.
  */
 async function sampleGpuDuring<T>(
-  ownPids: () => number[],
+  ownPids: () => Promise<Set<number>>,
   fn: () => Promise<T>
 ): Promise<{ result: T; gpu: GpuSample }> {
   const rows: Array<{ pid: number; sm: number; name: string }> = [];
   let proc: ChildProcess | null = null;
   try {
     proc = spawn("nvidia-smi", ["pmon", "-s", "u", "-d", "1"], { windowsHide: true });
+    // No NVIDIA driver: no samples, and the run is not gated on the GPU.
+    proc.on("error", () => {});
     let buffer = "";
     proc.stdout?.on("data", (data) => {
       buffer += data.toString();
@@ -110,7 +120,7 @@ async function sampleGpuDuring<T>(
   const result = await fn();
   await new Promise((resolve) => setTimeout(resolve, 1100));
   proc?.kill();
-  const own = new Set(ownPids());
+  const own = await ownPids();
   const others = rows.filter((row) => !own.has(row.pid));
   const busy = others.filter((row) => row.sm > GPU_BUSY_PERCENT);
   return {
@@ -156,10 +166,10 @@ type ProcessCpu = Map<number, { parent: number; name: string; cpuMs: number }>;
  * when it was read: the middle of the half second the query takes. It runs
  * without blocking, so it can go while the app records.
  */
-async function processCpu(): Promise<{ processes: ProcessCpu; at: number }> {
+async function processCpu(): Promise<{ processes: ProcessCpu; at: number; doneAt: number }> {
   const processes: ProcessCpu = new Map();
   const startedAt = Date.now();
-  if (process.platform !== "win32") return { processes, at: startedAt };
+  if (process.platform !== "win32") return { processes, at: startedAt, doneAt: startedAt };
   const { stdout } = await execFileAsync(
     "powershell.exe",
     [
@@ -181,23 +191,18 @@ async function processCpu(): Promise<{ processes: ProcessCpu; at: number }> {
       cpuMs: Number(time) / 1e4,
     });
   }
-  return { processes, at: Math.round((startedAt + Date.now()) / 2) };
+  const doneAt = Date.now();
+  return { processes, at: Math.round((startedAt + doneAt) / 2), doneAt };
 }
 
 /**
- * How much CPU other programs used between two snapshots, in percent of the
- * whole machine. The app under test, this test worker and everything they
- * started are ours, and so are the node and cmd processes that run the worker.
- * A process that started in between counts with all its time.
+ * The processes that are ours: the app under test, this test worker, everything
+ * they started, and the node and cmd processes that run the worker.
  */
-function otherCpu(
-  before: ProcessCpu,
-  after: ProcessCpu,
-  appPid: number,
-  wallMs: number
-): { percent: number; top: string[] } {
+function ownProcesses(snapshots: ProcessCpu[], appPid: number): Set<number> {
+  const after = snapshots.at(-1)!;
   const children = new Map<number, Set<number>>();
-  for (const snapshot of [before, after]) {
+  for (const snapshot of snapshots) {
     for (const [pid, info] of snapshot) {
       const list = children.get(info.parent) ?? new Set<number>();
       list.add(pid);
@@ -218,6 +223,20 @@ function otherCpu(
     own.add(pid);
     queue.push(...(children.get(pid) ?? []));
   }
+  return own;
+}
+
+/**
+ * How much CPU other programs used between two snapshots, in percent of the
+ * whole machine. A process that started in between counts with all its time.
+ */
+function otherCpu(
+  before: ProcessCpu,
+  after: ProcessCpu,
+  appPid: number,
+  wallMs: number
+): { percent: number; top: string[] } {
+  const own = ownProcesses([before, after], appPid);
   const byName = new Map<string, number>();
   let used = 0;
   for (const [pid, info] of after) {
@@ -316,9 +335,11 @@ test.describe("dictation stages", () => {
     fakeAudioCaptureFile: CLIP ? `${CLIP}%noloop` : "",
     seedRealWhisperModels: [MODEL],
     seedCudaEngine: !USE_CPU,
-    appEnv: { PT_LOG_LEVEL: "debug" },
+    appEnv: { PT_LOG_LEVEL: LOG_LEVEL },
     // The real-paste target window has to be visible and able to take focus.
     revealNewWindows: REAL_PASTE,
+    // A trace takes screenshots and DOM snapshots while the app is timed.
+    tracing: false,
   });
 
   test("times every stage from key release to paste", async ({ electronApp, overlayWindow }) => {
@@ -327,7 +348,7 @@ test.describe("dictation stages", () => {
     const seconds = clipSeconds(CLIP);
     await tapStageLines(electronApp);
     if (REAL_PASTE) await openPasteTarget(electronApp);
-    else await recordPastes(electronApp);
+    else await recordBenchPastes(electronApp);
     try {
       await measureClip(electronApp, overlayWindow, seconds);
     } finally {
@@ -336,29 +357,54 @@ test.describe("dictation stages", () => {
   });
 });
 
+/**
+ * Stand in for the paste helper: keep each pasted text with the time main got
+ * it, and stub the clipboard so no fixture text reaches the real one. A run
+ * arms one promise before it starts and awaits it once, so nothing polls the
+ * app while it is being timed.
+ */
+async function recordBenchPastes(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as any;
+    ipcMain.removeHandler("paste-text");
+    ipcMain.handle("paste-text", async (_event, text: string) => {
+      const at = Date.now();
+      g.__ptBenchResolve?.({ at, text });
+      g.__ptBenchResolve = null;
+      return { delivered: true, method: "e2e-recorder" };
+    });
+    ipcMain.removeHandler("write-clipboard");
+    ipcMain.handle("write-clipboard", async () => true);
+    ipcMain.removeHandler("read-clipboard");
+    ipcMain.handle("read-clipboard", async () => "");
+  });
+}
+
+const armDelivery = (app: ElectronApplication) =>
+  app.evaluate(() => {
+    const g = globalThis as any;
+    g.__ptBenchNext = new Promise((resolve) => {
+      g.__ptBenchResolve = resolve;
+      setTimeout(() => resolve(null), 90_000);
+    });
+  });
+
 /** When the text arrived, in epoch ms, and the text; null when nothing came. */
 async function waitForDelivery(
-  app: ElectronApplication,
-  pastesBefore: number
+  app: ElectronApplication
 ): Promise<{ at: number; text: string } | null> {
-  const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline) {
-    if (REAL_PASTE) {
-      const target = await readPasteTarget(app);
-      if (target.refused > 0) throw new Error("the paste target lost the focus; stopping");
-      if (target.inputAt !== null) {
-        // The field fires input as Ctrl+V lands; give the rest a moment.
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        return { at: target.inputAt, text: (await readPasteTarget(app)).text };
-      }
-    } else {
-      const pastes = await readPastes(app);
-      if (pastes.length > pastesBefore) return { at: Date.now(), text: pastes.at(-1)!.text };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  if (!REAL_PASTE) {
+    return app.evaluate(() => (globalThis as any).__ptBenchNext);
   }
-  return null;
+  const landed = await awaitPasteTarget(app);
+  if (!landed) return null;
+  if (landed.refused) throw new Error("the paste target lost the focus; stopping");
+  // The field fires input as Ctrl+V lands; give the rest of the text a moment.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  return { at: landed.at!, text: (await readPasteTarget(app)).text };
 }
+
+const textHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 async function measureClip(
   electronApp: ElectronApplication,
@@ -372,21 +418,20 @@ async function measureClip(
   });
   await configure(overlayWindow);
   const electronVersion = await electronApp.evaluate(() => process.versions.electron);
-  let enginePid: number | null = null;
-  const ownEnginePids = () => (enginePid ? [enginePid] : []);
 
   const halo = recordingHalo(overlayWindow);
   const appPid = electronApp.process().pid!;
+  const ownGpuPids = async () => ownProcesses([(await processCpu()).processes], appPid);
   const rows: Record<string, unknown>[] = [];
-  let discards = 0;
+  const discardedRows: Record<string, unknown>[] = [];
   let waitingSince: number | null = null;
 
-  // Rows collected so far are written even when a wait or a disturbed run
-  // stops the clip.
+  // Rows collected so far are written even when a wait, a disturbed run or a
+  // changed text stops the clip.
   try {
     for (let run = 0; rows.length < RUNS + 1; run += 1) {
       // Wait until neither another program's GPU use nor the CPU load is high.
-      const before = await sampleGpuDuring(ownEnginePids, quietCpu);
+      const before = await sampleGpuDuring(ownGpuPids, quietCpu);
       const cpuBefore = before.result;
       if ((!USE_CPU && before.gpu.otherMaxSm > GPU_BUSY_PERCENT) || cpuBefore > CPU_BUSY_PERCENT) {
         waitingSince ??= Date.now();
@@ -408,18 +453,23 @@ async function measureClip(
         navigator.mediaDevices.dispatchEvent(new Event("devicechange"))
       );
       await overlayWindow.waitForTimeout(300);
-      if (REAL_PASTE) await focusPasteTarget(electronApp);
-      const pastesBefore = REAL_PASTE ? 0 : (await readPastes(electronApp)).length;
-      const linesBefore = (await readStageLines(electronApp)).length;
+      if (REAL_PASTE) {
+        await focusPasteTarget(electronApp);
+        await armPasteTarget(electronApp);
+      } else {
+        await armDelivery(electronApp);
+      }
+      const linesBefore = STAGE_LINES ? (await readStageLines(electronApp)).length : 0;
       await clearInferenceRequests(electronApp);
 
-      const measured = await sampleGpuDuring(ownEnginePids, async () => {
+      const measured = await sampleGpuDuring(ownGpuPids, async () => {
         await toggleDictation(electronApp);
         await expect(halo).toHaveCount(1, { timeout: 30_000 });
         // The CPU readings start at key release rather than at the start of
         // the recording, so a short burst before the paste is not averaged away.
-        // The process snapshot takes half a second, so it starts a second before
-        // release and never holds the release up.
+        // The process snapshot takes about half a second, so it starts a second
+        // before release; a run whose snapshot ran past the release is thrown
+        // away, since the snapshot itself then loaded the timed stretch.
         const recordMs = Math.round(seconds * 1000) + 200;
         await overlayWindow.waitForTimeout(Math.max(0, recordMs - 1000));
         const processesBefore = processCpu();
@@ -427,9 +477,9 @@ async function measureClip(
         const releasedAt = Date.now();
         const cpuTimesBefore = os.cpus();
         await toggleDictation(electronApp);
-        const before = await processesBefore;
-        const delivered = await waitForDelivery(electronApp, pastesBefore);
+        const delivered = await waitForDelivery(electronApp);
         const cpuTimesAfter = os.cpus();
+        const snapshotBefore = await processesBefore;
         let idle = 0;
         let total = 0;
         cpuTimesAfter.forEach((cpu, index) => {
@@ -440,57 +490,46 @@ async function measureClip(
           total += all - allWas;
         });
         const after = await processCpu();
-        const others = otherCpu(before.processes, after.processes, appPid, after.at - before.at);
+        const others = otherCpu(
+          snapshotBefore.processes,
+          after.processes,
+          appPid,
+          after.at - snapshotBefore.at
+        );
         return {
           wallMs: delivered ? Math.round(delivered.at - releasedAt) : null,
           text: delivered?.text ?? null,
           cpuDuring: total > 0 ? Math.round((1 - idle / total) * 100) : null,
           cpuOther: others.percent,
           cpuOtherTop: others.top,
+          snapshotLateMs: Math.max(0, snapshotBefore.doneAt - releasedAt),
         };
       });
 
-      const live = await electronApp.evaluate(
-        () => (globalThis as any).__ptE2eLive?.whisperServer?.process?.pid ?? null
-      );
-      enginePid = live || enginePid;
-      if (!TEXT_ONLY) {
+      if (STAGE_LINES) {
         await expect
           .poll(async () => (await readStageLines(electronApp)).length, { timeout: 10_000 })
           .toBeGreaterThan(linesBefore);
       }
-      const stage = TEXT_ONLY ? {} : (await readStageLines(electronApp)).at(-1)!;
+      const stage = STAGE_LINES ? (await readStageLines(electronApp)).at(-1)! : {};
       const requests = await readInferenceRequests(overlayWindow);
+      const backend = await electronApp.evaluate(
+        () => (globalThis as any).__ptE2eLive?.whisperServer?.observedBackend ?? null
+      );
 
       if (measured.result.wallMs === null || measured.result.text === null) {
         throw new Error(`run ${run}: nothing was pasted within 90 s`);
       }
-      // Another program used the GPU or the CPU while this run went: throw it
-      // away and run again.
-      const disturbedBy = [
-        !USE_CPU && measured.gpu.otherMaxSm > GPU_BUSY_PERCENT
-          ? `GPU ${measured.gpu.otherBusy.join(", ")} (${measured.gpu.otherMaxSm} %)`
-          : null,
-        measured.result.cpuOther > CPU_DISTURBED_PERCENT
-          ? `CPU ${measured.result.cpuOther} % (${measured.result.cpuOtherTop.join(", ")})`
-          : null,
-      ].filter(Boolean);
-      if (disturbedBy.length > 0) {
-        discards += 1;
-        console.log(`run ${run} discarded, other programs used ${disturbedBy.join(" and ")}`);
-        if (discards > MAX_DISCARDS) {
-          throw new Error(`stopped: ${discards} runs were disturbed by other programs`);
-        }
-        continue;
-      }
 
       const row = {
         warmup: rows.length === 0,
+        logLevel: LOG_LEVEL,
         language: LANGUAGE,
         languageMode: LANGUAGE === "auto" ? "auto" : "set",
         // No language on the wire means whisper.cpp detects it.
         wireLanguages: [...new Set(requests.map((request) => request.language || "auto"))],
         model: MODEL,
+        backend,
         wallMs: measured.result.wallMs,
         inferenceRequests: requests.length,
         cpuBefore,
@@ -499,16 +538,62 @@ async function measureClip(
         gpuOtherMaxSm: measured.gpu.otherMaxSm,
         gpuTotalMaxSm: measured.gpu.totalMaxSm,
         text: measured.result.text,
+        textHash: textHash(measured.result.text),
         ...stage,
-      };
-      if (!USE_CPU && !TEXT_ONLY) {
-        expect(row.computeMode, "the dictation did not run on the GPU engine").toBe("cuda");
+      } as Record<string, any>;
+
+      // Another program used the GPU or the CPU while this run went, or the
+      // snapshot ran into it: keep the row aside and run again.
+      const disturbedBy = [
+        !USE_CPU && measured.gpu.otherMaxSm > GPU_BUSY_PERCENT
+          ? `GPU ${measured.gpu.otherBusy.join(", ")} (${measured.gpu.otherMaxSm} %)`
+          : null,
+        measured.result.cpuOther > CPU_DISTURBED_PERCENT
+          ? `CPU ${measured.result.cpuOther} % (${measured.result.cpuOtherTop.join(", ")})`
+          : null,
+        measured.result.snapshotLateMs > 0
+          ? `the process snapshot, which ended ${measured.result.snapshotLateMs} ms after key release`
+          : null,
+      ].filter(Boolean);
+      if (disturbedBy.length > 0) {
+        const reason = disturbedBy.join(" and ");
+        discardedRows.push({ ...row, discarded: true, reason });
+        console.log(
+          `run ${run} discarded (total ${row.totalMs ?? "-"} ms, wall ${row.wallMs} ms): ${reason}`
+        );
+        if (discardedRows.length > MAX_DISCARDS) {
+          throw new Error(`stopped: ${discardedRows.length} runs were disturbed`);
+        }
+        continue;
       }
-      if (!TEXT_ONLY) expect(row.model).toBe(MODEL);
+
+      if (!USE_CPU && !TEXT_ONLY) {
+        expect(backend, "the engine did not start on CUDA").toBe("cuda");
+        if (STAGE_LINES) {
+          expect(row.computeMode, "the dictation did not run on the GPU engine").toBe("cuda");
+        }
+      }
+      if (STAGE_LINES) expect(row.model).toBe(MODEL);
       rows.push(row);
       console.log(
-        `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs} ms, requests ${requests.length}, other CPU ${row.cpuOther} %`
+        `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs ?? "-"} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs ?? "-"} ms, requests ${requests.length}, other CPU ${row.cpuOther} %, text ${row.textHash}`
       );
+
+      // The pasted text must be the same in every measured run, and the pinned
+      // text when there is one, so a change that drops a word fails here.
+      if (!row.warmup) {
+        const first = rows.find((kept) => !kept.warmup)!;
+        if (EXPECT_TEXT && row.text !== EXPECT_TEXT) {
+          throw new Error(
+            `the pasted text differs from the pinned text:\n  got      ${JSON.stringify(row.text)}\n  expected ${JSON.stringify(EXPECT_TEXT)}`
+          );
+        }
+        if (row.text !== first.text) {
+          throw new Error(
+            `the pasted text changed between runs:\n  run 1 ${JSON.stringify(first.text)}\n  now   ${JSON.stringify(row.text)}`
+          );
+        }
+      }
       await overlayWindow.waitForTimeout(1500);
     }
   } finally {
@@ -522,9 +607,11 @@ async function measureClip(
           model: MODEL,
           engine: USE_CPU ? "cpu" : "cuda",
           language: LANGUAGE,
+          logLevel: LOG_LEVEL,
           realPaste: REAL_PASTE,
-          discards,
+          discards: discardedRows.length,
           rows,
+          discardedRows,
         },
         null,
         2

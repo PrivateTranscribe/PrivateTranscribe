@@ -234,6 +234,12 @@ export type PrivateTranscribeOptions = {
    * other spec gets. Windows a spec creates itself are left alone too.
    */
   revealNewWindows: boolean;
+  /**
+   * Record a Playwright trace (screenshots, DOM snapshots) for the failure
+   * report. On by default; the speed benchmark turns it off, because it loads
+   * the app while it is being timed.
+   */
+  tracing: boolean;
 };
 
 /**
@@ -441,6 +447,7 @@ type LaunchInputs = {
   fakeAudioCaptureFile: string;
   appArgs: string[];
   revealNewWindows: boolean;
+  tracing: boolean;
 };
 
 /**
@@ -459,6 +466,7 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     fakeAudioCaptureFile,
     appArgs,
     revealNewWindows,
+    tracing,
   } = inputs;
 
   const args = [
@@ -545,7 +553,9 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
 
   // Traces are captured manually: Playwright's `use.trace` option only covers
   // browser contexts created by the runner, not an Electron app's context.
-  await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  if (tracing) {
+    await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  }
 
   return app;
 }
@@ -645,6 +655,7 @@ export const test = base.extend<
   seedCudaEngine: [false, { option: true }],
   fakeAudioCaptureFile: ["", { option: true }],
   revealNewWindows: [false, { option: true }],
+  tracing: [true, { option: true }],
 
   fakeHomeDir: async (
     { seedWhisperModels, seedRealWhisperModels, seedKokoroModel, useThrowawayHome },
@@ -768,6 +779,7 @@ export const test = base.extend<
       experimentalFeatures,
       fakeAudioCaptureFile,
       revealNewWindows,
+      tracing,
     },
     use,
     testInfo
@@ -800,6 +812,7 @@ export const test = base.extend<
       fakeAudioCaptureFile,
       appArgs,
       revealNewWindows,
+      tracing,
     };
 
     let app = await launchApp(inputs);
@@ -812,7 +825,7 @@ export const test = base.extend<
         // The old instance's trace is discarded: a restart spec's evidence is
         // what the new instance reports, and the failure capture below runs
         // against whichever instance is live when the test ends.
-        await app.context().tracing.stop();
+        if (tracing) await app.context().tracing.stop();
         await closeApp(app);
         await options.whileClosed?.();
 
@@ -829,9 +842,11 @@ export const test = base.extend<
 
     const failed = testInfo.status !== testInfo.expectedStatus;
     if (failed) {
-      const tracePath = testInfo.outputPath("trace.zip");
-      await app.context().tracing.stop({ path: tracePath });
-      await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+      if (tracing) {
+        const tracePath = testInfo.outputPath("trace.zip");
+        await app.context().tracing.stop({ path: tracePath });
+        await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+      }
 
       for (const [index, page] of app.windows().entries()) {
         const shot = await page.screenshot({ fullPage: true }).catch(() => null);
@@ -845,7 +860,7 @@ export const test = base.extend<
           contentType: "text/plain",
         });
       }
-    } else {
+    } else if (tracing) {
       await app.context().tracing.stop();
     }
 
