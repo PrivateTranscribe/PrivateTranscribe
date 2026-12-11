@@ -19,6 +19,18 @@
  *   KEY_CANCEL  the press that sent KEY_DOWN turned out to be part of another
  *               shortcut or a mouse action. Drop it, and throw away anything it
  *               started. KEY_UP still follows when the keys are released.
+ *   KEY_LOST    the hotkey that sent KEY_DOWN is no longer down, and its release
+ *               never reached the hook, as when the PC locks or a secure prompt
+ *               takes the desktop while it is held. Throw away anything the
+ *               press started. No KEY_UP follows.
+ *   HEARTBEAT   once a second, from the hook's own thread, so the app can tell
+ *               a listener that stopped answering from one with nothing to say.
+ *   REHOOKED    keys reached the PC that the keyboard hook never saw, so Windows
+ *               had removed it, and the listener installed it again.
+ *
+ * The lines are written by a thread of their own. The hook only queues them,
+ * so a full pipe never makes it answer Windows late: Windows removes a
+ * low-level hook that answers too slowly, and says nothing.
  *
  * Exit codes:
  *   0  stopped
@@ -37,6 +49,8 @@
  *   TICK <timeMs>                         time passes with no key event
  *   UNSEEN_UP <key>                       the key goes up where the hook cannot
  *                                         see it, as on the secure desktop
+ *   RAW <timeMs>                          a keyboard event reaches the PC's raw
+ *                                         input and the hook does not see it
  *   MOUSE <event> <timeMs>                a mouse event: LDOWN, RDOWN, MDOWN,
  *                                         XDOWN, LUP, RUP, MUP, XUP, WHEEL,
  *                                         HWHEEL or MOVE (X is the first side
@@ -53,6 +67,10 @@
 
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
+// Vista or later, for the condition variable the output thread waits on.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,6 +179,131 @@ static TrackedModifier g_win = { FALSE, 0, VK_LWIN, VK_RWIN };
  * so a modifier pressed a moment ago may not show there yet.
  */
 #define MODIFIER_RECHECK_MS 100
+
+// --- Output ------------------------------------------------------------------
+
+/*
+ * Lines for stdout, written by their own thread. printf and fflush used to run
+ * inside the hook, and a pipe the app was slow to read blocked them, and with
+ * them the hook. Windows removes a low-level hook that answers too slowly, and
+ * says nothing. Queueing a line only takes a lock that is never held across a
+ * write.
+ */
+#define OUTPUT_QUEUE_SIZE 256
+#define OUTPUT_LINE_MAX 16
+
+static char g_outQueue[OUTPUT_QUEUE_SIZE][OUTPUT_LINE_MAX];
+static int g_outHead = 0;
+static int g_outCount = 0;
+static BOOL g_outClosing = FALSE;
+static CRITICAL_SECTION g_outLock;
+static CONDITION_VARIABLE g_outReady;
+static CONDITION_VARIABLE g_outSpace;
+static HANDLE g_outThread = NULL;
+
+static void QueueLine(const char* line) {
+    EnterCriticalSection(&g_outLock);
+    // A simulate script can run far ahead of the pipe, and nothing there is a
+    // hook, so it waits for room.
+    while (g_simulateMode && g_outCount >= OUTPUT_QUEUE_SIZE) {
+        SleepConditionVariableCS(&g_outSpace, &g_outLock, INFINITE);
+    }
+    // Live, a queue this full means the app has stopped reading. Dropping a
+    // line is still better than a hook that waits for it.
+    if (g_outCount < OUTPUT_QUEUE_SIZE) {
+        char* slot = g_outQueue[(g_outHead + g_outCount) % OUTPUT_QUEUE_SIZE];
+        strncpy(slot, line, OUTPUT_LINE_MAX - 1);
+        slot[OUTPUT_LINE_MAX - 1] = '\0';
+        g_outCount++;
+    }
+    LeaveCriticalSection(&g_outLock);
+    WakeConditionVariable(&g_outReady);
+}
+
+static DWORD WINAPI OutputThreadProc(LPVOID unused) {
+    char line[OUTPUT_LINE_MAX];
+    (void)unused;
+    for (;;) {
+        EnterCriticalSection(&g_outLock);
+        while (g_outCount == 0 && !g_outClosing) {
+            SleepConditionVariableCS(&g_outReady, &g_outLock, INFINITE);
+        }
+        if (g_outCount == 0) {
+            LeaveCriticalSection(&g_outLock);
+            return 0;
+        }
+        memcpy(line, g_outQueue[g_outHead], OUTPUT_LINE_MAX);
+        g_outHead = (g_outHead + 1) % OUTPUT_QUEUE_SIZE;
+        g_outCount--;
+        LeaveCriticalSection(&g_outLock);
+        WakeConditionVariable(&g_outSpace);
+
+        fputs(line, stdout);
+        fputc('\n', stdout);
+        fflush(stdout);
+    }
+}
+
+static BOOL StartOutput(void) {
+    InitializeCriticalSection(&g_outLock);
+    InitializeConditionVariable(&g_outReady);
+    InitializeConditionVariable(&g_outSpace);
+    g_outThread = CreateThread(NULL, 0, OutputThreadProc, NULL, 0, NULL);
+    return g_outThread != NULL;
+}
+
+// Writes every queued line, then ends the output thread.
+static void StopOutput(void) {
+    if (!g_outThread) return;
+    EnterCriticalSection(&g_outLock);
+    g_outClosing = TRUE;
+    LeaveCriticalSection(&g_outLock);
+    WakeConditionVariable(&g_outReady);
+    WaitForSingleObject(g_outThread, 2000);
+    CloseHandle(g_outThread);
+    g_outThread = NULL;
+}
+
+// --- Hook liveness ---------------------------------------------------------
+
+/*
+ * Windows removes a low-level hook that answers too slowly, without telling the
+ * program that installed it, and the dictation key then does nothing. Raw input
+ * sees every key the PC gets, hook or no hook. Keyboard events that reach raw
+ * input while the hook sees none mean the hook is gone, so it is installed
+ * again. A few in a row are needed, so a hook and raw input taking turns on
+ * the same key never count.
+ */
+#define RAW_WITHOUT_HOOK_LIMIT 6
+// At most one reinstall in this time, should raw input see keys the hook
+// never could, such as those typed into a program running as administrator.
+#define REHOOK_MIN_INTERVAL_MS 5000
+
+static DWORD g_rawSinceHook = 0;
+static BOOL g_rehooked = FALSE;
+static DWORD g_lastRehookTime = 0;
+
+// --- Lost release ----------------------------------------------------------
+
+/*
+ * A key released on the secure desktop (Win+L, Ctrl+Alt+Del, a UAC prompt) never
+ * reaches the hook, so a held hotkey stayed down for good: the recording ran on
+ * through the lock and the next release pasted all of it. While the hotkey is
+ * down, the system's own key state is read every LOST_RELEASE_CHECK_MS. When it
+ * says up for LOST_RELEASE_CONFIRM_MS with no hook event, the release was lost.
+ * Off the active desktop the system reports every key up, so a lock is caught
+ * the same way.
+ */
+#define LOST_RELEASE_CHECK_MS 100
+#define LOST_RELEASE_CONFIRM_MS 500
+
+static DWORD g_lastHookEventTime = 0;
+static BOOL g_releaseMissing = FALSE;
+static DWORD g_releaseMissingSince = 0;
+static UINT_PTR g_lostTimer = 0;
+
+static void StartLostReleaseTimer(void);
+static void StopLostReleaseTimer(void);
 
 // The system's key state now, as GetAsyncKeyState gives it. Simulate mode answers
 // from the scripted events instead and never reads the real keyboard.
@@ -274,24 +417,97 @@ static void EmitDown(void) {
     if (!g_isDown) {
         g_isDown = TRUE;
         g_cancelSent = FALSE;
-        printf("KEY_DOWN\n");
-        fflush(stdout);
+        g_releaseMissing = FALSE;
+        QueueLine("KEY_DOWN");
+        StartLostReleaseTimer();
     }
 }
 
 static void EmitUp(void) {
     if (g_isDown) {
         g_isDown = FALSE;
-        printf("KEY_UP\n");
-        fflush(stdout);
+        StopLostReleaseTimer();
+        QueueLine("KEY_UP");
     }
 }
 
 static void EmitCancel(void) {
     if (g_isDown && !g_cancelSent) {
         g_cancelSent = TRUE;
-        printf("KEY_CANCEL\n");
-        fflush(stdout);
+        QueueLine("KEY_CANCEL");
+    }
+}
+
+// The hotkey's release was never seen. The press is over, and the next press
+// of the key starts a new one.
+static void EmitLost(void) {
+    if (!g_isDown) return;
+    g_isDown = FALSE;
+    g_cancelSent = FALSE;
+    g_triggerPhysDown = FALSE;
+    g_releaseMissing = FALSE;
+    StopLostReleaseTimer();
+    QueueLine("KEY_LOST");
+}
+
+// Keys whose state GetAsyncKeyState does not keep reliably: Print Screen often
+// arrives as a release only, and the browser, media and volume keys come from
+// a separate device page. A lost release of these is not looked for.
+static BOOL CanReadTriggerState(void) {
+    if (g_modifierOnly || g_isMouseButton) return TRUE;
+    if (g_targetVk == VK_SNAPSHOT) return FALSE;
+    if (g_targetVk >= VK_BROWSER_BACK && g_targetVk <= VK_LAUNCH_APP2) return FALSE;
+    return TRUE;
+}
+
+static BOOL IsHotkeyDownNow(DWORD now) {
+    if (g_modifierOnly) return AreModifiersPressed(now);
+    if (g_isMouseButton) return IsKeyDownNow(g_targetXButton == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2);
+    return IsKeyDownNow((int)g_targetVk);
+}
+
+/*
+ * The lost-release check, run every LOST_RELEASE_CHECK_MS while the hotkey is
+ * down, live from a timer and in simulate mode on TICK. A hook event within
+ * MODIFIER_RECHECK_MS counts as the key still moving, since the system records
+ * an event only after the hook has seen it.
+ */
+static void CheckHeldHotkey(DWORD now) {
+    if (!g_isDown || !CanReadTriggerState()) {
+        g_releaseMissing = FALSE;
+        return;
+    }
+    if ((DWORD)(now - g_lastHookEventTime) <= MODIFIER_RECHECK_MS || IsHotkeyDownNow(now)) {
+        g_releaseMissing = FALSE;
+        return;
+    }
+    if (!g_releaseMissing) {
+        g_releaseMissing = TRUE;
+        g_releaseMissingSince = now;
+        return;
+    }
+    if ((DWORD)(now - g_releaseMissingSince) >= LOST_RELEASE_CONFIRM_MS) {
+        EmitLost();
+    }
+}
+
+static VOID CALLBACK LostReleaseTimerProc(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    (void)hwnd;
+    (void)msg;
+    (void)id;
+    (void)time;
+    CheckHeldHotkey(GetTickCount());
+}
+
+static void StartLostReleaseTimer(void) {
+    if (g_simulateMode || g_lostTimer) return;
+    g_lostTimer = SetTimer(NULL, 0, LOST_RELEASE_CHECK_MS, LostReleaseTimerProc);
+}
+
+static void StopLostReleaseTimer(void) {
+    if (g_lostTimer) {
+        KillTimer(NULL, g_lostTimer);
+        g_lostTimer = 0;
     }
 }
 
@@ -620,6 +836,9 @@ static void HandleModifierOnlyEvent(DWORD vkCode, BOOL isKeyDown, DWORD timeMs) 
  * timeMs is the event timestamp (KBDLLHOOKSTRUCT::time), milliseconds since boot.
  */
 static void HandleKeyboardEvent(DWORD vkCode, BOOL isKeyDown, DWORD timeMs, DWORD scanCode) {
+    g_rawSinceHook = 0;
+    g_lastHookEventTime = timeMs;
+
     if (g_modifierOnly && vkCode == VK_LCONTROL && scanCode == ALTGR_FAKE_CTRL_SCAN) {
         g_altGrCtrlDown = isKeyDown;
         return;
@@ -688,6 +907,7 @@ static BOOL IsMousePressOrWheel(WPARAM msg) {
 // loop both call this. Only the kind of event matters, never where the pointer is.
 static void HandleModifierOnlyMouseEvent(WPARAM msg, DWORD timeMs) {
     if (!g_modifierOnly || !IsMousePressOrWheel(msg)) return;
+    g_lastHookEventTime = timeMs;
     AdvanceTime(timeMs);
     HandleModifierOnlyOtherInput(timeMs);
 }
@@ -717,6 +937,7 @@ static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lP
 
 // Monitor keyboard events even when mouse button is the target - needed to detect modifier releases
 static LRESULT CALLBACK LowLevelKeyboardProcForMouse(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION) g_rawSinceHook = 0;
     if (nCode == HC_ACTION && g_isMouseButton && g_isDown) {
         KBDLLHOOKSTRUCT* kbd = (KBDLLHOOKSTRUCT*)lParam;
         BOOL isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
@@ -756,6 +977,7 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
             if (xbtn == g_targetXButton) isButtonUp = TRUE;
         }
 
+        if (isButtonDown || isButtonUp) g_lastHookEventTime = ms->time;
         if (isButtonDown) {
             if (AreModifiersPressed(ms->time)) {
                 EmitDown();
@@ -767,6 +989,121 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
 
     return CallNextHookEx(g_mouseHook, nCode, wParam, lParam);
 }
+
+// --- Installing the hooks -------------------------------------------------
+
+static HOOKPROC g_keyboardProc = NULL;
+static HOOKPROC g_mouseProc = NULL;
+
+static void RemoveHooks(void) {
+    if (g_keyboardHook) {
+        UnhookWindowsHookEx(g_keyboardHook);
+        g_keyboardHook = NULL;
+    }
+    if (g_mouseHook) {
+        UnhookWindowsHookEx(g_mouseHook);
+        g_mouseHook = NULL;
+    }
+}
+
+// Installs the hooks the hotkey needs. FALSE, after saying why on stderr, when
+// one could not be.
+static BOOL InstallHooks(void) {
+    if (g_mouseProc) {
+        g_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, g_mouseProc, NULL, 0);
+        if (!g_mouseHook) {
+            fprintf(stderr, "Error: Failed to install mouse hook (error %lu)\n", GetLastError());
+            return FALSE;
+        }
+    }
+    if (g_keyboardProc) {
+        g_keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, g_keyboardProc, NULL, 0);
+        if (!g_keyboardHook) {
+            fprintf(stderr, "Error: Failed to install keyboard hook (error %lu)\n", GetLastError());
+            RemoveHooks();
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/*
+ * A keyboard event raw input saw. Enough of them with no hook event between
+ * means Windows removed the hook, so it goes in again. Simulate mode decides
+ * the same way and only reports it.
+ */
+static void NoteRawKeyboardEvent(DWORD now) {
+    g_rawSinceHook++;
+    if (g_rawSinceHook < RAW_WITHOUT_HOOK_LIMIT) return;
+    if (g_rehooked && (DWORD)(now - g_lastRehookTime) < REHOOK_MIN_INTERVAL_MS) return;
+
+    g_rawSinceHook = 0;
+    g_rehooked = TRUE;
+    g_lastRehookTime = now;
+    if (!g_simulateMode) {
+        RemoveHooks();
+        if (!InstallHooks()) {
+            // Without a hook the key is dead. Exiting lets the app start a new listener.
+            StopOutput();
+            ExitProcess(1);
+        }
+    }
+    QueueLine("REHOOKED");
+}
+
+static LRESULT CALLBACK RawInputWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_INPUT) {
+        RAWINPUTHEADER header;
+        UINT size = sizeof(header);
+        if (GetRawInputData((HRAWINPUT)lParam, RID_HEADER, &header, &size, sizeof(RAWINPUTHEADER)) ==
+                sizeof(header) &&
+            header.dwType == RIM_TYPEKEYBOARD) {
+            NoteRawKeyboardEvent(GetTickCount());
+        }
+    }
+    return DefWindowProc(hwnd, msg, wParam, lParam);
+}
+
+// A message-only window on the hook's thread that receives raw keyboard input
+// in the background. Without it the hook is simply never checked.
+static void StartRawInputWatch(void) {
+    WNDCLASSA wc;
+    HWND hwnd;
+    RAWINPUTDEVICE device;
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = RawInputWndProc;
+    wc.hInstance = GetModuleHandle(NULL);
+    wc.lpszClassName = "PrivateTranscribeKeyListenerRawInput";
+    if (!RegisterClassA(&wc)) {
+        fprintf(stderr, "Hook check off: window class failed (error %lu)\n", GetLastError());
+        return;
+    }
+    hwnd = CreateWindowExA(0, wc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
+    if (!hwnd) {
+        fprintf(stderr, "Hook check off: window failed (error %lu)\n", GetLastError());
+        return;
+    }
+    device.usUsagePage = 0x01; // generic desktop
+    device.usUsage = 0x06;     // keyboard
+    device.dwFlags = RIDEV_INPUTSINK;
+    device.hwndTarget = hwnd;
+    if (!RegisterRawInputDevices(&device, 1, sizeof(device))) {
+        fprintf(stderr, "Hook check off: raw input failed (error %lu)\n", GetLastError());
+        DestroyWindow(hwnd);
+    }
+}
+
+// From the hook's own thread, so silence means that thread stopped answering.
+static VOID CALLBACK HeartbeatTimerProc(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    (void)hwnd;
+    (void)msg;
+    (void)id;
+    (void)time;
+    QueueLine("HEARTBEAT");
+}
+
+#define HEARTBEAT_INTERVAL_MS 1000
 
 // --- Simulate mode --------------------------------------------------------
 
@@ -820,8 +1157,7 @@ static int RunSimulateLoop(void) {
     char line[512];
     char original[512];
 
-    printf("READY\n");
-    fflush(stdout);
+    QueueLine("READY");
 
     while (fgets(line, sizeof(line), stdin) != NULL) {
         char* verb;
@@ -857,6 +1193,18 @@ static int RunSimulateLoop(void) {
                 continue;
             }
             AdvanceTime((DWORD)timeMs);
+            CheckHeldHotkey((DWORD)timeMs);
+            continue;
+        }
+
+        if (verb != NULL && _stricmp(verb, "RAW") == 0) {
+            if (keyToken == NULL || strtok(NULL, " \t") != NULL ||
+                !ParseNumber(keyToken, 10, &timeMs)) {
+                fprintf(stderr, "ERR %s\n", original);
+                fflush(stderr);
+                continue;
+            }
+            NoteRawKeyboardEvent((DWORD)timeMs);
             continue;
         }
 
@@ -928,14 +1276,7 @@ static int RunSimulateLoop(void) {
 
 static BOOL WINAPI ConsoleHandler(DWORD signal) {
     if (signal == CTRL_C_EVENT || signal == CTRL_BREAK_EVENT || signal == CTRL_CLOSE_EVENT) {
-        if (g_keyboardHook) {
-            UnhookWindowsHookEx(g_keyboardHook);
-            g_keyboardHook = NULL;
-        }
-        if (g_mouseHook) {
-            UnhookWindowsHookEx(g_mouseHook);
-            g_mouseHook = NULL;
-        }
+        RemoveHooks();
         ExitProcess(0);
     }
     return TRUE;
@@ -974,57 +1315,47 @@ int main(int argc, char* argv[]) {
             hotkey, g_isMouseButton, g_targetVk, g_modifierOnly, g_requireCtrl, g_requireAlt,
             g_requireShift, g_requireWin);
 
+    if (!StartOutput()) {
+        fprintf(stderr, "Error: could not start the output thread (error %lu)\n", GetLastError());
+        return 1;
+    }
+
     // Simulate mode installs no hooks and never samples the real keyboard.
     if (g_simulateMode) {
-        return RunSimulateLoop();
+        int code = RunSimulateLoop();
+        StopOutput();
+        return code;
     }
 
     SetConsoleCtrlHandler(ConsoleHandler, TRUE);
 
     if (g_isMouseButton) {
-        // Install mouse hook to monitor mouse button events
-        g_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, LowLevelMouseProc, NULL, 0);
-        if (!g_mouseHook) {
-            fprintf(stderr, "Error: Failed to install mouse hook (error %lu)\n", GetLastError());
-            return 1;
-        }
-
-        // If modifiers are required, also install keyboard hook to monitor modifier releases.
-        // Without this, compound mouse hotkeys like Ctrl+Mouse5 can get stuck recording if
-        // the modifier is released before the mouse button.
+        // The mouse hook watches the side button. With modifiers, a keyboard hook
+        // watches their release too: without it Ctrl+Mouse5 could stay held
+        // when Ctrl went up before the button.
+        g_mouseProc = LowLevelMouseProc;
         if (g_requireCtrl || g_requireAlt || g_requireShift) {
-            g_keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, LowLevelKeyboardProcForMouse, NULL, 0);
-            if (!g_keyboardHook) {
-                fprintf(stderr,
-                        "Error: Failed to install keyboard hook for modifier monitoring (error %lu)\n",
-                        GetLastError());
-                UnhookWindowsHookEx(g_mouseHook);
-                g_mouseHook = NULL;
-                return 1;
-            }
+            g_keyboardProc = LowLevelKeyboardProcForMouse;
         }
     } else {
-        g_keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, LowLevelKeyboardProc, NULL, 0);
-        if (!g_keyboardHook) {
-            fprintf(stderr, "Error: Failed to install keyboard hook (error %lu)\n", GetLastError());
-            return 1;
-        }
-
+        g_keyboardProc = LowLevelKeyboardProc;
         // A click or wheel turn with the modifiers held is Ctrl+Shift+click,
         // Alt+Shift+drag and the like, never the hotkey.
         if (g_modifierOnly) {
-            g_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, ModifierOnlyMouseProc, NULL, 0);
-            if (!g_mouseHook) {
-                fprintf(stderr, "Error: Failed to install mouse hook (error %lu)\n", GetLastError());
-                UnhookWindowsHookEx(g_keyboardHook);
-                g_keyboardHook = NULL;
-                return 1;
-            }
+            g_mouseProc = ModifierOnlyMouseProc;
         }
     }
 
-    printf("READY\n");
-    fflush(stdout);
+    if (!InstallHooks()) {
+        StopOutput();
+        return 1;
+    }
+    if (g_keyboardProc) {
+        StartRawInputWatch();
+    }
+    SetTimer(NULL, 0, HEARTBEAT_INTERVAL_MS, HeartbeatTimerProc);
+
+    QueueLine("READY");
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
@@ -1032,7 +1363,7 @@ int main(int argc, char* argv[]) {
         DispatchMessage(&msg);
     }
 
-    if (g_keyboardHook) UnhookWindowsHookEx(g_keyboardHook);
-    if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);
+    RemoveHooks();
+    StopOutput();
     return 0;
 }
