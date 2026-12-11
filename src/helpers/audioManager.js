@@ -968,8 +968,72 @@ class AudioManager {
     return clock && clock.generation === metadata?.processingGeneration ? clock : null;
   }
 
-  waitForRecorderFinalData() {
-    return new Promise((resolve) => setTimeout(resolve, RECORDER_FINAL_DATA_GRACE_MS));
+  /**
+   * Called between requestData() and stop(). Each of them queues one data
+   * event, and Electron 45 delivers both before the stop event (measured 11
+   * Dec 2026, 8 of 8 stops): the requested blob, then the stop's flush.
+   */
+  noteRecorderStopRequested(sessionId, requestedData) {
+    this.recorderStopData = { sessionId, expected: requestedData ? 2 : 1, seen: 0, notify: null };
+  }
+
+  noteRecorderStopData(sessionId) {
+    const stopData = this.recorderStopData;
+    if (!stopData || stopData.sessionId !== sessionId) return;
+    stopData.seen += 1;
+    stopData.notify?.();
+  }
+
+  /**
+   * Goes on once every data event the stop asked for has arrived, which is
+   * normally before the stop event itself. A recorder that holds its final
+   * data back gets the old fixed grace as the cap, against lost endings.
+   */
+  waitForRecorderFinalData(sessionId) {
+    // Counts from another recording's stop say nothing about this one's data.
+    const stopData = this.recorderStopData?.sessionId === sessionId ? this.recorderStopData : null;
+    this.recorderStopData = null;
+    if (stopData && stopData.seen >= stopData.expected) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (stopData) stopData.notify = null;
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        // A later Electron that reorders the stop events shows up here.
+        logger.warn(
+          "Recorder final data wait hit its cap",
+          { waitedMs: RECORDER_FINAL_DATA_GRACE_MS },
+          "audio"
+        );
+        done();
+      }, RECORDER_FINAL_DATA_GRACE_MS);
+      if (stopData) {
+        // Still counted after this wait took it, so a late event ends the wait.
+        this.recorderStopData = stopData;
+        stopData.notify = () => {
+          if (stopData.seen >= stopData.expected) {
+            if (this.recorderStopData === stopData) this.recorderStopData = null;
+            done();
+          }
+        };
+      }
+    });
+  }
+
+  /** Asks for the recorder's buffered data; true when that queued an event. */
+  requestRecorderFinalData(recorder) {
+    let requestedData = false;
+    try {
+      if (typeof recorder.requestData === "function") {
+        recorder.requestData();
+        requestedData = true;
+      }
+    } catch {
+      // Ignore requestData errors from some browsers/recorders.
+    }
+    return requestedData;
   }
 
   delay(ms) {
@@ -1855,6 +1919,7 @@ class AudioManager {
 
   releaseMediaRecorder() {
     this.clearRecorderStopWatchdog();
+    this.recorderStopData = null;
     this.disposeSegmentLevelAnalyser();
 
     if (this.mediaRecorder) {
@@ -2094,6 +2159,8 @@ class AudioManager {
           return;
         }
         this.handleRecorderData(event?.data);
+        // Counted even when empty: the stop's own flush often is.
+        this.noteRecorderStopData(sessionId);
       };
 
       this.mediaRecorder.onerror = (event) => {
@@ -2118,7 +2185,13 @@ class AudioManager {
 
         this.clearRecorderStopWatchdog();
         this.pendingStageClock?.mark("recorderStopped");
-        await this.waitForRecorderFinalData();
+        await this.waitForRecorderFinalData(sessionId);
+        if (this.longSession.active && !this.discardCurrentRecording) {
+          // A long session's audio comes from its segment recorder, which is
+          // only stopped below. It has always kept 250 ms past the key release,
+          // and the last word can sit in them. A cancelled one keeps nothing.
+          await this.delay(RECORDER_FINAL_DATA_GRACE_MS);
+        }
         this.pendingStageClock?.mark("finalDataReady");
         if (sessionId !== this.activeRecordingSessionId) {
           return;
@@ -2301,11 +2374,10 @@ class AudioManager {
         );
       }
 
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
@@ -2364,11 +2436,10 @@ class AudioManager {
       this.discardCurrentRecording = true;
       this.isStoppingRecording = true;
       this.emitStateChange();
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
@@ -3537,22 +3608,37 @@ class AudioManager {
     try {
       const raw = localStorage.getItem("customDictionary");
       if (!raw) return text;
-      const words = JSON.parse(raw);
-      if (!Array.isArray(words) || words.length === 0) return text;
-      const repairWords = words.filter((word) => typeof word === "string" && word.trim());
+      // Built once per dictionary, not once per dictation. Keyed on the stored
+      // text itself, so an edit to the dictionary takes effect on the next one.
+      if (this._dictionaryReplacementCache?.raw !== raw) {
+        const words = JSON.parse(raw);
+        const repairWords = Array.isArray(words)
+          ? words.filter((word) => typeof word === "string" && word.trim())
+          : [];
+        this._dictionaryReplacementCache = {
+          raw,
+          repairWords,
+          // Escape special regex chars in the dictionary word, then match whole-word,
+          // case-insensitive. \b only knows ASCII letters, so the edges check Unicode
+          // letters: "Østerbro" matches, and "Øl" stays out of "tuborgøl".
+          replacements: repairWords.map((word) => ({
+            word,
+            regex: new RegExp(
+              `(?<![\\p{L}\\p{N}_])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`,
+              "giu"
+            ),
+          })),
+        };
+      }
+      const { repairWords, replacements } = this._dictionaryReplacementCache;
       if (repairWords.length === 0) return text;
 
       let result = repairSplitDictionaryTerms(text, repairWords);
       const ordinaryWords = ordinaryWordsFor(readSpokenLanguages());
-      for (const word of repairWords) {
+      for (const { word, regex } of replacements) {
         // A saved name that is also an ordinary word ("Hans", Danish "his")
         // keeps the engine's casing; see keepsEngineCasing (#154).
         if (keepsEngineCasing(word, ordinaryWords)) continue;
-        // Escape special regex chars in the dictionary word, then match whole-word, case-insensitive.
-        // \b only knows ASCII letters, so the edges check Unicode letters: "Østerbro" matches,
-        // and "Øl" stays out of "tuborgøl".
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
         result = result.replace(regex, () => word);
       }
       return result;
@@ -3570,6 +3656,23 @@ class AudioManager {
    */
   async processTranscription(text, source, metadata = {}) {
     const rawInputText = typeof text === "string" ? text.trim() : "";
+    // Breath or room noise comes back as "Thank you." or "[Music]". Judge the
+    // engine's own words before AI cleanup sees them: a rewrite can hide the
+    // stock phrase from the filter, and a cloud model would bill for nothing.
+    // The text goes back untouched, so processAudio's own check drops it the
+    // way it drops it today. Long-session chunks are judged one by one already.
+    if (source !== "long-session") {
+      const artifact = classifyNonSpeechArtifact(rawInputText, {
+        durationSeconds: metadata?.durationSeconds,
+      });
+      if (artifact.isArtifact) {
+        logger.logReasoning("REASONING_SKIPPED", {
+          reason: "Non-speech transcript",
+          artifactReason: artifact.reason,
+        });
+        return rawInputText;
+      }
+    }
     const withDictionary = this.applyDictionaryReplacements(rawInputText);
     const normalizedText = normalizePunctuationSpacing(withDictionary);
 
