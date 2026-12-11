@@ -18,11 +18,15 @@
  * costs. Both passes must paste the same text in every measured run.
  *
  * Before each run it waits until no other program uses the GPU above 10 % and
- * the whole machine's CPU load stayed at or under 25 % for three seconds, and
- * stops with a message after 20 minutes of waiting rather than measure a busy
- * machine. During each run it reads the GPU load and the CPU time of every
- * process, and sets the run aside and repeats it when other programs went past
- * those limits. Each clip gets one warm-up run, which the table leaves out.
+ * other programs used at most 10 % of the whole machine's CPU in each of three
+ * seconds, and stops with a message after 20 minutes of waiting rather than
+ * measure a busy machine. "Other programs" leaves out the app's own process
+ * tree and a printed list of Windows' own background processes (Defender,
+ * System, svchost and the like), which run whatever else does; their CPU and
+ * the whole machine's are printed beside every run. From key release to paste
+ * it reads the GPU load and every process's CPU time, and sets the run aside
+ * and repeats it when other programs went past those limits. Each clip gets
+ * one warm-up run, which the table leaves out.
  *
  * The 6 s clip runs twice by default: with the language on auto-detect, and
  * with English set, because a set language takes another path in the engine.
@@ -50,6 +54,10 @@
  *   --expect-texts <file>  texts.json from an earlier run: each clip must paste
  *                          exactly that text, so a change that drops a word fails
  *   --no-info-pass         only the debug pass
+ *   --cpu-sample <s>       seconds of CPU sampling before anything runs, printed
+ *                          in the header as what "quiet" meant (default 60, 0
+ *                          skips)
+ *   --cpu-sample-only      take that sample, print it and stop
  *   --real-paste           paste for real into a window the app opens itself, so
  *                          the paste helper and Ctrl+V are timed too. It takes
  *                          the foreground and the clipboard for a moment each
@@ -110,6 +118,8 @@ function parseArgs(argv) {
     realPaste: false,
     infoPass: true,
     expectTexts: null,
+    cpuSample: 60,
+    cpuSampleOnly: false,
     out: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -121,6 +131,8 @@ function parseArgs(argv) {
     else if (flag === "--launch" && value) args.launch = Number(argv[++i]);
     else if (flag === "--out" && value) args.out = path.resolve(argv[++i]);
     else if (flag === "--expect-texts" && value) args.expectTexts = path.resolve(argv[++i]);
+    else if (flag === "--cpu-sample" && value) args.cpuSample = Number(argv[++i]);
+    else if (flag === "--cpu-sample-only") args.cpuSampleOnly = true;
     else if (flag === "--cpu") args.cpu = true;
     else if (flag === "--real-paste") args.realPaste = true;
     else if (flag === "--no-info-pass") args.infoPass = false;
@@ -319,17 +331,17 @@ function clipReport(spec, debug, info) {
     passLine("Info log level, the app's default (headline)", info),
     passLine("Debug log level, with the stage line", debug)
   );
-  const infoMedian = percentile(
-    infoRows.map((row) => row.wallMs),
-    50
-  );
-  const debugMedian = percentile(
-    debugRows.map((row) => row.wallMs),
-    50
-  );
-  if (infoMedian !== null && debugMedian !== null) {
+  const infoWall = infoRows.map((row) => row.wallMs);
+  const debugWall = debugRows.map((row) => row.wallMs);
+  if (infoWall.length > 0 && debugWall.length > 0) {
+    const cost = percentile(debugWall, 50) - percentile(infoWall, 50);
+    const spread = (values) => [Math.min(...values), Math.max(...values)];
+    const [debugLow, debugHigh] = spread(debugWall);
+    const [infoLow, infoHigh] = spread(infoWall);
+    // Within noise when the difference is no bigger than either pass's spread.
+    const noise = Math.abs(cost) <= Math.max(debugHigh - debugLow, infoHigh - infoLow);
     lines.push(
-      `- Debug logging costs about ${debugMedian - infoMedian} ms here (difference of medians).`
+      `- Debug logging: ${cost} ms (debug median minus info median; debug runs ${debugLow}-${debugHigh} ms, info runs ${infoLow}-${infoHigh} ms)${noise ? ", within noise" : ""}. ${passOrder(debug)}`
     );
   }
   const text = textOf(debug) ?? textOf(info);
@@ -356,12 +368,12 @@ function clipReport(spec, debug, info) {
     }
     lines.push(
       "",
-      `Debug pass per run, totalMs (other programs' CPU %): ${debugRows.map((row) => `${row.totalMs} (${row.cpuOther})`).join(", ")}.`
+      `Debug pass per run, totalMs (CPU % of other programs / Windows / whole machine, key release to paste): ${debugRows.map((row) => `${row.totalMs} (${row.cpuOther}/${row.cpuWindows}/${row.cpuMachine})`).join(", ")}.`
     );
   }
   if (infoRows.length > 0) {
     lines.push(
-      `Info pass per run, wallMs (other programs' CPU %): ${infoRows.map((row) => `${row.wallMs} (${row.cpuOther})`).join(", ")}.`
+      `Info pass per run, wallMs (CPU % of other programs / Windows / whole machine, key release to paste): ${infoRows.map((row) => `${row.wallMs} (${row.cpuOther}/${row.cpuWindows}/${row.cpuMachine})`).join(", ")}.`
     );
   }
 
@@ -369,7 +381,7 @@ function clipReport(spec, debug, info) {
   const set = (key) => [...new Set(all.map((row) => row[key]).filter((v) => v !== undefined))];
   lines.push(
     `Engine requests per run: ${set("inferenceRequests").join(", ")}. Speech mode: ${[...new Set(debugRows.map((row) => row.speechMode))].join(", ") || "-"}. Language sent to the engine: ${[...new Set(all.flatMap((row) => row.wireLanguages ?? []))].join(", ") || "-"}. Engine backend: ${set("backend").join(", ") || "-"}.`,
-    `GPU load of other programs during runs: ${range(all, "gpuOtherMaxSm")} %. CPU before: ${range(all, "cpuBefore")} %, during: ${range(all, "cpuDuring")} %, of that other programs: ${range(all, "cpuOther")} %.`
+    `GPU load of other programs during runs: ${range(all, "gpuOtherMaxSm")} %. CPU in the quiet check before each run, highest second: other programs ${range(all, "cpuOtherBefore")} %, Windows ${range(all, "cpuWindowsBefore")} %, whole machine ${range(all, "cpuMachineBefore")} %. CPU read over ${range(all, "cpuWindowMs")} ms around key release to paste.`
   );
   const setAside = [...(debug?.discardedRows ?? []), ...(info?.discardedRows ?? [])];
   if (setAside.length > 0) {
@@ -380,10 +392,22 @@ function clipReport(spec, debug, info) {
   return lines.concat("").join("\n");
 }
 
+function sampleLine(sample) {
+  const part = (label, value) => `${label} median ${value.median} %, max ${value.max} %`;
+  return `CPU sample of the PC before the runs, ${sample.seconds} one-second readings, no app running (share of the whole machine): ${part("other programs", sample.other)}; ${part("Windows background", sample.windows)}; ${part("whole machine", sample.machine)}. Top other programs: ${sample.topOther.join(", ") || "-"}. Top Windows: ${sample.topWindows.join(", ") || "-"}. Each top figure is the mean over the whole sample of the seconds the process was among the top three, so smaller users read low.`;
+}
+
+/** Which pass ran first, read from the rows files' write order. */
+function passOrder(debug) {
+  return debug.ranFirst ? "The debug pass ran first." : "The info pass ran first.";
+}
+
 function launchReport(launches) {
   const keys = ["hotkeyRegistered", "keyListenerStartTimer", "keyListenerReady"];
   const lines = [
     `### Launch until the dictation key answers, ${launches.length} launches`,
+    "",
+    "The test app runs with global shortcuts turned off, so hotkeyRegistered is marked where the diagnostics branch skips the registration, not after a real globalShortcut.register. The key listener runs for real, on F20.",
     "",
     "| Stage | median ms after process start | p90 ms |",
     "|---|---|---|",
@@ -404,12 +428,31 @@ function main() {
   prepareOut(outDir);
   const pinned = args.expectTexts ? JSON.parse(fs.readFileSync(args.expectTexts, "utf8")) : {};
 
+  // What the PC does with no app running, read the way the runs read it.
+  let sample = null;
+  if (args.cpuSample > 0 || args.cpuSampleOnly) {
+    const out = path.join(outDir, "cpu-sample.json");
+    runPlaywright({
+      PT_BENCH_MODE: "sample",
+      PT_BENCH_SAMPLE_SECONDS: String(args.cpuSample || 60),
+      PT_BENCH_OUT: out,
+      PT_E2E_SKIP_BUILD: "1",
+    });
+    sample = JSON.parse(fs.readFileSync(out, "utf8"));
+    console.log(`\n${sampleLine(sample)}\n`);
+    if (args.cpuSampleOnly) return;
+  }
+
   const sections = [];
   const texts = {};
   let electronVersion = null;
+  // The gate settings the bench ran with, from its rows file.
+  let gates = null;
   // Build the renderer once, before anything is measured.
   let skipBuild = process.env.PT_E2E_SKIP_BUILD || "";
   let discards = 0;
+  let lateSnapshots = 0;
+  let windowsBusy = 0;
   // A clip that stops early (a busy PC, too many disturbed runs, a changed
   // text) still reports the rows it got, and the clips after it are skipped.
   let stopped = null;
@@ -418,7 +461,10 @@ function main() {
     const [name, language = args.language] = spec.split("@");
     const clip = clipPath(name, outDir);
     const passes = {};
-    for (const logLevel of args.infoPass ? ["debug", "info"] : ["debug"]) {
+    // The pass order alternates per clip, so neither level always gets the
+    // freshly started PC.
+    const order = args.clips.indexOf(spec) % 2 === 0 ? ["debug", "info"] : ["info", "debug"];
+    for (const logLevel of args.infoPass ? order : ["debug"]) {
       const out = path.join(outDir, `rows-${name}-${language}-${logLevel}.json`);
       try {
         runPlaywright({
@@ -443,7 +489,15 @@ function main() {
       if (fs.existsSync(out)) {
         const data = JSON.parse(fs.readFileSync(out, "utf8"));
         electronVersion = data.electronVersion;
+        gates = data.limits;
         discards += data.discards;
+        lateSnapshots += data.discardedRows.filter((row) =>
+          String(row.reason).includes("snapshot late")
+        ).length;
+        windowsBusy += data.discardedRows.filter((row) =>
+          String(row.reason).includes("Windows background CPU")
+        ).length;
+        data.ranFirst = Object.keys(passes).length === 0;
         passes[logLevel] = data;
         if (!texts[spec] && textOf(data) !== null) texts[spec] = textOf(data);
       }
@@ -463,7 +517,14 @@ function main() {
     sections.push(launchReport(JSON.parse(fs.readFileSync(out, "utf8"))));
   }
 
+  const overrides = gates?.overrides ?? [];
   const header = [
+    ...(overrides.length
+      ? [
+          `**Limits differ from the frozen defaults** (set by ${overrides.join(", ")}): do not compare this run with the baselines.`,
+          "",
+        ]
+      : []),
     "## Dictation stage benchmark",
     "",
     `- Commit: ${startInfo.commit}`,
@@ -476,9 +537,13 @@ function main() {
     args.realPaste
       ? "- Real paste into the app's own window: totalMs ends when the paste call returns, wallMs when the text landed in the field."
       : "- Ends when the paste is requested: the e2e paste recorder stands in for the paste helper.",
-    "- How this app differs from a real install: the key listener, tray and audio ducking are off; debug logging is on in the debug pass; the dictionary is empty, so Whisper gets no initial prompt, which changes the decode; history starts empty; AI cleanup, correction learning and feedback sounds are off; the app runs unpackaged from this checkout with Playwright attached and no trace.",
+    "- How this app differs from a real install: the key listener, tray and audio ducking are off; debug logging is on in the debug pass; the dictionary is empty, so Whisper gets no initial prompt, which changes the decode; history starts empty; AI cleanup, correction learning and feedback sounds are off; the app runs unpackaged from this checkout with Playwright attached, and Playwright tracing is off (its screenshots cost about 12 % of a core in main).",
     "- Reading the tables: p90 is the nearest-rank 90th percentile, so with 10 runs it is the 9th fastest. Stage medians do not add up to the median total. unaccountedMs is each run's totalMs minus its top-level stages (each stage is rounded on its own, so it can read a few ms below zero); the indented stages are parts of the stage above them.",
-    `- Runs set aside because another program used the GPU or the CPU, or the CPU snapshot ran into the timed stretch: ${discards}`,
+    `- Limits in force: a run waits while other programs use more than ${gates?.cpuBusyPercent ?? "-"} % of the whole machine's CPU in any of ${gates?.quietSeconds ?? "-"} seconds (CPU_BUSY), or another program's GPU SM load passes ${gates?.gpuBusyPercent ?? "-"} % (GPU_BUSY). It is set aside when, from key release to paste, other programs used more than ${gates?.cpuDisturbedPercent ?? "-"} % (CPU_DISTURBED), Windows' background processes more than ${gates?.windowsDisturbedPercent ?? "-"} % (WINDOWS_DISTURBED), or the GPU limit was passed. One wait gives up after ${gates ? Math.round(gates.maxWaitMs / 60000) : "-"} min (MAX_WAIT), and a pass stops after ${gates?.maxDiscards ?? "-"} runs set aside.`,
+    `- Other programs are every process outside the app's own process tree and outside Windows' own background processes, whose CPU is printed beside every run and sets a run aside only above WINDOWS_DISTURBED: ${gates?.windowsBackground?.join("; ") ?? "-"}.`,
+    "- The CPU window starts at the last process snapshot finished before key release (snapshots run from 2 s before release until 0.6 s before it) and ends at a snapshot just after the paste; each run's window is in the rows as cpuWindowMs and cpuWindowLeadMs.",
+    `- Runs set aside: ${discards}, of which ${lateSnapshots} because a process snapshot was still running at key release ("snapshot late") and ${windowsBusy} because Windows' background processes passed WINDOWS_DISTURBED.`,
+    `- ${sample ? sampleLine(sample) : "No CPU sample of the PC was taken before the runs."}`,
     ...(stopped ? [`- **Stopped early**, ${stopped}; see the run's output above for why`] : []),
     // --out is left out: a rerun needs a new folder.
     `- Rerun: node scripts/benchmark-dictation-stages.js ${rerunArgs(process.argv.slice(2))}`.trimEnd(),
