@@ -1573,6 +1573,8 @@ class WhisperServerManager {
         longSessionFinalChunk = false,
         trimTrailingSilence = false,
         speechPieces = true,
+        // Filled with how long each stage took, for the dictation timing log.
+        stageTimings = null,
         onProgress,
         signal,
       } = options;
@@ -1606,6 +1608,7 @@ class WhisperServerManager {
         trimTrailingSilence,
         dropSilentResult: longSessionChunk,
         speechCleanup: !fileMode,
+        stageTimings,
         signal,
       });
 
@@ -1691,6 +1694,7 @@ class WhisperServerManager {
       const wantsSegments = (index) => endsDictation(index) && Number.isFinite(speechEndSeconds);
 
       const results = [];
+      const engineStartedAt = performance.now();
       for (let index = 0; index < chunks.length; index += 1) {
         throwIfCancelled(signal);
         const chunk = chunks[index];
@@ -1853,6 +1857,10 @@ class WhisperServerManager {
             audioSeconds,
           });
         }
+      }
+      if (stageTimings) {
+        stageTimings.engineRequestMs = Math.round(performance.now() - engineStartedAt);
+        stageTimings.engineChunks = chunks.length;
       }
 
       // Report the language back only when we were the ones who worked it out.
@@ -2230,6 +2238,13 @@ class WhisperServerManager {
     const tempTrimmedWavPath = path.join(tempDir, `whisper-trimmed-${tempId}.wav`);
     const tempSpeechWavPath = path.join(tempDir, `whisper-speech-${tempId}.wav`);
     const tempBalancedWavPath = path.join(tempDir, `whisper-balanced-${tempId}.wav`);
+    const stageTimings = options.stageTimings || null;
+    let stageStartedAt = performance.now();
+    const endStage = (name) => {
+      const now = performance.now();
+      if (stageTimings) stageTimings[name] = Math.round(now - stageStartedAt);
+      stageStartedAt = now;
+    };
 
     try {
       await fs.promises.writeFile(tempInputPath, audioBuffer);
@@ -2238,6 +2253,7 @@ class WhisperServerManager {
         channels: options.channels || 1,
         audioFilters: getTranscriptionAudioFilters(options),
       });
+      endStage("conversionMs");
 
       let preparedPath = tempWavPath;
       if (options.speechCleanup) {
@@ -2260,14 +2276,17 @@ class WhisperServerManager {
               options.onSpeechPrepared?.({ speechEndSample: prepared.speechEndSample });
               await fs.promises.writeFile(tempSpeechWavPath, createPcm16WavBuffer(prepared.pcm));
               preparedPath = tempSpeechWavPath;
+              if (stageTimings) stageTimings.speechMode = prepared.mode;
               if (prepared.mode === "cleanup") {
                 const { NORMALIZATION_FILTER } = require("./dictationSpeech");
+                endStage("speechDetectionMs");
                 await convertToWav(tempSpeechWavPath, tempBalancedWavPath, {
                   sampleRate: 16000,
                   channels: 1,
                   audioFilters: [NORMALIZATION_FILTER],
                 });
                 preparedPath = tempBalancedWavPath;
+                endStage("speechNormalizeMs");
               }
               debugLogger.debug("Prepared dictation speech", {
                 mode: prepared.mode,
@@ -2291,6 +2310,10 @@ class WhisperServerManager {
             error: error.message,
           });
         }
+      }
+
+      if (options.speechCleanup && stageTimings?.speechMode !== "cleanup") {
+        endStage("speechDetectionMs");
       }
 
       // Browser MediaRecorder WebM files can contain multiple timestamp clusters.
@@ -2333,6 +2356,8 @@ class WhisperServerManager {
 
       return await fs.promises.readFile(preparedPath);
     } finally {
+      // The trim pass, or reading back the prepared audio when there is none.
+      endStage("trimMs");
       for (const f of [
         tempInputPath,
         tempWavPath,
