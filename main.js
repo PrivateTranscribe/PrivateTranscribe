@@ -1,4 +1,12 @@
-const { app, globalShortcut, BrowserWindow, dialog, ipcMain, session } = require("electron");
+const {
+  app,
+  globalShortcut,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  powerMonitor,
+  session,
+} = require("electron");
 const path = require("path");
 const fs = require("fs");
 const {
@@ -128,7 +136,10 @@ const GlobeKeyManager = require("./src/helpers/globeKeyManager");
 const WindowsKeyManager = require("./src/helpers/windowsKeyManager");
 const { markLaunchStage } = require("./src/helpers/launchTiming");
 const ActivationGestureController = require("./src/helpers/activationGestureController");
-const { createWindowsHoldDictation } = require("./src/helpers/windowsHoldDictation");
+const {
+  createWindowsHoldDictation,
+  discardHeldKeyOnLock,
+} = require("./src/helpers/windowsHoldDictation");
 const {
   normalizeActivationMode,
   shouldUseWindowsNativeListener,
@@ -811,6 +822,12 @@ function setUpWindowsPushToTalk() {
   const winGestureController = new ActivationGestureController({
     mode: currentActivationMode,
     ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
+  });
+
+  discardHeldKeyOnLock({
+    powerMonitor,
+    gestureController: winGestureController,
+    logger: debugLogger,
   });
 
   // Helper to check if hotkey is valid for Windows key listener

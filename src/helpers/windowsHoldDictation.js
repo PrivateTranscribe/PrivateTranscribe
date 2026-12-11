@@ -66,4 +66,27 @@ function createWindowsHoldDictation({ windowManager, logger }) {
   };
 }
 
-module.exports = { createWindowsHoldDictation };
+/**
+ * Ends a held dictation key's press the moment the PC locks. The key's release
+ * never reaches the key listener on the lock screen, so the recording ran on
+ * through the lock and the next release transcribed and pasted all of it into
+ * whatever window was in front by then. The press is discarded like a cancel:
+ * a hold already recording is thrown away, nothing is transcribed and nothing
+ * is pasted. A recording started by a tap, which no key holds, is left alone.
+ *
+ * The key listener also notices a lost release by itself, for a UAC prompt or
+ * Ctrl+Alt+Del too, but only after half a second. The lock event is at once.
+ *
+ * @returns {() => void} removes the handler.
+ */
+function discardHeldKeyOnLock({ powerMonitor, gestureController, logger }) {
+  const onLock = () => {
+    if (gestureController.discard()) {
+      logger.info("[Activation] The PC locked while the dictation key was held; press discarded");
+    }
+  };
+  powerMonitor.on("lock-screen", onLock);
+  return () => powerMonitor.removeListener("lock-screen", onLock);
+}
+
+module.exports = { createWindowsHoldDictation, discardHeldKeyOnLock };
