@@ -95,7 +95,6 @@ const IDS_PER_LONG_DIGIT = 14;
 const POINT_IDS = 5;
 const DECIMAL_DIGIT_IDS = 9;
 const NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?/y;
-const CAPITALS = /[A-Z]+/y;
 const TOKEN = /[A-Za-z0-9]+/y;
 /** Spaces a cut may use. A no-break space asks to keep its neighbours together. */
 const BREAKING_SPACE = /[ \t\r\n]/;
@@ -116,27 +115,89 @@ function numberIds(number, amount) {
 }
 
 /**
+ * A spelled letter is read by its name: most cost 3 to 5 ids ("km" is 7,
+ * "bcdfghjklm" 40), "w" is "double-u" and costs 10 ("WWW" is 30).
+ */
+const SPELLED_LETTER_IDS = 5;
+const SPELLED_W_IDS = 10;
+const SPELLED_DIGIT_IDS = 13;
+
+function spelledIds(letters) {
+  let ids = 0;
+  for (const ch of letters) ids += /w/i.test(ch) ? SPELLED_W_IDS : SPELLED_LETTER_IDS;
+  return ids;
+}
+
+/**
  * A run of capitals of five or more letters with a vowel is read as a word
  * ("WORLD" is 5 ids, "INTERNATIONAL" 12). Shorter runs, and runs without a
- * vowel, are spelled out letter by letter ("HTML" is 14, "XKCDQ" 20).
+ * vowel, are spelled out letter by letter ("HTML" is 15, "XKCD" 16).
  */
 function capitalsIds(run) {
-  if (run.length === 1) return 1.2;
+  if (run.length === 1) return /W/.test(run) ? SPELLED_W_IDS : 1.2;
   if (run.length >= 5 && /[AEIOUY]/.test(run)) return 1.2 * run.length;
-  return 4 * run.length;
+  return spelledIds(run);
+}
+
+/**
+ * Letters of other scripts go through the English phonemizer, which reads
+ * them by name or not at all. Per character, at the most measured: Greek
+ * "κοίταξε" is 45 ids, Cyrillic "посмотрела" 42, Japanese "こんにちは" 79,
+ * Arabic "الأرقام" 100, Hebrew "שלום" 52 and Thai "สวัสดี" 128.
+ */
+const SCRIPT_IDS = [
+  [/\p{Script=Latin}/u, 1.2],
+  [/\p{Script=Greek}/u, 7],
+  [/\p{Script=Cyrillic}/u, 5],
+  [/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, 16],
+  [/[\p{Script=Arabic}\p{Script=Hebrew}]/u, 16],
+];
+const OTHER_SCRIPT_IDS = 23;
+const MARK_IDS = 9;
+
+function scriptIds(ch) {
+  // A combining mark shared by scripts (an accent, an Arabic vowel sign);
+  // marks of one script, such as Thai vowels, cost what its letters do.
+  if (/\p{Script=Inherited}/u.test(ch)) return MARK_IDS;
+  for (const [script, ids] of SCRIPT_IDS) if (script.test(ch)) return ids;
+  return OTHER_SCRIPT_IDS;
+}
+
+/**
+ * A Latin letter outside ASCII marks a sentence as another language read by
+ * the English phonemizer. Its short words cost more than English ones ("på"
+ * is 4 ids, "og på vejen hjem" 27), so there each word costs at least its
+ * letters plus 2. English sentences keep the lower price.
+ */
+const FOREIGN_LATIN = /(?![\u0000-\u007f\u00d7\u00f7])\p{Script=Latin}/u;
+const WORD = /[\p{L}\p{M}]+/uy;
+/** A lone accented letter is read by name ("ø" is 10 ids). */
+const LONE_ACCENTED_LETTER_IDS = 10;
+
+function wordIds(word, foreign) {
+  if (/[^\p{Script=Latin}\p{M}]/u.test(word)) {
+    let ids = 0;
+    for (const ch of word) ids += scriptIds(ch);
+    return ids;
+  }
+  // Lowercase letters without a vowel are spelled: "km" is 7 ids, "kwh" 19.
+  if (/^[a-z]+$/.test(word) && !/[aeiouy]/.test(word)) return spelledIds(word);
+  if (word.length === 1 && FOREIGN_LATIN.test(word)) return LONE_ACCENTED_LETTER_IDS;
+  let ids = 0;
+  for (const run of word.match(/[A-Z]+|[^A-Z]+/g)) {
+    ids += /[A-Z]/.test(run[0]) ? capitalsIds(run) : 1.2 * run.length;
+  }
+  return foreign ? Math.max(ids, word.length + 2) : ids;
 }
 
 function charIds(ch) {
   if (/\s/.test(ch)) return 1;
-  if (/\p{L}/u.test(ch)) return 1.2;
+  if (/\p{L}/u.test(ch)) return scriptIds(ch);
   // Punctuation, typographic quotes, dashes and the ellipsis included.
   if (/[\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}.,;:!?'"…]/u.test(ch)) return 1;
   // $ % & / @ # + = and symbols such as £ © ² are read as words.
   return 9;
 }
-
-const SPELLED_LETTER_IDS = 4;
-const SPELLED_DIGIT_IDS = 13;
 
 /** The run of letters and digits starting at `i`, or "" when `i` is inside one. */
 function tokenAt(text, i) {
@@ -148,6 +209,7 @@ function tokenAt(text, i) {
 /** prefix[k] is the estimated ids of text.slice(0, k), computed in one pass. */
 function prefixIds(text) {
   const prefix = new Float64Array(text.length + 1);
+  const foreign = FOREIGN_LATIN.test(text);
   let i = 0;
   while (i < text.length) {
     let end = i + 1;
@@ -156,18 +218,18 @@ function prefixIds(text) {
     if (token && /\d/.test(token) && /[A-Za-z]/.test(token)) {
       // Letters and digits mixed ("41d1d4bd", "0x8007") are spelled out.
       end = i + token.length;
-      ids = SPELLED_LETTER_IDS * token.replace(/\d/g, "").length;
+      ids = spelledIds(token.replace(/\d/g, ""));
       ids += SPELLED_DIGIT_IDS * token.replace(/\D/g, "").length;
     } else if (/\d/.test(text[i])) {
       NUMBER.lastIndex = i;
       const number = NUMBER.exec(text)[0];
       end = i + number.length;
       ids = numberIds(number, /[$£€¥]/.test(text[i - 1] ?? ""));
-    } else if (/[A-Z]/.test(text[i])) {
-      CAPITALS.lastIndex = i;
-      const run = CAPITALS.exec(text)[0];
-      end = i + run.length;
-      ids = capitalsIds(run);
+    } else if (/[\p{L}\p{M}]/u.test(text[i]) && !/[\p{L}\p{M}\p{N}]/u.test(text[i - 1] ?? "")) {
+      WORD.lastIndex = i;
+      const word = WORD.exec(text)[0];
+      end = i + word.length;
+      ids = wordIds(word, foreign);
     } else {
       ids = charIds(text[i]);
     }
@@ -191,6 +253,8 @@ function cutRank(text, i) {
   let after = i;
   while (after < text.length && /\s/.test(text[after])) after++;
   const next = text[after] ?? "";
+  // "$ 12" is read as one amount.
+  if (/[$£€¥]/.test(before) && /\d/.test(next)) return -1;
   if (/\d/.test(before)) {
     // "5 %" stays together; "$12 $13" may part, as a sign before a digit
     // starts the next amount.
@@ -203,10 +267,14 @@ function cutRank(text, i) {
   return CLAUSE_PUNCTUATION.has(before) ? 0 : 1;
 }
 
-/** Where to cut when no ranked space fits: the last space, else a word edge. */
+/** Where to cut when no breaking space fits: the last space, else a word edge. */
 function fallbackCut(text, start, limit) {
-  for (let i = limit; i > start; i--) {
-    if (/\s/.test(text[i]) && !/\s/.test(text[i - 1])) return i;
+  // A no-break space before the space inside "1 000", which is read as one
+  // number, then any space.
+  for (const allowed of [(i) => cutRank(text, i) >= 0, () => true]) {
+    for (let i = limit; i > start; i--) {
+      if (/\s/.test(text[i]) && !/\s/.test(text[i - 1]) && allowed(i)) return i;
+    }
   }
   for (let i = limit; i > start; i--) {
     if (WORD_CHAR.test(text[i - 1] ?? "") !== WORD_CHAR.test(text[i] ?? "")) return i;
