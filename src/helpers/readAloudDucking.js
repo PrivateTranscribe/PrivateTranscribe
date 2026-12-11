@@ -788,7 +788,14 @@ class ReadAloudDucking {
       this._holdingWorker = false;
       sessionWorker.release();
     }
-    if (!this.ducked) return this.getStatus();
+    if (!this.ducked) {
+      // Nothing of ours stands, but a state file means a duck that failed
+      // partway already lowered some apps. Put them back now rather than at
+      // the next read or app start, as the music ducker's restore does.
+      const state = this.supported ? this._readState() : null;
+      if (state) await this._restoreSessions(state.sessions, "a duck failed partway");
+      return this.getStatus();
+    }
 
     const sessions = this.saved || [];
     this.ducked = false;

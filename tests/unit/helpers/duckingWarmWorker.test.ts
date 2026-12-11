@@ -108,6 +108,42 @@ describe("a restore the worker could not run keeps the state file", () => {
   });
 });
 
+describe("a Read Aloud duck that fails partway is put back at the end of the read", () => {
+  it("restores from the state file and removes it", async () => {
+    const mod = (await import(READ_MODULE)) as any;
+    const statePath = path.join(tmpDir, "readaloud-ducking-state.txt");
+    const ducking = new mod.ReadAloudDucking({
+      platform: "win32",
+      logger,
+      stateFilePath: statePath,
+    });
+    const run = vi
+      .spyOn(mod.sessionWorker, "run")
+      .mockImplementationOnce(async () => {
+        // The C# writes the file, lowers one app, then throws.
+        ducking._writeState([
+          {
+            pid: 4242,
+            instanceId: "{0.0.0.00000000}.{abc}",
+            priorVolume: "0.8000",
+            duckedVolume: "0.2400",
+          },
+        ]);
+        throw new Error("worker script failed: boom");
+      })
+      .mockResolvedValueOnce("restored=1");
+
+    await ducking.duckOthers();
+    expect(ducking.ducked).toBe(false);
+    await ducking.restore();
+
+    const [restoreBody] = run.mock.calls[1];
+    expect(restoreBody).toContain("[AudioSessions]::RestoreSessions(");
+    expect(restoreBody).toContain("{0.0.0.00000000}.{abc}");
+    expect(fs.existsSync(statePath), "the file goes once the levels are back").toBe(false);
+  });
+});
+
 describe("Read Aloud ducking runs in the warm worker", () => {
   it("sends the duck and the restore to the worker", async () => {
     const mod = (await import(READ_MODULE)) as any;
