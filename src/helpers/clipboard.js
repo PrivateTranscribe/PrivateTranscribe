@@ -1,5 +1,6 @@
 const { clipboard, ClipboardItem, app } = require("electron");
 const { spawn, spawnSync } = require("child_process");
+const { performance } = require("perf_hooks");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
@@ -54,6 +55,24 @@ const RESTORE_DELAYS = {
 
 // Legacy constant for backward compatibility (used by macOS)
 const PASTE_DELAY_MS = PASTE_DELAYS.darwin;
+
+/** Durations between paste stage marks, in ms; null where a stage did not run. */
+function summarizePasteMarks(marks) {
+  const span = (from, to) =>
+    Number.isFinite(marks[from]) && Number.isFinite(marks[to])
+      ? Math.round(marks[to] - marks[from])
+      : null;
+  return {
+    snapshotMs: span("started", "snapshotted"),
+    clipboardWriteMs: span("snapshotted", "written"),
+    waitBeforeHelperMs: span("written", "helperStarted"),
+    helperToCtrlVMs: span("helperStarted", "ctrlVSent"),
+    helperExitMs: span("helperStarted", "helperExited"),
+    restoreWaitMs: span("helperExited", "done"),
+    ctrlVAtMs: span("started", "ctrlVSent"),
+    totalMs: span("started", "done"),
+  };
+}
 
 class ClipboardManager {
   constructor() {
@@ -173,10 +192,13 @@ class ClipboardManager {
     const sendEnter = options?.sendEnter === true;
     let method = "unknown";
     let deliveryResult = null;
+    // Stage boundaries for the dictation timing log, on performance.now().
+    const marks = { started: performance.now() };
 
     try {
       // Save original clipboard content first
       const originalClipboard = await this._snapshotClipboard();
+      marks.snapshotted = performance.now();
       this.safeLog(`💾 Saved original clipboard content`, {
         textLength: originalClipboard.text.length,
         formats: Object.keys(originalClipboard.formats),
@@ -184,6 +206,7 @@ class ClipboardManager {
 
       // Copy text to clipboard first - this always works
       await clipboard.writeText(text);
+      marks.written = performance.now();
       this.safeLog(`📋 Text copied to clipboard (${text.length} chars)`);
 
       if (platform === "darwin") {
@@ -204,7 +227,7 @@ class ClipboardManager {
         deliveryResult = { delivered: true, method, enterSent: false };
       } else if (platform === "win32") {
         method = "windows-fast-paste";
-        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter });
+        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks });
         // The Windows fallback deliberately leaves the text written above in
         // place. Tell the renderer so it does not reopen/rewrite the clipboard
         // while the target may still be consuming the dispatched Ctrl+V.
@@ -216,6 +239,9 @@ class ClipboardManager {
         await this.pasteLinux(originalClipboard);
         deliveryResult = { delivered: true, method, enterSent: false };
       }
+
+      marks.done = performance.now();
+      if (deliveryResult) deliveryResult.timings = summarizePasteMarks(marks);
 
       // Log successful paste operation timing
       this.safeLog("✅ Paste operation complete", {
@@ -386,6 +412,8 @@ class ClipboardManager {
         this.safeLog(`⚡ Fast paste starting (delay: ${pasteDelay}ms)`, { helperArgs });
 
         let pasteProcess;
+        const marks = options?.marks || {};
+        marks.helperStarted = performance.now();
         try {
           pasteProcess = this._spawnFastPaste(fastPastePath, helperArgs);
         } catch (error) {
@@ -407,12 +435,15 @@ class ClipboardManager {
           for (const line of lines) {
             const candidate = line.replace(/^PT_PASTE_STAGE /, "");
             if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) stage = candidate;
+            if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
+              marks.ctrlVSent = performance.now();
           }
         });
 
         pasteProcess.on("close", (code) => {
           if (hasTimedOut) return;
           clearTimeout(timeoutId);
+          marks.helperExited = performance.now();
 
           const elapsed = Date.now() - startTime;
 
