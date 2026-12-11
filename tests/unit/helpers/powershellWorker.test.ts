@@ -177,6 +177,12 @@ describe("PowerShellWorker", () => {
     worker.dispose();
   });
 
+  it("passes a script's own READY line through as output", async () => {
+    const { worker } = await makeWorker({ reply: () => ["READY", "after"] });
+    await expect(worker.run("echo")).resolves.toBe("READY\nafter");
+    worker.dispose();
+  });
+
   it("starts a fresh worker after one died", async () => {
     let calls = 0;
     const { worker, spawnFn } = await makeWorker({

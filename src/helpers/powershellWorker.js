@@ -93,6 +93,9 @@ function buildWorkerScript(typeDefinition) {
   ].join("\n");
 }
 
+/** Most stderr text kept per call, and before READY. */
+const STDERR_CAP = 4000;
+
 /** True while a process with this id runs, including one we may not signal. */
 function pidIsAlive(pid) {
   try {
@@ -372,7 +375,8 @@ class PowerShellWorker {
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, "");
         buffer = buffer.slice(newline + 1);
-        if (line === "READY" && this.child === child) {
+        // Only the first READY: a script that prints READY later is output.
+        if (line === "READY" && this.child === child && this.readyChild !== child) {
           clearTimeout(startTimer);
           this.readyChild = child;
           onReady();
@@ -394,9 +398,13 @@ class PowerShellWorker {
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
+      // Capped, so a script that floods stderr cannot grow memory without end.
       const text = String(chunk);
-      if (this.pending && this.pending.child === child) this.pending.stderr += text;
-      else stderr += text;
+      if (this.pending && this.pending.child === child) {
+        this.pending.stderr = (this.pending.stderr + text).slice(-STDERR_CAP);
+      } else {
+        stderr = (stderr + text).slice(-STDERR_CAP);
+      }
     });
     const gone = (reason) => {
       clearTimeout(startTimer);
@@ -417,6 +425,9 @@ class PowerShellWorker {
         pending.finish(new Error(`worker ${reason}`));
       }
     };
+    // A write to a worker that just died raises EPIPE on stdin; the exit
+    // handler deals with the death, so the stream error is only swallowed.
+    child.stdin.on?.("error", () => {});
     child.on("error", (error) => gone(`error: ${error.message}`));
     child.on("exit", (code, signal) => gone(`exited (${code ?? signal})`));
     return this.ready;
