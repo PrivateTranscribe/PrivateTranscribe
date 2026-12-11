@@ -4,7 +4,7 @@
 
 ### Added
 
-- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the dictation key answers. The line holds durations only, never what you said.
+- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the program that watches your dictation key is ready. The line holds durations only, never what you said.
 
 ### Changed
 
