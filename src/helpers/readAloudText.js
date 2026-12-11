@@ -253,6 +253,8 @@ function cutRank(text, i) {
   let after = i;
   while (after < text.length && /\s/.test(text[after])) after++;
   const next = text[after] ?? "";
+  // "$ 12" is read as one amount.
+  if (/[$£€¥]/.test(before) && /\d/.test(next)) return -1;
   if (/\d/.test(before)) {
     // "5 %" stays together; "$12 $13" may part, as a sign before a digit
     // starts the next amount.
@@ -265,10 +267,14 @@ function cutRank(text, i) {
   return CLAUSE_PUNCTUATION.has(before) ? 0 : 1;
 }
 
-/** Where to cut when no ranked space fits: the last space, else a word edge. */
+/** Where to cut when no breaking space fits: the last space, else a word edge. */
 function fallbackCut(text, start, limit) {
-  for (let i = limit; i > start; i--) {
-    if (/\s/.test(text[i]) && !/\s/.test(text[i - 1])) return i;
+  // A no-break space before the space inside "1 000", which is read as one
+  // number, then any space.
+  for (const allowed of [(i) => cutRank(text, i) >= 0, () => true]) {
+    for (let i = limit; i > start; i--) {
+      if (/\s/.test(text[i]) && !/\s/.test(text[i - 1]) && allowed(i)) return i;
+    }
   }
   for (let i = limit; i > start; i--) {
     if (WORD_CHAR.test(text[i - 1] ?? "") !== WORD_CHAR.test(text[i] ?? "")) return i;

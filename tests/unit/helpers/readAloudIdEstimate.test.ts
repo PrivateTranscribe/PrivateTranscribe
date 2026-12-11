@@ -36,3 +36,27 @@ describe("Read Aloud id estimate against real Kokoro counts", () => {
     }
   });
 });
+
+describe("Read Aloud cuts when no ordinary space fits", () => {
+  const readAsOneSentence = (text: string) =>
+    splitReadableText(text, async (span: string) => [span]);
+
+  it("cuts at a no-break space rather than inside 1 000", async () => {
+    // Every space but the one inside "1 000" is a no-break space, so no
+    // ordinary cut fits and the fallback chooses.
+    const sentence = Array.from({ length: 60 }, () => "costs\u00a01 000\u00a0kr").join("\u00a0");
+    const pieces = await readAsOneSentence(sentence);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) {
+      expect(piece.startsWith("000")).toBe(false);
+      expect(piece.endsWith(" 1")).toBe(false);
+    }
+  });
+
+  it("keeps a currency sign with the amount after it", async () => {
+    const sentence = Array.from({ length: 50 }, (_, i) => `it costs $ ${1200 + i} today`).join(" ");
+    const pieces = await readAsOneSentence(sentence);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) expect(piece.endsWith("$")).toBe(false);
+  });
+});
