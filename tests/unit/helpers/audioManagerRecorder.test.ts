@@ -571,6 +571,49 @@ describe("AudioManager recorder lifecycle", () => {
     expect(manager.getState().longSession.active).toBe(false);
   });
 
+  it("keeps a long session's segment recorder running 250 ms past the key release", async () => {
+    const manager = new AudioManager();
+    manager.longSessionPromotionMs = 60_000;
+    vi.spyOn(manager, "runTranscription").mockImplementation(async (_blob, metadata: any) => ({
+      result: { success: true, text: `chunk-${metadata.chunkIndex}`, source: "openai", timings: {} },
+      useLocalWhisper: false,
+      localProvider: "whisper",
+      activeModel: "gpt-transcribe",
+    }));
+    vi.spyOn(manager, "processTranscription").mockImplementation(async (text) => text);
+    manager.setCallbacks({
+      onStateChange: vi.fn(),
+      onError: vi.fn(),
+      onTranscriptionComplete: vi.fn(),
+    });
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    await vi.advanceTimersByTimeAsync(60_000);
+    const initialSegmentRecorder = MockMediaRecorder.instances[1];
+    initialSegmentRecorder.ondataavailable?.({
+      data: new Blob(["continuous first"], { type: "audio/webm" }),
+    });
+    await initialSegmentRecorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.getState().longSession.active).toBe(true);
+    const segmentRecorder = MockMediaRecorder.instances[2];
+
+    // The main recorder's data is all in before its stop event.
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["main tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(segmentRecorder.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(segmentRecorder.stop).toHaveBeenCalledTimes(1);
+
+    segmentRecorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
+    await segmentRecorder.onstop?.();
+    await stopPromise;
+  });
+
   it("never queues primary-recorder fragments once a long session is running", async () => {
     // The primary recorder keeps emitting timeslice blobs for the whole
     // recording. Those are mid-stream WebM with no EBML header, so FFmpeg

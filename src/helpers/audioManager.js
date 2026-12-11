@@ -2184,6 +2184,12 @@ class AudioManager {
         this.clearRecorderStopWatchdog();
         this.pendingStageClock?.mark("recorderStopped");
         await this.waitForRecorderFinalData();
+        if (this.longSession.active) {
+          // A long session's audio comes from its segment recorder, which is
+          // only stopped below. It has always kept 250 ms past the key release,
+          // and the last word can sit in them.
+          await this.delay(RECORDER_FINAL_DATA_GRACE_MS);
+        }
         this.pendingStageClock?.mark("finalDataReady");
         if (sessionId !== this.activeRecordingSessionId) {
           return;
