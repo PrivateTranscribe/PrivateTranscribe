@@ -4,9 +4,8 @@
  *
  * The mic watcher starts only once this feature is used, so the first
  * dictation after turning it on waits briefly for the watcher's first look.
- * A stop that lands during that wait, or while the key is going down, wins:
- * holding the key after it would leave the call muted after the dictation
- * ended. After the wait, a watcher that has still not looked reads as no call,
+ * A stop that lands during that wait wins: holding the key after it would
+ * leave the call muted after the dictation ended. After the wait, a watcher that has still not looked reads as no call,
  * as before, so only a call in the first seconds after turning it on can be
  * missed.
  */
@@ -34,13 +33,9 @@ function createVoiceMuteDictation({ micWatcher, voiceMuter, logger }) {
         return { muted: false, reason: "no-call" };
       }
 
+      // A stop that lands while the key is going down is voiceMuter's to
+      // handle: its release() lets the pending hold go.
       const muted = await voiceMuter.hold(key);
-      if (muted && stops !== stopsBefore) {
-        // The dictation ended while the key was going down. Its stop found
-        // nothing to release, so release it here.
-        await voiceMuter.release();
-        return { muted: false, reason: "stopped" };
-      }
       return { muted, reason: muted ? "held" : "hold-failed", apps: activeApps };
     } catch (error) {
       logger.warn("[IPC] voice-mute-start failed:", error.message);

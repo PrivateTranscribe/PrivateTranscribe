@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 /**
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
  */
 
 const { createVoiceMuteDictation } = require("../../../src/helpers/voiceMuteDictation");
+const { VoiceMuter } = require("../../../src/helpers/voiceMuter");
 
 function setup({ apps = ["discord"] } = {}) {
   let firstReading: (value: boolean) => void = () => {};
@@ -52,26 +54,65 @@ describe("muting a call while dictating", () => {
     expect(voiceMuter.hold).not.toHaveBeenCalled();
   });
 
-  it("releases a key that went down after the dictation had stopped", async () => {
-    const { dictation, voiceMuter, firstReading } = setup();
-    let keyDown: (held: boolean) => void = () => {};
-    voiceMuter.hold.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          keyDown = resolve;
-        })
-    );
+  it("keeps the next dictation muted when the last one stopped while its key went down", async () => {
+    // The real muter with a stand-in helper exe that, like the real one, says
+    // "held" once the key is down and reads its release line only then.
+    const helpers: EventEmitter[] = [];
+    const fakeSpawn = () => {
+      const child: any = new EventEmitter();
+      child.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      child.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      let closed = false;
+      let held = false;
+      let releaseWanted = false;
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        setTimeout(() => child.emit("close", 0), 5);
+      };
+      const wantRelease = () => {
+        releaseWanted = true;
+        if (held) setTimeout(close, 5);
+      };
+      child.stdin = Object.assign(new EventEmitter(), {
+        writableEnded: false,
+        write: (text: string) => {
+          if (String(text).includes("release")) wantRelease();
+          return true;
+        },
+        end: wantRelease,
+      });
+      child.kill = close;
+      child.isUp = () => held && !closed;
+      setTimeout(() => {
+        if (closed) return;
+        held = true;
+        child.stdout.emit("data", "held\n");
+        if (releaseWanted) setTimeout(close, 5);
+      }, 60);
+      helpers.push(child);
+      return child;
+    };
+    const voiceMuter = new VoiceMuter({ spawn: fakeSpawn, resolveExecutable: () => "fake.exe" });
+    voiceMuter.isSupported = true;
+    const micWatcher = { whenFirstReading: async () => true, getActiveApps: () => ["discord"] };
+    const dictation = createVoiceMuteDictation({ micWatcher, voiceMuter, logger: { warn() {} } });
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    const started = dictation.start({ key: "F13" });
-    firstReading();
-    await vi.waitFor(() => expect(voiceMuter.hold).toHaveBeenCalled());
-    // Stop runs while the key is still going down, so it has nothing to release yet.
+    const first = dictation.start({ key: "F13" });
+    await wait(10);
+    const firstStop = dictation.stop();
+    await wait(10);
+    const second = dictation.start({ key: "F13" });
+    const [, secondResult] = await Promise.all([first, second, firstStop]);
+    await wait(200);
+
+    expect(secondResult).toMatchObject({ muted: true, reason: "held" });
+    expect(voiceMuter.isMuted()).toBe(true);
+    expect(helpers.filter((helper: any) => helper.isUp())).toHaveLength(1);
+
     await dictation.stop();
-    expect(voiceMuter.release).toHaveBeenCalledTimes(1);
-    keyDown(true);
-
-    await expect(started).resolves.toEqual({ muted: false, reason: "stopped" });
-    expect(voiceMuter.release).toHaveBeenCalledTimes(2);
+    expect(voiceMuter.isMuted()).toBe(false);
   });
 
   it("reads a watcher that never looked as no call, as before", async () => {
