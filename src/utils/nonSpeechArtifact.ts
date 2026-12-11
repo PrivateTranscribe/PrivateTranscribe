@@ -15,10 +15,14 @@
  * speech sit at the same amplitude. The text itself is the only signal left.
  *
  * The rules below need different amounts of evidence because they carry
- * different risks. Nobody dictates an annotation or a subtitle credit, so
- * those are dropped on sight. A short stock phrase IS something a person might
- * say, so that needs the recording's length to corroborate it.
+ * different risks. Nobody dictates an annotation, so one is dropped on sight.
+ * A credit is dropped only when it names who Whisper's training subtitles
+ * name, because a person can say "Subtitles by Friday would be great." A
+ * short stock phrase IS something a person might say, so that needs the
+ * recording's length to corroborate it.
  */
+
+import creditData from "../config/subtitleCredits.json";
 
 /** Whisper's own subtitle annotations. */
 const ANNOTATION_ONLY = /^[([][^)\]]*[)\]]$/;
@@ -27,23 +31,78 @@ const ANNOTATION_ONLY = /^[([][^)\]]*[)\]]$/;
 const NO_WORDS = /^[^\p{L}\p{N}]+$/u;
 
 /**
- * Subtitle credits. These are unmistakable: the phrasing only exists because
- * the training data ended with it, and no dictation produces one. Matched
- * against the whole transcript, so a sentence that merely mentions subtitles
- * is untouched.
+ * Subtitle credits Whisper is known to invent: a credit opening plus an
+ * attribution its training subtitles name ("Subtitles by the Amara.org
+ * community", "Danske tekster af Nicolai Winther"), or a whole known line
+ * ("SWR 2021"). The list is shared with `subtitleCredit.js`, which removes
+ * the same lines from the end of real speech in the main process.
  */
-const CREDIT_LINES: RegExp[] = [
-  /^subtitle(s|d)?\s+(by|from|provided by)\b/,
-  /^subs?\s+by\b/,
-  /^transcription\s+by\b/,
-  /^caption(s|ing|ed)?\s+by\b/,
-  /amara\.org/,
-  /^sous-titres\b/,
-  /^untertitel\b/,
-  /^tekstet av\b/,
-  /^undertekster af\b/,
-  /^字幕/,
-];
+const compile = (sources: string[]) => sources.map((source) => new RegExp(source, "u"));
+const CREDIT_OPENINGS = compile(creditData.creditOpenings);
+const WHOLE_SENTENCE_CREDITS = compile(creditData.wholeSentenceCredits);
+const KNOWN_ATTRIBUTIONS = compile(creditData.knownAttributions);
+
+/** Strip the punctuation that ends a sentence or wraps a quote. */
+const trimSentence = (text: string) =>
+  text
+    .trim()
+    .replace(/^["'“”‘’«»\-–—\s]+/u, "")
+    .replace(/[.!?,;:…。！？，"'“”‘’«»\-–—\s]+$/u, "")
+    .trim();
+
+/**
+ * Where one sentence ends and the next begins: a line break, a Latin sentence
+ * end before white space, or a Chinese one, which takes no space after it.
+ * The same as `SENTENCE_BREAK` in `subtitleCredit.js`.
+ */
+const SENTENCE_BREAK = /\n+|(?<=[.!?…])\s+|(?<=[。！？])\s*/u;
+
+/** Whether one sentence is a known credit line. Mirrors `isKnownCreditLine`. */
+const isKnownCreditLine = (sentence: string) => {
+  const original = trimSentence(sentence);
+  if (!original) return false;
+  // The list writes a straight apostrophe ("d'Amara.org"); a typographic one
+  // is the same credit.
+  const lower = original.toLowerCase().replace(/[’‘]/gu, "'");
+  if (WHOLE_SENTENCE_CREDITS.some((pattern) => pattern.test(lower))) return true;
+  for (const opening of CREDIT_OPENINGS) {
+    const match = opening.exec(lower);
+    if (!match) continue;
+    const attribution = lower.slice(match[0].length).trim().replace(/\s+/gu, " ");
+    return KNOWN_ATTRIBUTIONS.some((pattern) => pattern.test(attribution));
+  }
+  return false;
+};
+
+/**
+ * The longest known credit line, the French Amara.org one, is 10 words. One
+ * line longer than this is speech, which keeps the check below linear in the
+ * length of the transcript.
+ */
+const MAX_CREDIT_LINE_WORDS = 16;
+
+/**
+ * Whether a sentence is one or more known credit lines back to back. The
+ * local engine joins its segments with a space, so a credit Whisper wrote
+ * many times over a long silence arrives with no full stop between the
+ * copies. Only positions a credit line already reached are tried, so real
+ * speech fails after a few checks.
+ */
+const isKnownCreditRun = (sentence: string) => {
+  const words = sentence.trim().split(/\s+/u);
+  const reached = new Array<boolean>(words.length + 1).fill(false);
+  reached[0] = true;
+  for (let start = 0; start < words.length; start += 1) {
+    if (!reached[start]) continue;
+    const last = Math.min(words.length, start + MAX_CREDIT_LINE_WORDS);
+    for (let end = start + 1; end <= last; end += 1) {
+      if (!reached[end] && isKnownCreditLine(words.slice(start, end).join(" "))) {
+        reached[end] = true;
+      }
+    }
+  }
+  return reached[words.length];
+};
 
 /**
  * Phrases whisper emits in place of silence.
@@ -121,7 +180,12 @@ export function classifyNonSpeechArtifact(
   }
 
   const normalized = normalize(trimmed);
-  if (CREDIT_LINES.some((pattern) => pattern.test(normalized))) {
+  // Each sentence or line is checked on its own, and every one must be a
+  // known credit. A credit next to anything else is speech.
+  const sentences = trimmed
+    .split(SENTENCE_BREAK)
+    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
+  if (sentences.length > 0 && sentences.every(isKnownCreditRun)) {
     return { isArtifact: true, reason: "subtitle-credit" };
   }
 

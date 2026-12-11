@@ -583,6 +583,9 @@ declare global {
       getOverlaySnapToTaskbar?: () => Promise<{ enabled: boolean }>;
       notifyDictationOverlayReady?: () => Promise<{ success: boolean }>;
       openControlPanel?: (destination?: ControlPanelDestination) => Promise<{ success: boolean }>;
+      /** Shown and not minimised. The document's visibilityState cannot tell. */
+      isControlPanelShown?: () => Promise<boolean>;
+      onControlPanelShown?: (callback: () => void) => (() => void) | void;
       onControlPanelNavigate?: (
         callback: (destination: ControlPanelDestination) => void
       ) => (() => void) | void;
@@ -1338,6 +1341,8 @@ declare global {
           data: {
             active?: boolean;
             recovered?: boolean;
+            /** The GPU engine started but found no usable graphics card. */
+            gpuEngineOnCpu?: boolean;
             reason?: string;
             kind?: string;
             message?: string;

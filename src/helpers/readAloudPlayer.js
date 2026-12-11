@@ -26,6 +26,12 @@ import { DEFAULT_KOKORO_VOICE_ID } from "../models/kokoroVoices";
 /** Sentences to synthesize ahead of the one playing, so seams stay gapless. */
 const LOOKAHEAD = 2;
 
+/**
+ * Played sentences kept for a skip back without synthesizing them again.
+ * Older ones are freed: decoded audio is about 5.8 MB a minute.
+ */
+const KEEP_BEHIND = 2;
+
 /** The slice of audio one level reading averages over, in seconds. */
 const LEVEL_WINDOW_S = 0.025;
 
@@ -91,6 +97,16 @@ export class ReadAloudPlayer {
     this.done = false;
     this.startedAt = 0;
     this.generation = 0;
+    // Counts reads asked for and stops. speak() uses it to notice that it was
+    // stopped or replaced while its text was still being split. The generation
+    // cannot say that: play, pause and seek on the previous text move it too.
+    this.readRequest = 0;
+    // The read whose text is still being split, or 0. While it is, the
+    // sentences on hand belong to the previous text.
+    this.splitRequest = 0;
+    // True from a playFrom() until its audio starts or it gives up. A seek in
+    // that window must start the sentence it lands on, not wait for Play.
+    this.startPending = false;
     /** Bumped whenever the cache is invalidated, so late synths cannot write into it. */
     this.epoch = 0;
 
@@ -289,12 +305,13 @@ export class ReadAloudPlayer {
         const entry = { buffer, synthMs, seconds: samples.length / sampleRate, wordTimings };
         // A synth started before the cache was invalidated must not repopulate it.
         if (epoch === this.epoch) this.cache.set(i, entry);
-        this.inflight.delete(i);
+        // Only this job's own entry: after a Stop a newer job may hold the slot.
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.inflight.delete(i);
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         // A synth from a superseded press (stale epoch, or any late failure
         // after the listener moved on) must not paint the current read as
         // broken.
@@ -380,17 +397,30 @@ export class ReadAloudPlayer {
             .filter((word) => word.endTime > word.startTime),
         };
         if (epoch === this.epoch) this.chunkCache.set(key, entry);
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         throw err;
       });
 
     this.chunkInflight.set(key, job);
     return job;
+  }
+
+  /** Free the audio of sentences more than KEEP_BEHIND behind the one playing. */
+  releasePlayed() {
+    for (const i of this.cache.keys()) {
+      if (i < this.index - KEEP_BEHIND) this.cache.delete(i);
+    }
+    // The first sentence's two halves hold the same audio as its cache entry.
+    if (this.index > KEEP_BEHIND && (this.firstChunks || this.chunkCache.size)) {
+      this.firstChunks = null;
+      this.chunkTailAt = null;
+      this.chunkCache.clear();
+    }
   }
 
   prefetch() {
@@ -484,6 +514,7 @@ export class ReadAloudPlayer {
     src.onended = () => {};
     src.start(0);
 
+    this.startPending = false;
     this.source = src;
     // Both chunks share this anchor with offset 0, so elapsed() keeps reading
     // as time into sentence 0 straight across the seam. Nothing re-anchors when
@@ -540,6 +571,7 @@ export class ReadAloudPlayer {
     this.stopSource();
     this.playing = false;
     this.playbackWords = [];
+    this.startPending = true;
 
     if (i >= this.sentences.length) {
       this.finish();
@@ -548,9 +580,11 @@ export class ReadAloudPlayer {
 
     this.index = Math.max(0, i);
     this.offset = off;
+    this.releasePlayed();
 
     const ctx = this.getContext();
     if (!ctx) {
+      this.startPending = false;
       this.error = "No AudioContext available";
       this.status = "error";
       return;
@@ -585,11 +619,20 @@ export class ReadAloudPlayer {
       } else {
         entry = await this.ensure(this.index);
       }
-    } catch {
-      return; // status/error already set by ensure()
+    } catch (err) {
+      if (gen !== this.generation) return;
+      this.startPending = false;
+      // ensure() has set the error already; a failed chunk of the first
+      // sentence has not, and would leave the pill on "Preparing".
+      if (this.status !== "error") {
+        this.error = String(err?.message || err);
+        this.status = "error";
+      }
+      return;
     }
     if (gen !== this.generation || !entry) return;
 
+    this.startPending = false;
     const src = ctx.createBufferSource();
     src.buffer = entry.buffer;
     src.connect(ctx.destination);
@@ -619,6 +662,7 @@ export class ReadAloudPlayer {
     this.splitMs = null;
     this.lastEngineWaitMs = null;
     this.lastCtxWaitMs = null;
+    const request = ++this.readRequest;
     this.generation++;
     this.epoch++;
     this.stopSource();
@@ -631,17 +675,27 @@ export class ReadAloudPlayer {
     this.chunkCache.clear();
     this.chunkInflight.clear();
     this.error = null;
+    this.startPending = false;
 
     this.status = "splitting";
+    this.splitRequest = request;
+    let sentences;
     try {
-      this.sentences = await this.api.readAloudSplit(text);
+      sentences = await this.api.readAloudSplit(text);
     } catch (err) {
+      if (this.splitRequest === request) this.splitRequest = 0;
+      if (request !== this.readRequest) return;
       // Surfaced through getState() rather than thrown: callers are hotkeys and
       // click handlers with nowhere to put a rejection.
       this.error = String(err?.message || err);
       this.status = "error";
       return;
     }
+    // A Stop or a newer read arrived while the text was being split. This
+    // read is over: starting it now would play what the user just stopped.
+    if (this.splitRequest === request) this.splitRequest = 0;
+    if (request !== this.readRequest) return;
+    this.sentences = sentences;
     this.index = 0;
     this.offset = 0;
     this.splitMs = Date.now() - this.ttfaMark;
@@ -651,6 +705,15 @@ export class ReadAloudPlayer {
     }
 
     await this.playFrom(0, 0, { useFirstChunks: true });
+  }
+
+  /**
+   * True while a new text is being split. The sentences on hand are still the
+   * previous text's, so play and skip would start or synthesize old audio into
+   * the new read. The new read starts on its own once its sentences arrive.
+   */
+  splittingNewText() {
+    return Boolean(this.splitRequest) && this.splitRequest === this.readRequest;
   }
 
   pause() {
@@ -663,21 +726,26 @@ export class ReadAloudPlayer {
   }
 
   resume() {
-    if (this.playing || !this.sentences.length) return;
+    if (this.playing || !this.sentences.length || this.splittingNewText()) return;
     this.playFrom(this.index, this.offset);
   }
 
   toggle() {
-    if (!this.sentences.length) return;
+    if (!this.sentences.length || this.splittingNewText()) return;
     if (this.playing) this.pause();
     else this.playFrom(this.index, this.offset);
   }
 
   seek(delta) {
     if (!this.sentences.length) return;
+    if (this.splittingNewText()) return;
     const target = Math.min(Math.max(this.index + delta, 0), this.sentences.length - 1);
-    if (this.playing) {
-      this.playFrom(target, 0);
+    // A sentence still being prepared counts as playing: the listener is
+    // waiting for audio, and a skip moves that wait to the new sentence.
+    if (this.playing || this.startPending) {
+      // Back to the first sentence plays its head as soon as it is ready,
+      // as the first press did, rather than waiting for the whole sentence.
+      this.playFrom(target, 0, { useFirstChunks: target === 0 && !this.cache.has(0) });
     } else {
       this.index = target;
       this.offset = 0;
@@ -694,19 +762,25 @@ export class ReadAloudPlayer {
 
   finish() {
     this.done = true;
+    this.startPending = false;
     this.playing = false;
     this.stopSource();
     this.status = "finished";
+    // Nothing plays this audio again: the next read starts with speak().
+    this.clearCache();
   }
 
   stop() {
     this.done = false;
+    this.readRequest++;
     this.generation++;
     this.stopSource();
+    this.startPending = false;
     this.playing = false;
     this.index = 0;
     this.offset = 0;
     this.status = "stopped";
+    this.clearCache();
   }
 
   clearCache() {

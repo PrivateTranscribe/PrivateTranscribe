@@ -33,7 +33,12 @@ const RECORD_MS = 80_000;
 
 test.use({ fakeAudioCaptureFile: INTERVIEW_WAV, appEnv: { WHISPER_FORCE_CPU: "true" } });
 
-type InferenceRequest = { longSessionChunk?: boolean; durationSeconds?: number; at: number };
+type InferenceRequest = {
+  longSessionChunk?: boolean;
+  durationSeconds?: number;
+  responseFormat?: string;
+  at: number;
+};
 
 const api = (page: Page) => page.evaluate.bind(page) as Page["evaluate"];
 
@@ -133,5 +138,11 @@ test.describe("Live dictation", () => {
     // Stop left only the tail to transcribe.
     const all = (await requests(controlPanel)).slice(before).filter((r) => r.longSessionChunk);
     expect(all.length).toBeGreaterThanOrEqual(2);
+    // Only the chunk that ends the dictation asks for segment times, which
+    // the end-of-dictation cleanup needs. The chunks before it end at a cut.
+    expect(all.map((r) => r.responseFormat)).toEqual([
+      ...Array(all.length - 1).fill("json"),
+      "verbose_json",
+    ]);
   });
 });

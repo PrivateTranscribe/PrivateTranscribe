@@ -7,6 +7,12 @@ import { ConfirmDialog, AlertDialog } from "./ui/dialog";
 import { useDialogs } from "../hooks/useDialogs";
 import { useToast } from "./ui/Toast";
 import HistoryRecoveryNotice from "./HistoryRecoveryNotice";
+import {
+  RETIRED_MODEL_NOTICES_KEY,
+  describeRetiredModelMove,
+  takeRetiredModelMoves,
+} from "../utils/retiredModelNotice";
+import { LOCAL_STORAGE_CHANGE_EVENT } from "../hooks/useLocalStorage";
 import { useUpdater } from "../hooks/useUpdater";
 import { trackAnalyticsEvent } from "../utils/analytics";
 import { resolveExperimentalPage, useExperimentalFeatures } from "../utils/experimentalFeatures";
@@ -24,7 +30,7 @@ import SettingsPageWrapper from "./pages/SettingsPageWrapper";
 import type { SettingsSectionType } from "./SettingsPage";
 
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal";
-import { describeEngineFallback } from "../utils/gpuSetupMessages";
+import { describeEngineFallback, GPU_ENGINE_ON_CPU_NOTICE } from "../utils/gpuSetupMessages";
 
 export default function ControlPanelShell() {
   const [requestedPage, setActivePage] = useState<PageId>("home");
@@ -131,6 +137,36 @@ export default function ControlPanelShell() {
     }
   }, [updateError, toast]);
 
+  // A saved model its provider shut down was moved, at startup or while the
+  // app ran. Users pay with their own key, so say so once, and only while the
+  // window is on screen: it starts minimised or in the tray, and a toast shown
+  // there times out unseen.
+  useEffect(() => {
+    const showMoves = async () => {
+      const shown = await window.electronAPI?.isControlPanelShown?.().catch(() => false);
+      if (!shown) return;
+      for (const move of takeRetiredModelMoves(localStorage)) {
+        toast({ ...describeRetiredModelMove(move), duration: 15000 });
+      }
+    };
+    const onChange = (event: Event) => {
+      const key =
+        event instanceof StorageEvent
+          ? event.key
+          : (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === RETIRED_MODEL_NOTICES_KEY) void showMoves();
+    };
+    void showMoves();
+    window.addEventListener("storage", onChange);
+    window.addEventListener(LOCAL_STORAGE_CHANGE_EVENT, onChange);
+    const stopShown = window.electronAPI?.onControlPanelShown?.(() => void showMoves());
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener(LOCAL_STORAGE_CHANGE_EVENT, onChange);
+      stopShown?.();
+    };
+  }, [toast]);
+
   // GPU→CPU transcription fallback: mirror the overlay notification so the
   // state change is visible from the control panel too.
   useEffect(() => {
@@ -153,6 +189,8 @@ export default function ControlPanelShell() {
             variant: "success",
             duration: 5000,
           });
+        } else if (data?.gpuEngineOnCpu) {
+          toast({ ...GPU_ENGINE_ON_CPU_NOTICE, duration: 10000 });
         }
       }
     );

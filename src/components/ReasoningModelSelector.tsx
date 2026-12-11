@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import LocalModelPicker, { type LocalProvider } from "./LocalModelPicker";
 import { ProviderTabs } from "./ui/ProviderTabs";
 import { API_ENDPOINTS, buildApiUrl, normalizeBaseUrl } from "../config/constants";
-import { REASONING_PROVIDERS } from "../models/ModelRegistry";
+import { REASONING_PROVIDERS, getReasoningProviders } from "../models/ModelRegistry";
+import { useCurrentDay } from "../hooks/useCurrentDay";
 import { modelRegistry } from "../models/ModelRegistry";
 import { getProviderIcon, isMonochromeProvider } from "../utils/providerIcons";
 import { isValidApiUrl } from "../helpers/urlValidation";
@@ -335,20 +336,24 @@ export default function ReasoningModelSelector({
     }));
   }, []);
 
+  // A window left open across a shutdown date stops offering the model.
+  const today = useCurrentDay();
+  const pickableProviders = useMemo(() => getReasoningProviders(new Date(today)), [today]);
+
   const openaiModelOptions = useMemo<CloudModelOption[]>(() => {
     const iconUrl = getProviderIcon("openai");
-    return REASONING_PROVIDERS.openai.models.map((model) => ({
+    return pickableProviders.openai.models.map((model) => ({
       ...model,
       icon: iconUrl,
       invertInDark: true,
     }));
-  }, []);
+  }, [pickableProviders]);
 
   const selectedCloudModels = useMemo<CloudModelOption[]>(() => {
     if (selectedCloudProvider === "openai") return openaiModelOptions;
     if (selectedCloudProvider === "custom") return displayedCustomModels;
 
-    const provider = REASONING_PROVIDERS[selectedCloudProvider as keyof typeof REASONING_PROVIDERS];
+    const provider = pickableProviders[selectedCloudProvider];
     if (!provider?.models) return [];
 
     const iconUrl = getProviderIcon(selectedCloudProvider);
@@ -358,7 +363,7 @@ export default function ReasoningModelSelector({
       icon: iconUrl,
       invertInDark,
     }));
-  }, [selectedCloudProvider, openaiModelOptions, displayedCustomModels]);
+  }, [selectedCloudProvider, openaiModelOptions, displayedCustomModels, pickableProviders]);
 
   const handleApplyCustomBase = useCallback(() => {
     const trimmedBase = customBaseInput.trim();
@@ -496,8 +501,7 @@ export default function ReasoningModelSelector({
         return;
       }
 
-      const provider =
-        REASONING_PROVIDERS[selectedCloudProvider as keyof typeof REASONING_PROVIDERS];
+      const provider = pickableProviders[selectedCloudProvider];
       if (provider?.models?.length > 0) {
         setReasoningModel(provider.models[0].value);
       }
@@ -539,7 +543,7 @@ export default function ReasoningModelSelector({
       return;
     }
 
-    const providerData = REASONING_PROVIDERS[provider as keyof typeof REASONING_PROVIDERS];
+    const providerData = pickableProviders[provider];
     if (providerData?.models?.length > 0) {
       setReasoningModel(providerData.models[0].value);
     }
@@ -572,12 +576,19 @@ export default function ReasoningModelSelector({
       selectedCloudProvider !== "custom" &&
       !reasoningModel
     ) {
-      const first = REASONING_PROVIDERS[selectedCloudProvider]?.models.find(
+      const first = pickableProviders[selectedCloudProvider]?.models.find(
         (model) => !model.deprecated
       );
       if (first) setReasoningModel(first.value);
     }
-  }, [useReasoningModel, selectedMode, selectedCloudProvider, reasoningModel, setReasoningModel]);
+  }, [
+    useReasoningModel,
+    selectedMode,
+    selectedCloudProvider,
+    reasoningModel,
+    setReasoningModel,
+    pickableProviders,
+  ]);
 
   const currentCloudModel = selectedCloudModels.find((model) => model.value === reasoningModel);
   const cloudModelPicker = (
