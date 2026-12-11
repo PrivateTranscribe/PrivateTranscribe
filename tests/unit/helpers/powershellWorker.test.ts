@@ -107,6 +107,27 @@ async function makeWorker(behaviour: Behaviour = {}, extra: Record<string, unkno
 }
 
 describe("PowerShellWorker", () => {
+  it("keeps its launcher file while it lives and sweeps files of dead runs", async () => {
+    // A hidden PowerShell whose -File target is gone looks evasive to a
+    // security tool, so the launcher stays until the worker leaves.
+    const stale = (pid: number, suffix = "") =>
+      path.join(tmpDir, `privatetranscribe_test_worker_${pid}${suffix}.ps1`);
+    fs.writeFileSync(stale(111), "old");
+    fs.writeFileSync(stale(111, "_body.4"), "old");
+    fs.writeFileSync(stale(222), "a run that still lives");
+    const { worker, children } = await makeWorker({}, { isPidAlive: (pid: number) => pid === 222 });
+
+    await worker.run("duck");
+    expect(fs.existsSync(worker.scriptPath), "launcher kept while the worker lives").toBe(true);
+    expect(fs.existsSync(stale(111))).toBe(false);
+    expect(fs.existsSync(stale(111, "_body.4"))).toBe(false);
+    expect(fs.existsSync(stale(222)), "a live run's file is left alone").toBe(true);
+
+    worker.dispose();
+    await new Promise((resolve) => children[0].once("exit", resolve));
+    expect(fs.existsSync(worker.scriptPath), "launcher gone with the worker").toBe(false);
+  });
+
   it("starts one process and runs every script in it, without the compile per call", async () => {
     const { worker, spawnFn, runOneShot } = await makeWorker({
       reply: (script) => [`ran ${script.replace(/^﻿/, "")}`],
@@ -283,7 +304,8 @@ describe.runIf(process.platform === "win32")("PowerShellWorker on Windows", () =
       expect(second.split(/\r?\n/)).toEqual(["echo:Søren", "two"]);
       expect(worker.stats.starts).toBe(1);
       expect(runOneShot).not.toHaveBeenCalled();
-      expect(fs.readdirSync(tmpDir), "worker script and bodies leave temp").toEqual([]);
+      // Only the launcher stays while the worker lives; every body is gone.
+      expect(fs.readdirSync(tmpDir)).toEqual([path.basename(worker.scriptPath)]);
     } finally {
       worker.dispose();
     }

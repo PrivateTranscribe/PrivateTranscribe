@@ -93,6 +93,16 @@ function buildWorkerScript(typeDefinition) {
   ].join("\n");
 }
 
+/** True while a process with this id runs, including one we may not signal. */
+function pidIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
 /** Long enough to stay warm across a burst of dictations, short enough not to sit there all day. */
 const DEFAULT_IDLE_MS = 3 * 60 * 1000;
 
@@ -116,6 +126,7 @@ class PowerShellWorker {
     fsModule = fs,
     tmpDir = os.tmpdir(),
     startTimeoutMs = 15000,
+    isPidAlive = pidIsAlive,
     idleMs = DEFAULT_IDLE_MS,
   }) {
     this.name = name;
@@ -140,6 +151,9 @@ class PowerShellWorker {
     this.pending = null;
     this.tail = Promise.resolve();
     this.stats = { starts: 0, runs: 0, oneShotRuns: 0 };
+    this.tmpDir = tmpDir;
+    this.isPidAlive = isPidAlive;
+    this.swept = false;
   }
 
   /** Run `body` (a script that uses the compiled type) and resolve its stdout. */
@@ -207,6 +221,35 @@ class PowerShellWorker {
       child.stdin.end();
     } catch {
       // Already closed.
+    }
+  }
+
+  /**
+   * Once per app run: delete this worker's files left by an earlier run that
+   * crashed or was killed, so temp never collects one per launch.
+   */
+  _sweepStaleFiles() {
+    if (this.swept) return;
+    this.swept = true;
+    const pattern = new RegExp(
+      `^privatetranscribe_${this.name}_worker_(\\d+)(?:_body\\.\\d+)?\\.ps1$`
+    );
+    let names = [];
+    try {
+      names = this.fs.readdirSync(this.tmpDir);
+    } catch {
+      return;
+    }
+    for (const fileName of names) {
+      const match = pattern.exec(fileName);
+      if (!match) continue;
+      const pid = Number(match[1]);
+      if (pid === process.pid || this.isPidAlive(pid)) continue;
+      try {
+        this.fs.unlinkSync(path.join(this.tmpDir, fileName));
+      } catch {
+        // In use or already gone.
+      }
     }
   }
 
@@ -279,6 +322,7 @@ class PowerShellWorker {
   _ensureStarted() {
     if (this.child && this.ready) return this.ready;
     this.stats.starts += 1;
+    this._sweepStaleFiles();
 
     this.fs.writeFileSync(
       this.scriptPath,
@@ -330,9 +374,6 @@ class PowerShellWorker {
         buffer = buffer.slice(newline + 1);
         if (line === "READY" && this.child === child) {
           clearTimeout(startTimer);
-          // PowerShell parsed the whole file before READY, so the script can
-          // go now and leaves nothing in temp even if the app crashes later.
-          this._removeScript();
           this.readyChild = child;
           onReady();
           continue;
@@ -366,6 +407,10 @@ class PowerShellWorker {
         this.child = null;
         this.ready = null;
       }
+      // The script stays on disk while its worker lives, so the process list
+      // never shows a PowerShell running a file that is no longer there. With
+      // no worker left, it goes.
+      if (!this.child) this._removeScript();
       if (this.pending && this.pending.child === child) {
         const pending = this.pending;
         this.pending = null;
