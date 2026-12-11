@@ -108,7 +108,7 @@ describe("bundled speech detector", () => {
     // Let the spare spawn, check the model and build its detector.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const warmed = await prepareDictationSpeech(pcm);
-    expect(warmed).toEqual(fresh);
+    expect(warmed).toEqual({ ...fresh, prestarted: true });
     expect(warmed.available).toBe(true);
   });
   it("falls back when the model is absent or invalid", async () => {

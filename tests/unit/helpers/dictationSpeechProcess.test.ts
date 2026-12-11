@@ -170,7 +170,7 @@ describe("speech detector started ahead of the dictation", () => {
       modelPath: "model.onnx",
     });
     spare.emit("message", reply(pcm));
-    expect(await result).toMatchObject({ available: true, mode: "tail" });
+    expect(await result).toMatchObject({ available: true, mode: "tail", prestarted: true });
     expect(spare.kill).toHaveBeenCalledOnce();
   });
 
@@ -242,7 +242,9 @@ describe("speech detector started ahead of the dictation", () => {
     await vi.waitFor(() => expect(createProcess).toHaveBeenCalledTimes(2));
     fresh.emit("spawn");
     fresh.emit("message", reply(pcm));
-    expect(await result).toMatchObject({ available: true, mode: "tail" });
+    const retried = await result;
+    expect(retried).toMatchObject({ available: true, mode: "tail" });
+    expect(retried.prestarted).toBeUndefined();
   });
 
   it("keeps one spare for repeated starts and kills it when nobody uses it", async () => {

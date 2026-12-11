@@ -2264,6 +2264,7 @@ class WhisperServerManager {
               debugLogger.debug("Prepared dictation speech", {
                 mode: prepared.mode,
                 regions: prepared.regions,
+                prestarted: prepared.prestarted === true,
                 inputSeconds: info.durationSeconds,
                 outputSeconds: prepared.pcm.length / 32000,
               });

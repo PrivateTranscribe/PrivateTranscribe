@@ -219,7 +219,7 @@ async function prepareDictationSpeech(
   // A spare that died is not this audio's fault until a fresh process agrees:
   // without the detector the dictation would lose its tail cut.
   if (result.reason === "worker-exited" || result.reason === "worker-error") return run(null);
-  return result;
+  return result.available ? { ...result, prestarted: true } : result;
 }
 
 function prepareReply(message) {
