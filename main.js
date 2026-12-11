@@ -637,7 +637,6 @@ async function startApp() {
     } catch (err) {
       debugLogger.debug("voice mute cleanup skipped", { error: err.message });
     }
-
     // Watch which voice apps are live on the microphone, so auto-mute only
     // fires when a call is actually happening.
     try {
@@ -678,6 +677,18 @@ async function startApp() {
           ? false
           : undefined,
     });
+  }
+
+  // Set up Windows Push-to-Talk handling. It runs as soon as both windows have
+  // loaded, before the tray and the update check: the hotkey is registered by
+  // then and the activation mode can be read from the page, and nothing here
+  // needs the tray.
+  if (process.platform === "win32") {
+    if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_WINDOWS_KEY_LISTENER")) {
+      debugLogger.warn("[Diagnostics] Skipping Windows native key listener setup");
+    } else {
+      setUpWindowsPushToTalk();
+    }
   }
 
   // If a user previously installed CUDA, keep it in sync silently after app updates.
@@ -787,180 +798,180 @@ async function startApp() {
 
     globeKeyManager.start();
   }
+}
 
-  // Set up Windows Push-to-Talk handling
-  if (process.platform === "win32") {
-    if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_WINDOWS_KEY_LISTENER")) {
-      debugLogger.warn("[Diagnostics] Skipping Windows native key listener setup");
+/**
+ * Windows push-to-talk: the native key listener, the tap and hold gestures it
+ * drives, and the IPC that changes its key or mode. Called once from startApp,
+ * after both windows have loaded.
+ */
+function setUpWindowsPushToTalk() {
+  debugLogger.debug("[Push-to-Talk] Windows Push-to-Talk setup starting");
+  let currentActivationMode = "tap";
+  const winGestureController = new ActivationGestureController({
+    mode: currentActivationMode,
+    ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
+  });
+
+  // Helper to check if hotkey is valid for Windows key listener
+  // Supports compound hotkeys like "CommandOrControl+F11"
+  const isValidHotkey = (hotkey) => {
+    if (!hotkey) return false;
+    if (hotkey === "GLOBE") return false; // GLOBE is macOS only
+    return true;
+  };
+
+  // All three gesture modes require the native listener's key-up detection.
+  const needsNativeListener = (hotkey, mode) => {
+    return isValidHotkey(hotkey) && shouldUseWindowsNativeListener(hotkey, mode);
+  };
+
+  const startNativeListener = (hotkey) => {
+    windowsKeyManager.start(hotkey);
+    hotkeyManager.setWindowsNativeListenerActive(windowsKeyManager.isListening());
+  };
+
+  windowsKeyManager.on("key-down", (key) => {
+    debugLogger.debug("[Activation] Key DOWN received", { key });
+
+    if (!hotkeyManager.isSessionHotkeyEnabled()) {
       return;
     }
 
-    debugLogger.debug("[Push-to-Talk] Windows Push-to-Talk setup starting");
-    let currentActivationMode = "tap";
-    const winGestureController = new ActivationGestureController({
-      mode: currentActivationMode,
-      ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
-    });
+    winGestureController.keyDown();
+  });
 
-    // Helper to check if hotkey is valid for Windows key listener
-    // Supports compound hotkeys like "CommandOrControl+F11"
-    const isValidHotkey = (hotkey) => {
-      if (!hotkey) return false;
-      if (hotkey === "GLOBE") return false; // GLOBE is macOS only
-      return true;
-    };
+  windowsKeyManager.on("key-up", () => {
+    debugLogger.debug("[Activation] Key UP received");
+    winGestureController.keyUp();
+  });
 
-    // All three gesture modes require the native listener's key-up detection.
-    const needsNativeListener = (hotkey, mode) => {
-      return isValidHotkey(hotkey) && shouldUseWindowsNativeListener(hotkey, mode);
-    };
+  windowsKeyManager.on("key-cancel", () => {
+    debugLogger.debug("[Activation] Key press cancelled by another key");
+    winGestureController.discard();
+  });
 
-    const startNativeListener = (hotkey) => {
-      windowsKeyManager.start(hotkey);
-      hotkeyManager.setWindowsNativeListenerActive(windowsKeyManager.isListening());
-    };
+  windowsKeyManager.on("stopped", () => {
+    hotkeyManager.setWindowsNativeListenerActive(false);
+    winGestureController.cancel();
+  });
 
-    windowsKeyManager.on("key-down", (key) => {
-      debugLogger.debug("[Activation] Key DOWN received", { key });
-
-      if (!hotkeyManager.isSessionHotkeyEnabled()) {
-        return;
-      }
-
-      winGestureController.keyDown();
-    });
-
-    windowsKeyManager.on("key-up", () => {
-      debugLogger.debug("[Activation] Key UP received");
-      winGestureController.keyUp();
-    });
-
-    windowsKeyManager.on("key-cancel", () => {
-      debugLogger.debug("[Activation] Key press cancelled by another key");
-      winGestureController.discard();
-    });
-
-    windowsKeyManager.on("stopped", () => {
-      hotkeyManager.setWindowsNativeListenerActive(false);
-      winGestureController.cancel();
-    });
-
-    windowsKeyManager.on("error", (error) => {
-      debugLogger.warn("[Push-to-Talk] Windows key listener error", { error: error.message });
-      hotkeyManager.setWindowsNativeListenerActive(false);
-      winGestureController.cancel();
-      windowManager.setWindowsPushToTalkAvailable(false);
-      if (isLiveWindow(windowManager.mainWindow)) {
-        // Sent once the listener's own restarts are used up, or at once for a
-        // hotkey it cannot watch, or a listener Windows would not run. The
-        // overlay tells the user.
-        windowManager.mainWindow.webContents.send("windows-ptt-unavailable", {
-          reason: "error",
-          kind: error.reason || "crashed",
-          message: error.message,
-        });
-      }
-    });
-
-    windowsKeyManager.on("unavailable", () => {
-      debugLogger.debug("[Activation] Windows key listener not available");
-      hotkeyManager.setWindowsNativeListenerActive(false);
-      winGestureController.cancel();
-      windowManager.setWindowsPushToTalkAvailable(false);
-      if (isLiveWindow(windowManager.mainWindow)) {
-        windowManager.mainWindow.webContents.send("windows-ptt-unavailable", {
-          reason: "binary_not_found",
-          message: "Push-to-Talk native listener not available",
-        });
-      }
-    });
-
-    windowsKeyManager.on("ready", () => {
-      debugLogger.debug("[Push-to-Talk] WindowsKeyManager is ready and listening");
-      markLaunchStage("keyListenerReady");
-      hotkeyManager.setWindowsNativeListenerActive(true);
-      windowManager.setWindowsPushToTalkAvailable(true);
-    });
-
-    const refreshActivationMode = async () => {
-      currentActivationMode = await windowManager.getActivationMode();
-      windowManager.setActivationMode(currentActivationMode);
-      hotkeyManager.setActivationMode(currentActivationMode);
-      winGestureController.setMode(currentActivationMode);
-      debugLogger.debug("[Push-to-Talk] Refreshed activation mode", {
-        activationMode: currentActivationMode,
+  windowsKeyManager.on("error", (error) => {
+    debugLogger.warn("[Push-to-Talk] Windows key listener error", { error: error.message });
+    hotkeyManager.setWindowsNativeListenerActive(false);
+    winGestureController.cancel();
+    windowManager.setWindowsPushToTalkAvailable(false);
+    if (isLiveWindow(windowManager.mainWindow)) {
+      // Sent once the listener's own restarts are used up, or at once for a
+      // hotkey it cannot watch, or a listener Windows would not run. The
+      // overlay tells the user.
+      windowManager.mainWindow.webContents.send("windows-ptt-unavailable", {
+        reason: "error",
+        kind: error.reason || "crashed",
+        message: error.message,
       });
-    };
+    }
+  });
 
-    // Start the Windows key listener with the current hotkey
-    const startWindowsKeyListener = async () => {
-      markLaunchStage("keyListenerStartTimer");
-      debugLogger.debug("[Push-to-Talk] Checking if should start Windows key listener");
-      await refreshActivationMode();
-      const currentHotkey = hotkeyManager.getCurrentHotkey();
-      debugLogger.debug("[Push-to-Talk] Current state", {
-        activationMode: currentActivationMode,
-        currentHotkey,
+  windowsKeyManager.on("unavailable", () => {
+    debugLogger.debug("[Activation] Windows key listener not available");
+    hotkeyManager.setWindowsNativeListenerActive(false);
+    winGestureController.cancel();
+    windowManager.setWindowsPushToTalkAvailable(false);
+    if (isLiveWindow(windowManager.mainWindow)) {
+      windowManager.mainWindow.webContents.send("windows-ptt-unavailable", {
+        reason: "binary_not_found",
+        message: "Push-to-Talk native listener not available",
       });
+    }
+  });
 
-      if (
-        hotkeyManager.isSessionHotkeyEnabled() &&
-        needsNativeListener(currentHotkey, currentActivationMode)
-      ) {
-        debugLogger.debug("[Push-to-Talk] Starting Windows key listener", {
-          hotkey: currentHotkey,
-        });
-        startNativeListener(currentHotkey);
-      } else {
-        debugLogger.debug("[Push-to-Talk] Native listener not needed for this hotkey/mode");
-      }
-    };
+  windowsKeyManager.on("ready", () => {
+    debugLogger.debug("[Push-to-Talk] WindowsKeyManager is ready and listening");
+    markLaunchStage("keyListenerReady");
+    hotkeyManager.setWindowsNativeListenerActive(true);
+    windowManager.setWindowsPushToTalkAvailable(true);
+  });
 
-    // Delay (ms) before starting the Windows key listener after app startup.
-    // The hotkeyManager loads saved hotkey 1 second after did-finish-load event,
-    // so we wait 3 seconds to ensure settings are fully loaded before starting.
-    const STARTUP_DELAY_MS = 3000;
-    debugLogger.debug("[Push-to-Talk] Scheduling listener start", { delayMs: STARTUP_DELAY_MS });
-    refreshActivationMode().catch(() => {
-      // Non-fatal; cache will refresh on subsequent calls.
+  const refreshActivationMode = async () => {
+    currentActivationMode = await windowManager.getActivationMode();
+    windowManager.setActivationMode(currentActivationMode);
+    hotkeyManager.setActivationMode(currentActivationMode);
+    winGestureController.setMode(currentActivationMode);
+    debugLogger.debug("[Push-to-Talk] Refreshed activation mode", {
+      activationMode: currentActivationMode,
     });
-    setTimeout(startWindowsKeyListener, STARTUP_DELAY_MS);
+  };
 
-    // Listen for activation mode changes from renderer
-    ipcMain.on("activation-mode-changed", async (_event, mode) => {
-      debugLogger.debug("[Push-to-Talk] IPC: Activation mode changed", { mode });
-      currentActivationMode = normalizeActivationMode(mode);
-      windowManager.setActivationMode(currentActivationMode);
-      hotkeyManager.setActivationMode(currentActivationMode);
-      winGestureController.setMode(currentActivationMode);
-
-      const currentHotkey = hotkeyManager.getCurrentHotkey();
-      hotkeyManager.setWindowsNativeListenerActive(false);
-      windowsKeyManager.stop();
-      if (
-        hotkeyManager.isSessionHotkeyEnabled() &&
-        needsNativeListener(currentHotkey, currentActivationMode)
-      ) {
-        debugLogger.debug("[Push-to-Talk] Starting listener", { hotkey: currentHotkey });
-        startNativeListener(currentHotkey);
-      }
+  // Start the Windows key listener with the current hotkey
+  const startWindowsKeyListener = async () => {
+    markLaunchStage("keyListenerStartTimer");
+    debugLogger.debug("[Push-to-Talk] Checking if should start Windows key listener");
+    await refreshActivationMode();
+    const currentHotkey = hotkeyManager.getCurrentHotkey();
+    debugLogger.debug("[Push-to-Talk] Current state", {
+      activationMode: currentActivationMode,
+      currentHotkey,
     });
 
-    // Listen for hotkey changes from renderer
-    ipcMain.on("hotkey-changed", async (_event, hotkey) => {
-      debugLogger.debug("[Push-to-Talk] IPC: Hotkey changed", { hotkey });
-      winGestureController.cancel();
-      hotkeyManager.setWindowsNativeListenerActive(false);
-      windowsKeyManager.stop();
-      if (
-        hotkeyManager.isSessionHotkeyEnabled() &&
-        needsNativeListener(hotkey, currentActivationMode)
-      ) {
-        debugLogger.debug("[Push-to-Talk] Starting listener for new hotkey", { hotkey });
-        startNativeListener(hotkey);
-      }
+    if (
+      hotkeyManager.isSessionHotkeyEnabled() &&
+      needsNativeListener(currentHotkey, currentActivationMode)
+    ) {
+      debugLogger.debug("[Push-to-Talk] Starting Windows key listener", {
+        hotkey: currentHotkey,
+      });
+      startNativeListener(currentHotkey);
+    } else {
+      debugLogger.debug("[Push-to-Talk] Native listener not needed for this hotkey/mode");
+    }
+  };
+
+  // Start at once. The control panel restored the saved hotkey before its
+  // window was handed back, and the activation mode is read from the loaded
+  // page before the listener starts, so a first press already knows whether
+  // it is a tap or a hold. This used to wait a fixed 3 seconds on a timer.
+  // The launch stage keeps its old name so before-and-after runs compare.
+  startWindowsKeyListener().catch((error) => {
+    debugLogger.warn("[Push-to-Talk] Could not start the key listener", {
+      error: error?.message || String(error),
     });
-  }
+  });
+
+  // Listen for activation mode changes from renderer
+  ipcMain.on("activation-mode-changed", async (_event, mode) => {
+    debugLogger.debug("[Push-to-Talk] IPC: Activation mode changed", { mode });
+    currentActivationMode = normalizeActivationMode(mode);
+    windowManager.setActivationMode(currentActivationMode);
+    hotkeyManager.setActivationMode(currentActivationMode);
+    winGestureController.setMode(currentActivationMode);
+
+    const currentHotkey = hotkeyManager.getCurrentHotkey();
+    hotkeyManager.setWindowsNativeListenerActive(false);
+    windowsKeyManager.stop();
+    if (
+      hotkeyManager.isSessionHotkeyEnabled() &&
+      needsNativeListener(currentHotkey, currentActivationMode)
+    ) {
+      debugLogger.debug("[Push-to-Talk] Starting listener", { hotkey: currentHotkey });
+      startNativeListener(currentHotkey);
+    }
+  });
+
+  // Listen for hotkey changes from renderer
+  ipcMain.on("hotkey-changed", async (_event, hotkey) => {
+    debugLogger.debug("[Push-to-Talk] IPC: Hotkey changed", { hotkey });
+    winGestureController.cancel();
+    hotkeyManager.setWindowsNativeListenerActive(false);
+    windowsKeyManager.stop();
+    if (
+      hotkeyManager.isSessionHotkeyEnabled() &&
+      needsNativeListener(hotkey, currentActivationMode)
+    ) {
+      debugLogger.debug("[Push-to-Talk] Starting listener for new hotkey", { hotkey });
+      startNativeListener(hotkey);
+    }
+  });
 }
 
 // App event handlers
