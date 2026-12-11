@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "cancel-dictation",
     (callback) => (_event, holdToken) => callback(holdToken)
   ),
+  onDiscardDictation: registerListener("discard-dictation", (callback) => () => callback()),
   onHybridDictationKeyDown: registerListener(
     "hybrid-dictation-key-down",
     (callback) => () => callback()

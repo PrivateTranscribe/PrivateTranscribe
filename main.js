@@ -138,7 +138,7 @@ const { markLaunchStage } = require("./src/helpers/launchTiming");
 const ActivationGestureController = require("./src/helpers/activationGestureController");
 const {
   createWindowsHoldDictation,
-  discardHeldKeyOnLock,
+  discardDictationOnLock,
 } = require("./src/helpers/windowsHoldDictation");
 const {
   normalizeActivationMode,
@@ -825,9 +825,10 @@ function setUpWindowsPushToTalk() {
     ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
   });
 
-  discardHeldKeyOnLock({
+  discardDictationOnLock({
     powerMonitor,
     gestureController: winGestureController,
+    windowManager,
     logger: debugLogger,
   });
 

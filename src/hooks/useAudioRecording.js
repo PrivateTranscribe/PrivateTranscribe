@@ -997,6 +997,33 @@ export const useAudioRecording = (toast, options = {}) => {
       onToggleRef.current?.();
     });
 
+    // The PC locked. Whatever dictation is recording ends here, and nothing of
+    // it is transcribed or pasted: a paste would land on the lock screen, or in
+    // whatever window is in front after unlock. A key held through the lock
+    // is forgotten, so its release starts nothing. A dictation already being
+    // transcribed is left alone.
+    const handleDiscard = () => {
+      holdRecordingToken = null;
+      hybridKeyDownAt = 0;
+      hybridStartedFromIdle = false;
+      hybridWasRecordingOnKeyDown = false;
+      const currentState = manager.getState();
+      if (!currentState.isRecording && !currentState.isStartingRecording) {
+        return;
+      }
+      manager.cancelRecording();
+      setAgentSession(false);
+      restoreAudio();
+      resumeMedia();
+      unmuteVoiceCall();
+      window.electronAPI?.notifyDictationCompleted?.().catch(() => {});
+    };
+
+    const disposeDiscard = window.electronAPI.onDiscardDictation?.(() => {
+      handleDiscard();
+      onToggleRef.current?.();
+    });
+
     const disposeHybridKeyDown = window.electronAPI.onHybridDictationKeyDown?.(() => {
       handleHybridKeyDown();
       onToggleRef.current?.();
@@ -1085,6 +1112,7 @@ export const useAudioRecording = (toast, options = {}) => {
       disposeStart?.();
       disposeStop?.();
       disposeCancel?.();
+      disposeDiscard?.();
       disposeHybridKeyDown?.();
       disposeHybridKeyUp?.();
       disposeNoAudio?.();

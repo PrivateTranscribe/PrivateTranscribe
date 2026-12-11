@@ -102,8 +102,8 @@ describe("createWindowsHoldDictation", () => {
   });
 });
 
-describe("a lock while the dictation key is held", () => {
-  const { discardHeldKeyOnLock } = require("../../../src/helpers/windowsHoldDictation");
+describe("a lock while a dictation records", () => {
+  const { discardDictationOnLock } = require("../../../src/helpers/windowsHoldDictation");
   const ActivationGestureController = require("../../../src/helpers/activationGestureController");
   const { EventEmitter } = require("node:events");
 
@@ -114,6 +114,7 @@ describe("a lock while the dictation key is held", () => {
       sendStartDictation: vi.fn(async () => {}),
       sendStopDictation: vi.fn(),
       sendCancelDictation: vi.fn(),
+      sendDiscardDictation: vi.fn(),
     };
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
     const gestureController = new ActivationGestureController({
@@ -121,7 +122,7 @@ describe("a lock while the dictation key is held", () => {
       ...createWindowsHoldDictation({ windowManager, logger }),
     });
     const powerMonitor = new EventEmitter();
-    discardHeldKeyOnLock({ powerMonitor, gestureController, logger });
+    discardDictationOnLock({ powerMonitor, gestureController, windowManager, logger });
     return { windowManager, gestureController, powerMonitor, logger };
   }
 
@@ -158,16 +159,17 @@ describe("a lock while the dictation key is held", () => {
     expect(windowManager.sendCancelDictation).not.toHaveBeenCalled();
   });
 
-  it("leaves a recording a tap started alone", () => {
-    const { windowManager, gestureController, powerMonitor, logger } = heldKey("tap");
+  it("ends a hands-free recording a tap started, with nothing pasted", () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("tap");
     gestureController.keyDown();
     gestureController.keyUp();
     expect(windowManager.sendToggleDictation).toHaveBeenCalledTimes(1);
 
     powerMonitor.emit("lock-screen");
 
-    expect(windowManager.sendCancelDictation).not.toHaveBeenCalled();
+    // Discard, never stop: a stop would transcribe and paste onto the lock screen.
+    expect(windowManager.sendDiscardDictation).toHaveBeenCalledTimes(1);
     expect(windowManager.sendStopDictation).not.toHaveBeenCalled();
-    expect(logger.info).not.toHaveBeenCalled();
+    expect(windowManager.sendToggleDictation).toHaveBeenCalledTimes(1);
   });
 });

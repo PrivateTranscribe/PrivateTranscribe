@@ -67,26 +67,30 @@ function createWindowsHoldDictation({ windowManager, logger }) {
 }
 
 /**
- * Ends a held dictation key's press the moment the PC locks. The key's release
- * never reaches the key listener on the lock screen, so the recording ran on
- * through the lock and the next release transcribed and pasted all of it into
- * whatever window was in front by then. The press is discarded like a cancel:
- * a hold already recording is thrown away, nothing is transcribed and nothing
- * is pasted. A recording started by a tap, which no key holds, is left alone.
+ * Ends any dictation recording the moment the PC locks, with nothing pasted.
+ *
+ * A held key's release never reaches the key listener on the lock screen, so
+ * the recording ran on through the lock and the next release transcribed and
+ * pasted all of it into whatever window was in front by then. A hands-free
+ * recording started by a tap ran on the same way. Both are now discarded like
+ * a cancel: nothing is transcribed, pasted or kept in History. No existing
+ * path keeps a recording in History without pasting it.
  *
  * The key listener also notices a lost release by itself, for a UAC prompt or
  * Ctrl+Alt+Del too, but only after half a second. The lock event is at once.
  *
  * @returns {() => void} removes the handler.
  */
-function discardHeldKeyOnLock({ powerMonitor, gestureController, logger }) {
+function discardDictationOnLock({ powerMonitor, gestureController, windowManager, logger }) {
   const onLock = () => {
     if (gestureController.discard()) {
       logger.info("[Activation] The PC locked while the dictation key was held; press discarded");
     }
+    // Whatever is still recording, such as a hands-free dictation a tap began.
+    windowManager.sendDiscardDictation();
   };
   powerMonitor.on("lock-screen", onLock);
   return () => powerMonitor.removeListener("lock-screen", onLock);
 }
 
-module.exports = { createWindowsHoldDictation, discardHeldKeyOnLock };
+module.exports = { createWindowsHoldDictation, discardDictationOnLock };

@@ -99,6 +99,46 @@ test("locking the PC while the key is held throws the recording away", async ({
   expect(log.some((line) => line.message.includes("PC locked while the dictation key"))).toBe(true);
 });
 
+test("locking the PC ends a hands-free recording a tap started, pasting nothing", async ({
+  electronApp,
+  overlayWindow,
+}) => {
+  await recordPastes(electronApp);
+  await electronApp.evaluate(() => {
+    (globalThis as any).__ptE2eRequire("src/helpers/microphoneAccess.js").allow("e2e");
+  });
+  await catchInstance(electronApp, {
+    key: "keys",
+    modulePath: "src/helpers/windowsKeyManager.js",
+    method: "isListening",
+  });
+
+  // Tap mode, which restarts the listener on F20 and so hands over its live instance.
+  await electronApp.evaluate(({ ipcMain }) => {
+    ipcMain.emit("activation-mode-changed", {}, "tap");
+  });
+  await expect
+    .poll(() => electronApp.evaluate(() => Boolean((globalThis as any).__ptE2eLive.keys)))
+    .toBe(true);
+
+  // A tap starts a recording that no key holds.
+  await electronApp.evaluate(() => {
+    const keys = (globalThis as any).__ptE2eLive.keys;
+    keys.emit("key-down", "F20");
+    keys.emit("key-up", "F20");
+  });
+  await expect(recordingHalo(overlayWindow)).toHaveCount(1, { timeout: 30_000 });
+
+  await electronApp.evaluate(({ powerMonitor }) => {
+    powerMonitor.emit("lock-screen");
+  });
+  await expect(recordingHalo(overlayWindow)).toHaveCount(0, { timeout: 5_000 });
+
+  // Long enough for a transcription of the recording to have pasted.
+  await overlayWindow.waitForTimeout(3_000);
+  expect(await readPastes(electronApp)).toEqual([]);
+});
+
 test("the mic watcher stays off while muting a call is off", async ({ electronApp }) => {
   await installAppRequire(electronApp);
   await expect
