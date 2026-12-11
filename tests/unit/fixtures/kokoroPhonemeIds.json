@@ -140,5 +140,47 @@
       "text": "In 2026 the company sold 1,234,567 units at $1,299.99 each across 47 countries, up 12.5% on 2025",
       "phonemeIds": 308
     }
+  ],
+  "Danish without accents": [
+    {
+      "text": "Vi kan godt tage den med til naeste uge, men det kraever at vi faar styr paa kundedatabasen, leverandoraftalerne og hele faktureringsprocessen, for ellers ender vi bare med at sidde og rette de samme fejl igen og igen, og det har ingen af os tid til lige nu, saa lad os lige tage en snak i morgen formiddag om hvordan vi deler arbejdet op mellem os, hvem der tager kontakten til revisoren, og hvornaar vi kan forvente at have det hele klar til bestyrelsesmodet i slutningen af maaneden.",
+      "phonemeIds": 647
+    },
+    {
+      "text": "Sygehusafdelingens patientforlobskoordinator, kvalitetsudviklingskonsulent og ledende overlaege underskrev torsdag samarbejdsaftalen om behandlingsgarantien, ventelisteopgorelserne og genoptraeningsplanerne, efter at regionsradets sundhedsudvalg havde godkendt finansieringsmodellen, medicintilskudsordningen og de nye retningslinjer for hjemmebehandling, ambulante kontroller og telemedicinske konsultationer, som forventes indfort i alle kommunerne inden udgangen af det kommende kalenderaar.",
+      "phonemeIds": 564
+    }
+  ],
+  "lowercase vowel acronyms": [
+    {
+      "text": "the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings the api and gui use dpi, cpu, ram, usb and ide settings",
+      "phonemeIds": 1103
+    },
+    {
+      "text": "vi xi vii, a i w x, and ok id ui eu ai io os ip",
+      "phonemeIds": 131
+    }
+  ],
+  "capitals throughout": [
+    {
+      "text": "THE MEETING IS MOVED TO FRIDAY AT TEN, SO PLEASE BRING THE NEW BUDGET AND THE NOTES FROM LAST WEEK, AND TELL ANYONE WHO WAS NOT THERE THAT WE WILL START ON TIME AND FINISH BY NOON, BECAUSE THE ROOM IS BOOKED FOR ANOTHER TEAM RIGHT AFTER US AND WE CANNOT RUN OVER THIS TIME, WHICH MEANS THAT EVERY ITEM ON THE LIST HAS TO BE COVERED QUICKLY AND ANY OPEN QUESTIONS SHOULD BE SENT BY EMAIL BEFORE THE END OF THE DAY ON THURSDAY.",
+      "phonemeIds": 458
+    }
+  ],
+  "English with one accented word": [
+    {
+      "text": "We met at a café near the old harbour, where the waiter brought us a pot of coffee and two slices of cake, and we sat for an hour talking about the trip we had planned for next summer and the places we still want to see.",
+      "phonemeIds": 232
+    }
+  ],
+  "contractions": [
+    {
+      "text": "We're sure it isn't what you'd think: they've said they'll come, but I'm not sure we'll see them, and if they don't, it's fine, because you're here and that's what's mattered, isn't it? I'd say we've done what we couldn't have done alone, and it wasn't easy, but they're proud and we'd do it again.",
+      "phonemeIds": 282
+    },
+    {
+      "text": "Don’t worry, it’s only Tuesday, and we’ve got time; you’ll see they’re right, she’d have said so, and he’s already told us we shouldn’t rush what we can’t undo.",
+      "phonemeIds": 166
+    }
   ]
 }
