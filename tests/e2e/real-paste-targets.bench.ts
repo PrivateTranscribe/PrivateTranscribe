@@ -27,12 +27,15 @@ import { installAppRequire } from "./fixtures/app-drive";
  *     tries ten seconds apart, never forced. A refused target is "not run".
  *   - The user's clipboard is saved once and put back after every target and
  *     at the end, emptied again when it was empty.
+ *
+ * PT_REAL_PASTE_TIMING=1 runs the second test instead: one warm-up and ten
+ * timed pastes each into Notepad and the Chromium textarea, from the
+ * pasteText call until the text is readable in the field, with the helper's
+ * own stage times taken from its stage lines as they arrive. It runs the same
+ * on any commit that has pasteText and the stage lines, so one file times the
+ * code before and after a change. PT_REAL_PASTE_OUT names a folder for the
+ * rows and the summary.
  */
-
-test.skip(
-  process.platform !== "win32" || process.env.PT_REAL_PASTE_TARGETS !== "1",
-  "pastes into real windows; set PT_REAL_PASTE_TARGETS=1 in a quiet slot"
-);
 
 test.use({ revealNewWindows: true, tracing: false });
 
@@ -61,16 +64,19 @@ public static class PtDesk {
   }
 }
 '@
-function Read-UiaText([IntPtr]$h) {
+function Find-TextPattern([IntPtr]$h) {
   $root = [Windows.Automation.AutomationElement]::FromHandle($h)
   $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
   foreach ($el in $all) {
     $tp = $null
-    if ($el.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$tp)) {
-      return $tp.DocumentRange.GetText(-1)
-    }
+    if ($el.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$tp)) { return $tp }
   }
   return $null
+}
+function Read-UiaText([IntPtr]$h) {
+  $tp = Find-TextPattern $h
+  if ($tp -eq $null) { return $null }
+  return $tp.DocumentRange.GetText(-1)
 }
 function Clear-UiaValue([IntPtr]$h) {
   $root = [Windows.Automation.AutomationElement]::FromHandle($h)
@@ -109,6 +115,22 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       'clear' { $h = [PtDesk]::Find($arg); $out = if ($h -eq [IntPtr]::Zero) { 'missing' } else { Clear-UiaValue $h } }
       'close' { $h = [PtDesk]::Find($arg); if ($h -ne [IntPtr]::Zero) { [void][PtDesk]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $out = 'posted' } else { $out = 'missing' } }
       'dontsave' { $out = Invoke-DontSave }
+      'arm' {
+        $h = [PtDesk]::Find($arg)
+        $global:armed = if ($h -eq [IntPtr]::Zero) { $null } else { Find-TextPattern $h }
+        $out = if ($global:armed -eq $null) { 'no' } else { 'yes' }
+      }
+      'waittext' {
+        # Polls the armed field until it holds exactly the text; answers the
+        # epoch ms it first did, so the caller times paste-to-readable.
+        $out = 'timeout'
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($global:armed -ne $null -and $sw.ElapsedMilliseconds -lt 3000) {
+          $t = $global:armed.DocumentRange.GetText(-1).TrimEnd([char]13, [char]10)
+          if ($t -eq $arg) { $out = [string][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); break }
+          Start-Sleep -Milliseconds 1
+        }
+      }
     }
   } catch { $out = 'error ' + $_.Exception.Message.Replace([char]10, ' ') }
   [Console]::Out.WriteLine($out)
@@ -202,6 +224,10 @@ type Row = {
 };
 
 test("a real paste lands once and whole in each target", async ({ electronApp }) => {
+  test.skip(
+    process.platform !== "win32" || process.env.PT_REAL_PASTE_TARGETS !== "1",
+    "pastes into real windows; set PT_REAL_PASTE_TARGETS=1 in a quiet slot"
+  );
   test.setTimeout(15 * 60_000);
   await installAppRequire(electronApp);
   const work = mkdtempSync(path.join(tmpdir(), "pt-real-paste-"));
@@ -573,4 +599,274 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
   console.log(summary);
   expect(rows.filter((r) => r.outcome === "wrong")).toEqual([]);
   expect(rows.filter((r) => r.clipboardBack === false)).toEqual([]);
+});
+
+const TIMED_PASTES = 10;
+
+/** Nearest-rank percentile, as the stage benchmark reads p90. */
+function percentile(values: number[], p: number): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
+}
+
+test("times a real paste from the call until the text is readable", async ({ electronApp }) => {
+  test.skip(
+    process.platform !== "win32" || process.env.PT_REAL_PASTE_TIMING !== "1",
+    "pastes into real windows; set PT_REAL_PASTE_TIMING=1 in a quiet slot"
+  );
+  test.setTimeout(20 * 60_000);
+  await installAppRequire(electronApp);
+  const work = mkdtempSync(path.join(tmpdir(), "pt-paste-timing-"));
+  const agent = await startAgent();
+  const launched: ChildProcess[] = [];
+  type TimedRow = {
+    target: string;
+    index: number;
+    outcome: "landed" | "wrong" | "not run";
+    landedMs?: number;
+    callMs?: number;
+    spans?: Record<string, number>;
+    timings?: Record<string, number>;
+  };
+  const rows: TimedRow[] = [];
+
+  await electronApp.evaluate(async ({ clipboard }) => {
+    const g = globalThis as any;
+    const ClipboardManager = g.__ptE2eRequire("src/helpers/clipboard.js");
+    const { snapshotClipboard } = g.__ptE2eRequire("src/helpers/clipboardSnapshot.js");
+    const manager = new ClipboardManager();
+    // When each of the helper's stage lines arrives, on main's clock. Every
+    // commit's helper prints them, whether or not its clipboard.js reads them.
+    const spawnHelper = manager._spawnFastPaste.bind(manager);
+    manager._spawnFastPaste = (helperPath: string, args: string[]) => {
+      const stages: Record<string, number> = { spawn: performance.now() };
+      g.__ptStages = stages;
+      const child = spawnHelper(helperPath, args);
+      let pending = "";
+      child.stderr.on("data", (d: Buffer) => {
+        const at = performance.now();
+        pending += d.toString();
+        const lines = pending.split(/\r?\n/);
+        pending = lines.pop() || "";
+        for (const line of lines) {
+          if (line.startsWith("PT_PASTE_STAGE ")) stages[line.slice(15).trim()] ??= at;
+        }
+      });
+      child.on("exit", () => (stages.exit = performance.now()));
+      return child;
+    };
+    g.__ptReal = { manager, saved: await snapshotClipboard(clipboard) };
+  });
+  const restoreClipboard = () =>
+    electronApp.evaluate(async ({ clipboard, ClipboardItem }) => {
+      const g = globalThis as any;
+      const snap = g.__ptE2eRequire("src/helpers/clipboardSnapshot.js");
+      await snap.restoreClipboard(clipboard, ClipboardItem, g.__ptReal.saved, {
+        clearWhenEmpty: true,
+      });
+    });
+
+  /** Paste through the app's own code; times on main's clocks. */
+  const timedPaste = (text: string) =>
+    electronApp.evaluate(async (_e, text) => {
+      const g = globalThis as any;
+      g.__ptStages = {};
+      const startedAt = Date.now();
+      const started = performance.now();
+      let result: any = null;
+      try {
+        result = await g.__ptReal.manager.pasteText(text, {});
+      } catch {
+        result = null;
+      }
+      const callMs = performance.now() - started;
+      await new Promise((done) => setTimeout(done, 300));
+      const s = g.__ptStages as Record<string, number>;
+      const order = [
+        "spawn",
+        "started",
+        "clipboard",
+        "accessibility",
+        "gate",
+        "input",
+        "dispatched",
+        "observed",
+        "exit",
+      ];
+      const spans: Record<string, number> = {};
+      if (s.spawn !== undefined) spans.callToSpawnMs = s.spawn - started;
+      let previous: string | null = null;
+      for (const name of order) {
+        if (s[name] === undefined) continue;
+        if (previous)
+          spans[`${previous}To${name[0].toUpperCase()}${name.slice(1)}Ms`] = s[name] - s[previous];
+        previous = name;
+      }
+      if (s.spawn !== undefined && s.input !== undefined) spans.spawnToInputMs = s.input - s.spawn;
+      const timings: Record<string, number> = {};
+      for (const [key, value] of Object.entries(result?.timings || {})) {
+        if (typeof value === "number") timings[key] = value;
+      }
+      return { startedAt, callMs, spans, timings, delivered: result?.delivered === true };
+    }, text);
+
+  const activate = async (title: string) => {
+    for (let tryNo = 0; tryNo < 3; tryNo++) {
+      if ((await agent.ask("activate", title)) === "yes") return true;
+      await new Promise((r) => setTimeout(r, 10_000));
+    }
+    return false;
+  };
+  const inFront = async (title: string) => (decode(await agent.ask("fg")) || "").includes(title);
+
+  try {
+    // The Chromium textarea, a window of the app itself.
+    {
+      const title = `PT-timing-textarea-${Date.now()}`;
+      const html =
+        `<title>${title}</title><textarea autofocus id="f" style="width:96vw;height:90vh"></textarea>` +
+        `<script>const f=document.getElementById('f');window.__inputAt=null;` +
+        `f.addEventListener('input',()=>{if(window.__inputAt===null)window.__inputAt=Date.now()});` +
+        `window.__reset=()=>{f.value='';window.__inputAt=null;f.focus()};</script>`;
+      await electronApp.evaluate(
+        async ({ BrowserWindow, app }, { html, title }) => {
+          const g = globalThis as any;
+          const w = new BrowserWindow({ width: 640, height: 320, show: true, title });
+          await w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          g.__ptTimingWindow = w;
+          w.show();
+          app.focus({ steal: true });
+          w.focus();
+        },
+        { html, title }
+      );
+      const ready = await activate(title);
+      for (let index = 0; index <= TIMED_PASTES; index++) {
+        const text = `PT paste check ${index} æøå ÆØÅ 🎙️ ok`;
+        await electronApp.evaluate(() =>
+          (globalThis as any).__ptTimingWindow.webContents.executeJavaScript("window.__reset()")
+        );
+        if (!ready || !(await inFront(title))) {
+          rows.push({ target: "Chromium textarea", index, outcome: "not run" });
+          continue;
+        }
+        const paste = await timedPaste(text);
+        const field = await waitFor(
+          () =>
+            electronApp.evaluate(() =>
+              (globalThis as any).__ptTimingWindow.webContents.executeJavaScript(
+                "({ value: document.getElementById('f').value, at: window.__inputAt })"
+              )
+            ),
+          (v: any) => v.value === text,
+          3000
+        );
+        rows.push({
+          target: "Chromium textarea",
+          index,
+          outcome: field.value === text ? "landed" : "wrong",
+          landedMs: field.at === null ? undefined : field.at - paste.startedAt,
+          callMs: paste.callMs,
+          spans: paste.spans,
+          timings: paste.timings,
+        });
+        await restoreClipboard();
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      await electronApp.evaluate(() => (globalThis as any).__ptTimingWindow.destroy());
+    }
+
+    // Notepad on a fresh temp file, read through UI Automation.
+    {
+      const name = `pt-timing-${Date.now()}.txt`;
+      const file = path.join(work, name);
+      writeFileSync(file, "");
+      launched.push(spawn("notepad.exe", [file]));
+      const appeared = await waitFor(
+        () => agent.ask("find", name),
+        (v) => v === "yes",
+        15_000
+      );
+      const ready = appeared === "yes" && (await activate(name));
+      for (let index = 0; index <= TIMED_PASTES; index++) {
+        const text = `PT paste check ${index} æøå ÆØÅ 🎙️ ok`;
+        if (!ready || (await agent.ask("clear", name)) !== "cleared" || !(await inFront(name))) {
+          rows.push({ target: "Notepad", index, outcome: "not run" });
+          continue;
+        }
+        await agent.ask("arm", name);
+        const readable = agent.ask("waittext", text);
+        const paste = await timedPaste(text);
+        const at = await readable;
+        rows.push({
+          target: "Notepad",
+          index,
+          outcome: /^\d+$/.test(at) ? "landed" : "wrong",
+          landedMs: /^\d+$/.test(at) ? Number(at) - paste.startedAt : undefined,
+          callMs: paste.callMs,
+          spans: paste.spans,
+          timings: paste.timings,
+        });
+        await restoreClipboard();
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      await agent.ask("clear", name);
+      await agent.ask("close", name);
+      await new Promise((r) => setTimeout(r, 1500));
+      await agent.ask("dontsave");
+    }
+  } finally {
+    await restoreClipboard().catch(() => {});
+    agent.stop();
+    for (const child of launched) {
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      rmSync(work, { recursive: true, force: true });
+    } catch {
+      /* a closing app may still hold a file */
+    }
+  }
+
+  // The summary leaves out each target's warm-up paste (index 0).
+  const lines: string[] = [];
+  for (const target of ["Chromium textarea", "Notepad"]) {
+    const timed = rows.filter((r) => r.target === target && r.index > 0);
+    const landed = timed.filter((r) => r.outcome === "landed");
+    lines.push(
+      `${target}: ${landed.length} landed, ${timed.filter((r) => r.outcome === "wrong").length} wrong, ` +
+        `${timed.filter((r) => r.outcome === "not run").length} not run`
+    );
+    const series: Record<string, number[]> = {};
+    const add = (key: string, value: number | undefined) => {
+      if (typeof value === "number" && Number.isFinite(value)) (series[key] ||= []).push(value);
+    };
+    for (const row of landed) {
+      add("landedMs", row.landedMs);
+      add("callMs", row.callMs);
+      for (const [key, value] of Object.entries(row.spans || {})) add(`helper.${key}`, value);
+      for (const [key, value] of Object.entries(row.timings || {})) add(`timings.${key}`, value);
+    }
+    for (const [key, values] of Object.entries(series)) {
+      lines.push(
+        `  ${key}: median ${percentile(values, 50)?.toFixed(1)} ms, p90 ${percentile(values, 90)?.toFixed(1)} ms (n=${values.length})`
+      );
+    }
+  }
+  const summary = lines.join("\n");
+  console.log(summary);
+  test.info().annotations.push({ type: "paste-timing", description: summary });
+  const out = process.env.PT_REAL_PASTE_OUT;
+  if (out) {
+    mkdirSync(out, { recursive: true });
+    writeFileSync(path.join(out, "paste-timing-rows.json"), JSON.stringify(rows, null, 2));
+    writeFileSync(path.join(out, "paste-timing-summary.txt"), `${summary}\n`);
+  }
+  expect(rows.filter((r) => r.outcome === "wrong")).toEqual([]);
 });
