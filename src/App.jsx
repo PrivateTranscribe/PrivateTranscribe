@@ -21,6 +21,7 @@ import { useWindowDrag } from "./hooks/useWindowDrag";
 import { useAudioRecording } from "./hooks/useAudioRecording";
 import { useHotkey } from "./hooks/useHotkey";
 import { useMicLevel } from "./hooks/useMicLevel";
+import { useLevelSignal } from "./utils/levelSignal";
 import { useReadAloudLevel } from "./hooks/useReadAloudLevel";
 import { VOICE_BAR_HEIGHTS, voiceBarScale } from "./utils/voiceBars";
 import { ReadAloudPlayer } from "./helpers/readAloudPlayer";
@@ -390,6 +391,29 @@ const ReadAloudVoiceBars = ({ readLevel, speaking }) => {
 };
 
 /**
+ * The button's bars while dictating. Subscribes to the mic level itself, so
+ * each frame re-renders these five bars and not the overlay around them.
+ */
+const MicVoiceBars = ({ micLevel }) => <VoiceBars level={useLevelSignal(micLevel)} />;
+
+/** The mint ring inside the recording button; it brightens with the voice. */
+const MicRing = ({ micLevel }) => {
+  const level = useLevelSignal(micLevel);
+  return (
+    <div
+      className="absolute inset-0 rounded-full"
+      style={{
+        border: `1.5px solid rgba(112,255,186,${0.25 + level * 0.4})`,
+        // Subtle scale-pulse at baseline; the level adds static lift on top
+        animation: "ring-pulse 2.4s ease-in-out infinite",
+        // Translate ring-pulse scale relative to current halo scale
+        transformOrigin: "center",
+      }}
+    />
+  );
+};
+
+/**
  * MicHalo - the outer ambient glow rendered *around* (not inside) the button.
  *
  * A radial gradient disc that scales and brightens with micLevel, creating a
@@ -397,8 +421,9 @@ const ReadAloudVoiceBars = ({ readLevel, speaking }) => {
  * it never intercepts click/drag events on the button.
  */
 const MicHalo = ({ micLevel }) => {
-  const scale = 1 + micLevel * 0.55;
-  const opacity = 0.08 + micLevel * 0.52;
+  const level = useLevelSignal(micLevel);
+  const scale = 1 + level * 0.55;
+  const opacity = 0.08 + level * 0.52;
 
   return (
     <div
@@ -1672,7 +1697,7 @@ export default function App() {
                   }}
                 >
                   {micState === "recording" ? (
-                    <VoiceBars level={micLevel} />
+                    <MicVoiceBars micLevel={micLevel} />
                   ) : micState === "processing" ? (
                     <VoiceWaveIndicator isListening={true} />
                   ) : readAloudBarsShown ? (
@@ -1685,18 +1710,7 @@ export default function App() {
                   )}
                 </div>
 
-                {micState === "recording" && (
-                  <div
-                    className="absolute inset-0 rounded-full"
-                    style={{
-                      border: `1.5px solid rgba(112,255,186,${0.25 + micLevel * 0.4})`,
-                      // Subtle scale-pulse at baseline; micLevel adds static lift on top
-                      animation: "ring-pulse 2.4s ease-in-out infinite",
-                      // Translate ring-pulse scale relative to current halo scale
-                      transformOrigin: "center",
-                    }}
-                  />
-                )}
+                {micState === "recording" && <MicRing micLevel={micLevel} />}
 
                 {micState === "processing" && (
                   <div className="absolute inset-0 rounded-full border border-primary/15" />
