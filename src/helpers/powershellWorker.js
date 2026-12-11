@@ -109,6 +109,16 @@ function pidIsAlive(pid) {
 /** Long enough to stay warm across a burst of dictations, short enough not to sit there all day. */
 const DEFAULT_IDLE_MS = 3 * 60 * 1000;
 
+/**
+ * Scripts one worker runs before it is replaced. A worker's private memory
+ * grows about 60 KB per duck and restore pair even after a forced .NET
+ * collection (96 to 115 MB over 350 pairs, handles flat), so a long burst of
+ * dictations is cut into lives of 100 pairs, about 6 MB of growth each. The
+ * swap happens only between calls with no duck standing, and the next call
+ * pays one start.
+ */
+const DEFAULT_MAX_RUNS = 200;
+
 class PowerShellWorker {
   /**
    * @param {object} options
@@ -131,6 +141,7 @@ class PowerShellWorker {
     startTimeoutMs = 15000,
     isPidAlive = pidIsAlive,
     idleMs = DEFAULT_IDLE_MS,
+    maxRuns = DEFAULT_MAX_RUNS,
   }) {
     this.name = name;
     this.typeDefinition = typeDefinition;
@@ -140,6 +151,8 @@ class PowerShellWorker {
     this.fs = fsModule;
     this.startTimeoutMs = startTimeoutMs;
     this.idleMs = idleMs;
+    this.maxRuns = maxRuns;
+    this.childRuns = 0;
     this.idleTimer = null;
     this.inFlight = 0;
     this.holds = 0;
@@ -198,6 +211,10 @@ class PowerShellWorker {
   _armIdle() {
     if (this.inFlight > 0 || this.holds > 0 || !this.child) return;
     this._clearIdle();
+    if (this.childRuns >= this.maxRuns) {
+      this.dispose();
+      return;
+    }
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       if (this.inFlight === 0 && this.holds === 0) this.dispose();
@@ -335,6 +352,7 @@ class PowerShellWorker {
   _ensureStarted() {
     if (this.child && this.ready) return this.ready;
     this.stats.starts += 1;
+    this.childRuns = 0;
 
     this.fs.writeFileSync(
       this.scriptPath,
@@ -451,6 +469,7 @@ class PowerShellWorker {
     // worker's stdin before the app can exit.
     this.fs.writeFileSync(bodyPath, withUtf8Bom(body), "utf8");
     this.stats.runs += 1;
+    this.childRuns += 1;
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -506,4 +525,4 @@ class PowerShellWorker {
   }
 }
 
-module.exports = { PowerShellWorker, buildWorkerScript, DEFAULT_IDLE_MS };
+module.exports = { PowerShellWorker, buildWorkerScript, DEFAULT_IDLE_MS, DEFAULT_MAX_RUNS };

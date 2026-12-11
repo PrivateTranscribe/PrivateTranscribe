@@ -246,6 +246,26 @@ describe("PowerShellWorker", () => {
     worker.dispose();
   });
 
+  it("replaces itself after maxRuns scripts, but never while a duck stands", async () => {
+    // Its memory grows a little per call, so a long burst gets fresh workers.
+    const { worker, spawnFn } = await makeWorker({}, { maxRuns: 4 });
+
+    await worker.run("duck");
+    worker.hold();
+    await worker.run("read");
+    await worker.run("read");
+    await worker.run("read");
+    expect(worker.child, "a held worker stays past maxRuns").not.toBeNull();
+
+    await worker.run("restore", { retryOneShot: true });
+    worker.release();
+    expect(worker.child, "replaced once the duck is restored").toBeNull();
+
+    await expect(worker.run("duck")).resolves.toBe("ok");
+    expect(spawnFn).toHaveBeenCalledTimes(2);
+    worker.dispose();
+  });
+
   it("sends a restore straight to one-shot when no worker is ready", async () => {
     // A restore at quit must land before the app exits, not wait on a start.
     const { worker, spawnFn, runOneShot } = await makeWorker();
