@@ -212,7 +212,15 @@ class PowerShellWorker {
     if (this.inFlight > 0 || this.holds > 0 || !this.child) return;
     this._clearIdle();
     if (this.childRuns >= this.maxRuns) {
-      this.dispose();
+      // On the next tick, not now: this callback runs before the caller sees
+      // its result, and a ducker takes its hold only after its duck returns.
+      // A swap here would close the worker under that duck's restore.
+      const swap = setImmediate(() => {
+        if (this.inFlight === 0 && this.holds === 0 && this.childRuns >= this.maxRuns) {
+          this.dispose();
+        }
+      });
+      swap.unref?.();
       return;
     }
     this.idleTimer = setTimeout(() => {

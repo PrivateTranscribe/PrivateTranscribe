@@ -259,11 +259,30 @@ describe("PowerShellWorker", () => {
 
     await worker.run("restore", { retryOneShot: true });
     worker.release();
+    await new Promise((resolve) => setImmediate(resolve));
     expect(worker.child, "replaced once the duck is restored").toBeNull();
 
     await expect(worker.run("duck")).resolves.toBe("ok");
     expect(spawnFn).toHaveBeenCalledTimes(2);
     worker.dispose();
+  });
+
+  it("keeps the worker for the restore when the last script of its life is a duck", async () => {
+    const { worker, spawnFn, runOneShot } = await makeWorker({}, { maxRuns: 2 });
+    await worker.run("read");
+
+    // As the ducker does: the hold comes after the duck's result.
+    await worker.run("duck");
+    worker.hold();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(worker.child, "still there for the restore").not.toBeNull();
+
+    await worker.run("restore", { retryOneShot: true });
+    expect(runOneShot, "the restore ran in the worker").not.toHaveBeenCalled();
+    worker.release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(worker.child, "replaced after the restore").toBeNull();
+    expect(spawnFn).toHaveBeenCalledTimes(1);
   });
 
   it("sends a restore straight to one-shot when no worker is ready", async () => {
