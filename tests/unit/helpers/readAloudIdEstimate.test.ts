@@ -37,6 +37,20 @@ describe("Read Aloud id estimate against real Kokoro counts", () => {
   });
 });
 
+describe("Read Aloud prices whole sentences fairly", () => {
+  const plain =
+    "We met at a cafe near the old harbour, where the waiter brought us a pot of coffee and two slices of cake.";
+
+  it("prices one accented word as that word, not the whole sentence", () => {
+    const accented = plain.replace("cafe", "café");
+    expect(estimateIds(accented)).toBeLessThan(estimateIds(plain) * 1.05);
+  });
+
+  it("prices a sentence in capitals throughout as words, not spelled letters", () => {
+    expect(estimateIds(plain.toUpperCase())).toBeLessThan(estimateIds(plain) * 1.2);
+  });
+});
+
 describe("Read Aloud cuts when no ordinary space fits", () => {
   const readAsOneSentence = (text: string) =>
     splitReadableText(text, async (span: string) => [span]);

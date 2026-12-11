@@ -164,10 +164,10 @@ function scriptIds(ch) {
 }
 
 /**
- * A Latin letter outside ASCII marks a sentence as another language read by
- * the English phonemizer. Its short words cost more than English ones ("på"
- * is 4 ids, "og på vejen hjem" 27), so there each word costs at least its
- * letters plus 2. English sentences keep the lower price.
+ * A Latin letter outside ASCII marks a word of another language read by the
+ * English phonemizer, which can cost more than an English word of its
+ * length ("på" is 4 ids, not 2.4). Such a word costs at least its letters
+ * plus 2.
  */
 const FOREIGN_LATIN = /(?![\u0000-\u007f\u00d7\u00f7])\p{Script=Latin}/u;
 const WORD = /[\p{L}\p{M}]+/uy;
@@ -205,15 +205,16 @@ const SHORT_ENGLISH_WORDS = new Set(
 /** Read as a roman numeral when not a word: "vi" is 13 ids, "xi" 15, "vii" 14. */
 const ROMAN_LETTER_IDS = 8;
 
-function wordIds(word, foreign) {
+function wordIds(word) {
   if (/[^\p{Script=Latin}\p{M}]/u.test(word)) {
     let ids = 0;
     for (const ch of word) ids += scriptIds(ch);
     return ids;
   }
+  const foreign = FOREIGN_LATIN.test(word);
   if (word.length === 1) {
     if (/w/i.test(word)) return SPELLED_W_IDS;
-    return FOREIGN_LATIN.test(word) ? LONE_ACCENTED_LETTER_IDS : LONE_LETTER_IDS;
+    return foreign ? LONE_ACCENTED_LETTER_IDS : LONE_LETTER_IDS;
   }
   // Lowercase letters without a vowel are spelled: "km" is 7 ids, "kwh" 19.
   if (/^[a-z]+$/.test(word) && !/[aeiouy]/.test(word)) return spelledIds(word);
@@ -227,6 +228,18 @@ function wordIds(word, foreign) {
     ids += /[A-Z]/.test(run[0]) ? capitalsIds(run) : 1.2 * run.length;
   }
   return foreign ? Math.max(ids, word.length + 2) : ids;
+}
+
+/**
+ * Text in capitals throughout is read as words, not spelled: "THE MEETING IS
+ * MOVED" costs what its lowercase does. Priced as lowercase when nearly all
+ * of at least 20 letters are capitals.
+ */
+function isShouted(text) {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length < 20) return false;
+  const capitals = letters.filter((ch) => /\p{Lu}/u.test(ch)).length;
+  return capitals >= 0.9 * letters.length;
 }
 
 function charIds(ch) {
@@ -248,7 +261,7 @@ function tokenAt(text, i) {
 /** prefix[k] is the estimated ids of text.slice(0, k), computed in one pass. */
 function prefixIds(text) {
   const prefix = new Float64Array(text.length + 1);
-  const foreign = FOREIGN_LATIN.test(text);
+  const shouted = isShouted(text);
   let i = 0;
   while (i < text.length) {
     let end = i + 1;
@@ -268,7 +281,14 @@ function prefixIds(text) {
       WORD.lastIndex = i;
       const word = WORD.exec(text)[0];
       end = i + word.length;
-      ids = wordIds(word, foreign);
+      // Lowercased letter by letter, so the word keeps its length.
+      ids = wordIds(
+        shouted
+          ? Array.from(word, (ch) => (ch.toLowerCase().length === 1 ? ch.toLowerCase() : ch)).join(
+              ""
+            )
+          : word
+      );
     } else {
       ids = charIds(text[i]);
     }
