@@ -115,6 +115,15 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       'clear' { $h = [PtDesk]::Find($arg); $out = if ($h -eq [IntPtr]::Zero) { 'missing' } else { Clear-UiaValue $h } }
       'close' { $h = [PtDesk]::Find($arg); if ($h -ne [IntPtr]::Zero) { [void][PtDesk]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $out = 'posted' } else { $out = 'missing' } }
       'dontsave' { $out = Invoke-DontSave }
+      'shot' {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $b = [Windows.Forms.SystemInformation]::VirtualScreen
+        $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+        $bmp.Save($arg, [Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+        $out = 'saved'
+      }
       'arm' {
         $h = [PtDesk]::Find($arg)
         $global:armed = if ($h -eq [IntPtr]::Zero) { $null } else { Find-TextPattern $h }
@@ -228,7 +237,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     process.platform !== "win32" || process.env.PT_REAL_PASTE_TARGETS !== "1",
     "pastes into real windows; set PT_REAL_PASTE_TARGETS=1 in a quiet slot"
   );
-  test.setTimeout(15 * 60_000);
+  test.setTimeout(45 * 60_000);
   await installAppRequire(electronApp);
   const work = mkdtempSync(path.join(tmpdir(), "pt-real-paste-"));
   const agent = await startAgent();
@@ -264,9 +273,11 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     });
 
   const activate = async (title: string) => {
-    for (let tryNo = 0; tryNo < 3; tryNo++) {
+    // Windows refuses a background SetForegroundWindow for about 200 s after
+    // any input, the helper's own keystrokes included. Wait it out; never force.
+    for (let tryNo = 0; tryNo < 17; tryNo++) {
       if ((await agent.ask("activate", title)) === "yes") return true;
-      await new Promise((r) => setTimeout(r, 10_000));
+      await new Promise((r) => setTimeout(r, 15_000));
     }
     return false;
   };
@@ -277,6 +288,15 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     if (!fg.includes(title)) {
       throw new Error(`foreground is not the target (${title}); stopping before any paste`);
     }
+    // PT_REAL_PASTE_SHOTS names a folder for a screenshot before and after
+    // each paste, to see what a target showed when its text did not land.
+    const shots = process.env.PT_REAL_PASTE_SHOTS;
+    const shot = (when: string) =>
+      shots
+        ? agent.ask("shot", path.join(shots, `${title.replace(/[^\w.-]/g, "_")}-${when}.png`))
+        : Promise.resolve("");
+    if (shots) mkdirSync(shots, { recursive: true });
+    await shot("before");
     const result = await electronApp.evaluate(
       async (_e, { text, sendEnter }) => {
         const g = globalThis as any;
@@ -310,6 +330,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
       },
       { text, sendEnter }
     );
+    await shot("after");
     return result as any;
   };
 
@@ -428,6 +449,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
       const title = `PT-terminal-${withEnter ? "enter" : "plain"}-${Date.now()}`;
       const out = path.join(work, `${title}.txt`);
       const text = nextText();
+      // Encoded: wt.exe splits its own command line at every ";".
       const reader =
         `[Console]::InputEncoding=[Text.Encoding]::UTF8; $l=[Console]::ReadLine(); ` +
         `[IO.File]::WriteAllText('${out}', $l, (New-Object Text.UTF8Encoding $false))`;
@@ -441,8 +463,8 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
           "powershell.exe",
           "-NoProfile",
           "-NoLogo",
-          "-Command",
-          reader,
+          "-EncodedCommand",
+          Buffer.from(reader, "utf16le").toString("base64"),
         ])
       );
       const appeared = await waitFor(
@@ -467,12 +489,15 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
             5000
           );
         } else {
+          // The terminal's screen buffer drops the emoji's variation selector
+          // (U+FE0F); the program still receives it, as the Enter case shows.
+          const plain = (value: string) => value.replace(/️/g, "");
           const screen = await waitFor(
-            async () => decode(await agent.ask("text", title)) || "",
-            (v) => v.includes(text),
+            async () => plain(decode(await agent.ask("text", title)) || ""),
+            (v) => v.includes(plain(text)),
             3000
           );
-          const count = screen.split(text).length - 1;
+          const count = screen.split(plain(text)).length - 1;
           got = count === 1 ? text : `${count} copies on screen`;
         }
         rows.push(
@@ -712,9 +737,11 @@ test("times a real paste from the call until the text is readable", async ({ ele
     }, text);
 
   const activate = async (title: string) => {
-    for (let tryNo = 0; tryNo < 3; tryNo++) {
+    // Windows refuses a background SetForegroundWindow for about 200 s after
+    // any input, the helper's own keystrokes included. Wait it out; never force.
+    for (let tryNo = 0; tryNo < 17; tryNo++) {
       if ((await agent.ask("activate", title)) === "yes") return true;
-      await new Promise((r) => setTimeout(r, 10_000));
+      await new Promise((r) => setTimeout(r, 15_000));
     }
     return false;
   };
