@@ -989,8 +989,10 @@ class AudioManager {
    * normally before the stop event itself. A recorder that holds its final
    * data back gets the old fixed grace as the cap, against lost endings.
    */
-  waitForRecorderFinalData() {
-    const stopData = this.recorderStopData;
+  waitForRecorderFinalData(sessionId) {
+    // Counts from another recording's stop say nothing about this one's data.
+    const stopData =
+      this.recorderStopData?.sessionId === sessionId ? this.recorderStopData : null;
     this.recorderStopData = null;
     if (stopData && stopData.seen >= stopData.expected) return Promise.resolve();
     return new Promise((resolve) => {
@@ -1918,6 +1920,7 @@ class AudioManager {
 
   releaseMediaRecorder() {
     this.clearRecorderStopWatchdog();
+    this.recorderStopData = null;
     this.disposeSegmentLevelAnalyser();
 
     if (this.mediaRecorder) {
@@ -2183,7 +2186,7 @@ class AudioManager {
 
         this.clearRecorderStopWatchdog();
         this.pendingStageClock?.mark("recorderStopped");
-        await this.waitForRecorderFinalData();
+        await this.waitForRecorderFinalData(sessionId);
         if (this.longSession.active) {
           // A long session's audio comes from its segment recorder, which is
           // only stopped below. It has always kept 250 ms past the key release,

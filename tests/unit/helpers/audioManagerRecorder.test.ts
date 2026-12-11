@@ -430,6 +430,49 @@ describe("AudioManager recorder lifecycle", () => {
     warn.mockRestore();
   });
 
+  it("keeps a timeslice blob delivered after the stop request, and the flush after it", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    // A timeslice blob queued before the stop, then the requested one, then
+    // the stop's flush: all before the stop event, as the spec orders them.
+    recorder.ondataavailable?.({ data: new Blob(["timeslice "], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob(["requested "], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob(["flush"], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe(
+      "first timeslice requested flush"
+    );
+  });
+
+  it("does not count another recording's stop events", async () => {
+    const manager: any = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first"], { type: "audio/webm" }) });
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    // Counts left by an older recording, already complete.
+    manager.recorderStopData = { sessionId: -1, expected: 1, seen: 1, notify: null };
+
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(processAudio).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await stopPromise;
+    expect(processAudio).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for one event when the recorder cannot requestData", async () => {
     const manager = new AudioManager();
     const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
