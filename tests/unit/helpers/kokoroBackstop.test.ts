@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 const { synthesizeWhole, MAX_INPUT_IDS } = require("../../../src/helpers/kokoroWordTimings");
 const { sourceWords } = require("../../../src/helpers/kokoroWordTimings");
@@ -8,12 +11,16 @@ const { sourceWords } = require("../../../src/helpers/kokoroWordTimings");
  * synthesizeWhole is the backstop when the estimate misses. A fake engine
  * stands in for kokoro-js: one id per character, truncated at 512 the way
  * kokoro-js does it, two frames of audio per id and matching durations, so
- * word timings align exactly.
+ * word timings align exactly. Like Kokoro, it pads each utterance with
+ * silence: 325 ms before (the start id) and 450 ms after (the end id).
  */
 
 const SPACE_ID = 16;
+const RATE = 24000;
 const SAMPLES_PER_FRAME = 600;
 const FRAMES_PER_ID = 2;
+const LEAD_FRAMES = 13;
+const TRAIL_FRAMES = 18;
 
 const idOf = (ch: string) => (ch === " " ? SPACE_ID : 20 + (ch.codePointAt(0)! % 150));
 
@@ -33,7 +40,7 @@ class FakeKokoro {
   }
   async generate_from_ids(ids: any, _options: any) {
     const { waveform } = await this.model({ input_ids: ids });
-    return { audio: waveform.data, sampling_rate: 24000 };
+    return { audio: waveform.data, sampling_rate: RATE };
   }
 }
 
@@ -41,13 +48,21 @@ function engine() {
   FakeKokoro.texts = [];
   const model = vi.fn(async ({ input_ids }: any) => {
     const count = input_ids.data.length;
-    return {
-      waveform: { data: new Float32Array(count * FRAMES_PER_ID * SAMPLES_PER_FRAME).fill(0.1) },
-      durations: { data: new Float32Array(count).fill(FRAMES_PER_ID) },
-    };
+    const frames = Array.from({ length: count }, (_, i) =>
+      i === 0 ? LEAD_FRAMES : i === count - 1 ? TRAIL_FRAMES : FRAMES_PER_ID
+    );
+    const total = frames.reduce((a, b) => a + b, 0) * SAMPLES_PER_FRAME;
+    // Sound everywhere but the start and end padding.
+    const data = new Float32Array(total).fill(0.1);
+    data.fill(0, 0, LEAD_FRAMES * SAMPLES_PER_FRAME);
+    data.fill(0, total - TRAIL_FRAMES * SAMPLES_PER_FRAME);
+    return { waveform: { data }, durations: { data: Float32Array.from(frames) } };
   });
   return new FakeKokoro(model, {});
 }
+
+const utteranceSamples = (chars: number) =>
+  (chars * FRAMES_PER_ID + LEAD_FRAMES + TRAIL_FRAMES) * SAMPLES_PER_FRAME;
 
 const options = { voice: "bm_lewis", speed: 1 };
 const sentence = (words: number) =>
@@ -62,7 +77,7 @@ describe("Kokoro backstop for a text past the id limit", () => {
     });
     // One generate for the audio; the per-word phonemizer calls never reach the model.
     expect(tts.model).toHaveBeenCalledTimes(1);
-    expect(audio.audio.length).toBe((text.length + 2) * FRAMES_PER_ID * SAMPLES_PER_FRAME);
+    expect(audio.audio.length).toBe(utteranceSamples(text.length));
     expect(wordTimings).toHaveLength(40);
   });
 
@@ -78,14 +93,20 @@ describe("Kokoro backstop for a text past the id limit", () => {
     });
 
     expect(onTooLong).toHaveBeenCalledTimes(1);
-    expect(onTooLong.mock.calls[0][0]).toEqual({ inputIds: 512, chars: text.length, depth: 0 });
+    expect(onTooLong.mock.calls[0][0]).toEqual({
+      inputIds: 512,
+      chars: text.length,
+      depth: 0,
+      gaveUp: false,
+    });
     // The model never runs on the truncated ids; only the halves reach it.
     const halves = tts.model.mock.calls.map(([inputs]: any) => inputs.input_ids.data.length);
     expect(halves).toHaveLength(2);
-    expect(halves.reduce((a: number, b: number) => a + b, 0)).toBe(text.length - 1 + 4); // less the space between, plus two ends each
-    expect(audio.audio.length).toBe(
-      halves.reduce((a: number, b: number) => a + b, 0) * FRAMES_PER_ID * SAMPLES_PER_FRAME
-    );
+    // Less the space between the halves, plus a start and an end id each.
+    expect(halves.reduce((a: number, b: number) => a + b, 0)).toBe(text.length - 1 + 4);
+
+    const [headChars, tailChars] = halves.map((ids: number) => ids - 2);
+    expect(audio.audio.length).toBe(utteranceSamples(headChars) + utteranceSamples(tailChars));
 
     // Every word, in order, at its own place in the text, and time only moves on.
     const words = sourceWords(text);
@@ -95,7 +116,7 @@ describe("Kokoro backstop for a text past the id limit", () => {
       expect(word.endTime).toBeGreaterThan(word.startTime);
       if (index) expect(word.startTime).toBeGreaterThanOrEqual(wordTimings[index - 1].endTime);
     });
-    expect(wordTimings.at(-1).endTime).toBeLessThanOrEqual(audio.audio.length / 24000);
+    expect(wordTimings.at(-1).endTime).toBeLessThanOrEqual(audio.audio.length / RATE);
   });
 
   it("halves again when a half is still past the limit, and never inside a number", async () => {
@@ -116,5 +137,49 @@ describe("Kokoro backstop for a text past the id limit", () => {
     const read = FakeKokoro.texts.filter((piece) => piece.length + 2 < MAX_INPUT_IDS);
     expect(read).toHaveLength(pieces.length);
     for (const piece of read) expect(piece.startsWith("000")).toBe(false);
+  });
+
+  it("warns when it has halved as often as it may and the text is still too long", async () => {
+    const tts = engine();
+    const onTooLong = vi.fn();
+    const text = sentence(120);
+    await synthesizeWhole(tts, text, options, { onTooLong, depth: 8 });
+
+    expect(onTooLong).toHaveBeenCalledTimes(1);
+    expect(onTooLong.mock.calls[0][0]).toEqual({
+      inputIds: 512,
+      chars: text.length,
+      depth: 8,
+      gaveUp: true,
+    });
+  });
+
+  it("warns when a text too long has no place to cut", async () => {
+    const tts = engine();
+    const onTooLong = vi.fn();
+    // Nothing but spaces before the only word: either half would be empty.
+    const text = `${" ".repeat(300)}${"x".repeat(300)}`;
+    await synthesizeWhole(tts, text, options, { onTooLong });
+
+    expect(onTooLong).toHaveBeenCalledTimes(1);
+    expect(onTooLong.mock.calls[0][0]).toMatchObject({ gaveUp: true, inputIds: 512 });
+  });
+});
+
+describe("Kokoro's id limit", () => {
+  const config = path.join(
+    os.homedir(),
+    ".cache",
+    "PrivateTranscribe",
+    "kokoro-models",
+    "onnx-community",
+    "Kokoro-82M-v1.0-ONNX-timestamped",
+    "tokenizer_config.json"
+  );
+
+  // Runs where the app has installed the model; CI has none.
+  it.skipIf(!fs.existsSync(config))("matches the shipped tokenizer's model_max_length", () => {
+    const { model_max_length } = JSON.parse(fs.readFileSync(config, "utf8"));
+    expect(MAX_INPUT_IDS).toBe(model_max_length);
   });
 });

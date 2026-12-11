@@ -206,9 +206,16 @@ async function synthesizeWhole(
           skipped,
         })
       );
-  // Under the limit, or too long with no cut left: the audio as the model made it.
-  if (!result.skipped) return result;
-  onTooLong?.({ inputIds: result.inputIdCount, chars: text.length, depth });
+  if (!result.skipped) {
+    // Too long with no cut left (halved 8 times, or no place to cut): the
+    // model read the truncated ids, so the end of this text is lost. Said in
+    // the log, with counts only.
+    if (result.inputIdCount >= MAX_INPUT_IDS) {
+      onTooLong?.({ inputIds: result.inputIdCount, chars: text.length, depth, gaveUp: true });
+    }
+    return result;
+  }
+  onTooLong?.({ inputIds: result.inputIdCount, chars: text.length, depth, gaveUp: false });
 
   const next = { withWordTimings, onTooLong, depth: depth + 1 };
   const head = await synthesizeWhole(tts, cut.head, options, next);

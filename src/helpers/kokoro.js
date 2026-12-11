@@ -444,12 +444,13 @@ class KokoroManager {
       { voice, speed },
       {
         withWordTimings,
-        onTooLong: ({ inputIds, chars, depth }) =>
-          debugLogger.warn("Kokoro text reached the id limit; reading it in halves", {
-            inputIds,
-            chars,
-            depth,
-          }),
+        onTooLong: ({ inputIds, chars, depth, gaveUp }) =>
+          debugLogger.warn(
+            gaveUp
+              ? "Kokoro text reached the id limit and could not be cut; its end is lost"
+              : "Kokoro text reached the id limit; reading it in halves",
+            { inputIds, chars, depth }
+          ),
       }
     );
     const synthMs = Date.now() - started;
