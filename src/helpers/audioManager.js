@@ -14,6 +14,7 @@ import { isValidApiUrl } from "./urlValidation";
 import { resolveTranscriptionLanguage } from "../utils/languageCompat";
 import { readSpokenLanguages } from "../utils/spokenLanguages";
 import { repairSplitDictionaryTerms } from "../utils/transcriptionTextRepair";
+import { keepsEngineCasing, ordinaryWordsFor } from "../utils/ordinaryWords";
 import { assessTranscriptionCompleteness } from "../utils/transcriptionCompleteness";
 import { getSharedAudioContext } from "../utils/sharedAudioContext";
 import { frameRmsLevels, summarizeSpeechLevels } from "../utils/speechPresence";
@@ -3474,7 +3475,11 @@ class AudioManager {
       if (repairWords.length === 0) return text;
 
       let result = repairSplitDictionaryTerms(text, repairWords);
+      const ordinaryWords = ordinaryWordsFor(readSpokenLanguages());
       for (const word of repairWords) {
+        // A saved name that is also an ordinary word ("Hans", Danish "his")
+        // keeps the engine's casing; see keepsEngineCasing (#154).
+        if (keepsEngineCasing(word, ordinaryWords)) continue;
         // Escape special regex chars in the dictionary word, then match whole-word, case-insensitive.
         // \b only knows ASCII letters, so the edges check Unicode letters: "Østerbro" matches,
         // and "Øl" stays out of "tuborgøl".
