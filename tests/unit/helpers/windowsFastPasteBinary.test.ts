@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -8,6 +8,16 @@ const {
   parseWindowsFastPasteOutput,
   resolveWindowsFastPasteExecutable,
 } = require("../../../src/helpers/windowsPasteTarget");
+
+/** 32-bit FNV-1a over UTF-16 code units, the helper's own checksum. */
+function fnv1a(text: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash;
+}
 
 const helperPath = process.platform === "win32" ? resolveWindowsFastPasteExecutable() : null;
 const helperSource = readFileSync(
@@ -31,14 +41,6 @@ describe("windows-fast-paste source contract", () => {
     expect(helperSource).toContain('EvidenceAbsent = "absent"');
     expect(helperSource).toContain('EvidenceNone = "none"');
     expect(helperSource).toContain("return watchedTheSameField ? EvidenceAbsent : EvidenceNone;");
-  });
-
-  test("compares against the text on stdin and falls back to the clipboard", () => {
-    expect(helperSource).toContain(
-      "string clipboardText = textOnStdin ? ReadStdinWithDeadline() : null;"
-    );
-    expect(helperSource).toContain("clipboardText = ReadClipboardWithDeadline(ReadClipboardText);");
-    expect(helperSource).toContain("new UTF8Encoding(false, false)");
   });
 
   test("reads the focused text through TextPattern before ValuePattern", () => {
@@ -84,17 +86,65 @@ describe.runIf(helperPath)("windows-fast-paste.exe", () => {
       timeout: 5000,
       windowsHide: true,
     });
-    let checksum = 2166136261;
-    for (let index = 0; index < text.length; index++) {
-      checksum ^= text.charCodeAt(index);
-      checksum = Math.imul(checksum, 16777619) >>> 0;
-    }
+    const checksum = fnv1a(text);
 
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout.trim())).toEqual({
-      stdinLength: text.length,
-      stdinChecksum: checksum,
+      textSource: "stdin",
+      textLength: text.length,
+      textChecksum: checksum,
     });
+  });
+
+  // The way clipboard.js does it: an async spawn, then one end() with the
+  // whole buffer right away, with an error handler on the pipe.
+  test("reads the whole text through an async pipe closed with end()", async () => {
+    const text = "Diktat med æøå og 🎙️ ".repeat(400);
+    const child = spawn(helperPath as string, ["--detect-only", "--text-stdin"], {
+      windowsHide: true,
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(Buffer.from(text, "utf8"));
+    let stdout = "";
+    child.stdout.on("data", (data) => (stdout += data.toString()));
+    const code = await new Promise((resolve) => child.on("close", resolve));
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout.trim())).toMatchObject({
+      textSource: "stdin",
+      textLength: text.length,
+      textChecksum: fnv1a(text),
+    });
+  });
+
+  // Nothing on stdin must never leave the helper with no text to look for:
+  // then it reads the clipboard as an old helper did. Only the source and a
+  // length come back, never the clipboard's content.
+  test("reads the clipboard when stdin is empty", () => {
+    const result = spawnSync(helperPath as string, ["--detect-only", "--text-stdin"], {
+      input: "",
+      encoding: "utf8",
+      timeout: 5000,
+      windowsHide: true,
+    });
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.trim()).textSource).toBe("clipboard");
+  });
+
+  test("reads the clipboard when stdin gives nothing within its deadline", async () => {
+    const child = spawn(helperPath as string, ["--detect-only", "--text-stdin"], {
+      windowsHide: true,
+    });
+    child.stdin.on("error", () => {});
+    let stdout = "";
+    child.stdout.on("data", (data) => (stdout += data.toString()));
+    const startedAt = Date.now();
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    child.stdin.destroy();
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout.trim()).textSource).toBe("clipboard");
+    expect(Date.now() - startedAt).toBeLessThan(3000);
   });
 
   test("never reports the window title", () => {
@@ -106,6 +156,7 @@ describe.runIf(helperPath)("windows-fast-paste.exe", () => {
 
     expect(Object.keys(JSON.parse(result.stdout.trim())).sort()).toEqual([
       "chord",
+      "clipboardBusyMs",
       "dispatched",
       "enterSent",
       "evidence",

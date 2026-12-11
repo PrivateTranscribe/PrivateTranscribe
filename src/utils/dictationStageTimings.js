@@ -44,6 +44,7 @@ const PASTE_STAGES = [
   "helperWindowMs",
   "helperTextMs",
   "helperFieldReadMs",
+  "helperGateMs",
 ];
 
 /**

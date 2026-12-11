@@ -47,6 +47,14 @@ const PASTE_DELAYS = {
   linux: 50, // Linux: Allow time for focus to return to target window on X11
 };
 
+// Ctrl+V never lands sooner than this after the clipboard write resolved.
+// Clipboard history, clipboard managers and remote-desktop or VM clipboard sync
+// open the clipboard right after a write, and a target that cannot open it
+// pastes nothing or the previous text. The helper's own start usually covers
+// it, so the helper is passed only what is left, and waits that remainder
+// plus, at most 100 ms, for no other window to hold the clipboard open.
+const WINDOWS_CLIPBOARD_FLOOR_MS = 30;
+
 // Platform-specific clipboard restoration delays (ms after paste completes)
 // Ensures paste is fully processed before restoring original clipboard content
 const RESTORE_DELAYS = {
@@ -79,7 +87,10 @@ function summarizePasteMarks(marks) {
     helperStartMs: span("helperStarted", "helper:started"),
     helperWindowMs: span("helper:started", "helper:clipboard"),
     helperTextMs: span("helper:clipboard", "helper:accessibility"),
-    helperFieldReadMs: span("helper:accessibility", "helper:input"),
+    helperFieldReadMs: span("helper:accessibility", "helper:gate"),
+    // The floor after the clipboard write, then the wait for no other window
+    // to hold the clipboard open.
+    helperGateMs: span("helper:gate", "helper:input"),
     ctrlVAtMs: span("started", "ctrlVSent"),
     totalMs: span("started", "done"),
   };
@@ -394,6 +405,12 @@ class ClipboardManager {
         ...(textForHelper !== null ? ["--text-stdin"] : []),
         ...(options?.sendEnter === true ? ["--send-enter"] : []),
       ];
+      const floorLeftMs = () => {
+        const written = options?.marks?.written;
+        if (!Number.isFinite(written)) return WINDOWS_CLIPBOARD_FLOOR_MS;
+        const left = WINDOWS_CLIPBOARD_FLOOR_MS - (performance.now() - written);
+        return Math.max(0, Math.min(WINDOWS_CLIPBOARD_FLOOR_MS, Math.ceil(left)));
+      };
 
       setTimeout(() => {
         let hasTimedOut = false;
@@ -438,7 +455,11 @@ class ClipboardManager {
         const marks = options?.marks || {};
         marks.helperStarted = performance.now();
         try {
-          pasteProcess = this._spawnFastPaste(fastPastePath, helperArgs);
+          pasteProcess = this._spawnFastPaste(fastPastePath, [
+            ...helperArgs,
+            "--min-delay-ms",
+            String(floorLeftMs()),
+          ]);
         } catch (error) {
           record("start-error");
           reject(new Error(`Fast paste helper could not start: ${error.message}`));

@@ -17,6 +17,13 @@
 // so it never lands in a process list or a log. Without the flag, or when stdin
 // gives nothing in time, it reads the clipboard as before.
 //
+// Right before Ctrl+V it waits at a gate: until --min-delay-ms has passed since
+// the app's clipboard write (the app passes what is left of its floor), and
+// then until no other window holds the clipboard open, at most 100 ms.
+// Clipboard history, clipboard managers and remote-desktop or VM clipboard sync
+// open the clipboard right after a write; a target whose own OpenClipboard
+// fails then pastes nothing, or the previous text.
+//
 // With --send-enter (Agent Mode's spoken "send") it also presses Enter after the
 // paste, but only when the paste was seen to land or could not be observed at
 // all. A paste that was watched and never arrived gets no Enter: submitting an
@@ -42,6 +49,12 @@ internal static class WindowsFastPaste
 {
     private static bool targetChanged;
     private static int heldModifierCount;
+    private static long clipboardBusyMs;
+
+    // How long the gate waits at most for another window to let go of the
+    // clipboard before it sends the paste anyway. The old clipboard read gave
+    // the same 100 ms.
+    private const int ClipboardFreeDeadlineMs = 100;
 
     private static void WriteStage(string stage)
     {
@@ -130,6 +143,7 @@ internal static class WindowsFastPaste
         bool detectOnly = Array.IndexOf(args, "--detect-only") >= 0;
         bool sendEnter = Array.IndexOf(args, "--send-enter") >= 0;
         bool textOnStdin = Array.IndexOf(args, "--text-stdin") >= 0;
+        int minDelayMs = ReadIntArgument(args, "--min-delay-ms", 0, 1000);
 
         IntPtr window = GetForegroundWindow();
         if (window == IntPtr.Zero)
@@ -146,12 +160,15 @@ internal static class WindowsFastPaste
         {
             if (textOnStdin)
             {
-                // Lets a test check the decode without sending a key: the
-                // length and a checksum, never the text.
-                string received = ReadStdinWithDeadline();
+                // Lets a test check where the expected text came from and how
+                // it decoded, without sending a key: the source, the length,
+                // and for stdin a checksum. Never the text.
+                string source;
+                string expected = ReadExpectedText(true, out source);
                 Console.Write(
-                    "{\"stdinLength\":" + (received == null ? -1 : received.Length) +
-                    ",\"stdinChecksum\":" + Checksum(received) + "}");
+                    "{\"textSource\":\"" + source + "\"" +
+                    ",\"textLength\":" + expected.Length +
+                    (source == "stdin" ? ",\"textChecksum\":" + Checksum(expected) : "") + "}");
                 return 0;
             }
             WriteResult(EvidenceNone, false, isTerminal, windowClass, processName, sendEnter, false);
@@ -159,15 +176,15 @@ internal static class WindowsFastPaste
         }
 
         WriteStage("clipboard");
-        string clipboardText = textOnStdin ? ReadStdinWithDeadline() : null;
-        if (clipboardText == null)
-        {
-            clipboardText = ReadClipboardWithDeadline(ReadClipboardText);
-        }
+        string textSource;
+        string clipboardText = ReadExpectedText(textOnStdin, out textSource);
         // A cold or hung accessibility provider must not prevent Ctrl+V. UIA
         // calls run off the input thread and only get a short observation budget.
         WriteStage("accessibility");
         AccessibleTextSnapshot textBefore = ObserveWithDeadline(ReadFocusedAccessibleText, 100);
+
+        WriteStage("gate");
+        WaitAtPasteGate(minDelayMs);
 
         targetChanged = GetForegroundWindow() != window;
         WriteStage("input");
@@ -230,10 +247,75 @@ internal static class WindowsFastPaste
         return ObserveWithDeadline(read, 100, ApartmentState.STA) ?? string.Empty;
     }
 
+    // The text the paste should put in the field: from stdin when the app sent
+    // it, else from the clipboard as before. An empty stdin counts as nothing
+    // sent, so a write that failed in the app still gets the clipboard read
+    // rather than ending as "none" with the clipboard never restored.
+    private static string ReadExpectedText(bool textOnStdin, out string source)
+    {
+        if (textOnStdin)
+        {
+            string fromStdin = ReadStdinWithDeadline();
+            if (!string.IsNullOrEmpty(fromStdin))
+            {
+                source = "stdin";
+                return fromStdin;
+            }
+        }
+        source = "clipboard";
+        return ReadClipboardWithDeadline(ReadClipboardText);
+    }
+
+    // Waits out what is left of the app's floor after its clipboard write,
+    // counted from this process's creation, which came after the app worked
+    // the remainder out, so the floor can only come out longer. Then waits,
+    // at most ClipboardFreeDeadlineMs, until no window holds the clipboard
+    // open, and sends anyway after that. A window that opened the clipboard
+    // with no owner window is invisible to this check.
+    private static void WaitAtPasteGate(int minDelayMs)
+    {
+        if (minDelayMs > 0)
+        {
+            try
+            {
+                double sinceStart =
+                    (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+                int left = minDelayMs - (int)sinceStart;
+                if (left > 0)
+                {
+                    Thread.Sleep(Math.Min(left, minDelayMs));
+                }
+            }
+            catch
+            {
+                Thread.Sleep(minDelayMs);
+            }
+        }
+
+        Stopwatch busy = Stopwatch.StartNew();
+        while (GetOpenClipboardWindow() != IntPtr.Zero &&
+               busy.ElapsedMilliseconds < ClipboardFreeDeadlineMs)
+        {
+            Thread.Sleep(2);
+        }
+        clipboardBusyMs = busy.ElapsedMilliseconds;
+    }
+
+    private static int ReadIntArgument(string[] args, string name, int min, int max)
+    {
+        int index = Array.IndexOf(args, name);
+        int value;
+        if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out value))
+        {
+            return Math.Max(min, Math.Min(max, value));
+        }
+        return min;
+    }
+
     // The app writes the whole text and closes stdin right after it starts the
     // helper, so this normally returns at once. Decoded as UTF-8 explicitly:
     // Console.In would use the console code page and mangle æøå. Null when
-    // nothing arrived in time, and the caller falls back to the clipboard.
+    // nothing arrived in time; ReadExpectedText then reads the clipboard.
     private static string ReadStdinWithDeadline()
     {
         return ObserveWithDeadline<string>(ReadStdinText, 100);
@@ -283,6 +365,7 @@ internal static class WindowsFastPaste
             ",\"isTerminal\":" + (isTerminal ? "true" : "false") +
             ",\"targetChanged\":" + (targetChanged ? "true" : "false") +
             ",\"heldModifierCount\":" + heldModifierCount +
+            ",\"clipboardBusyMs\":" + clipboardBusyMs +
             ",\"windowClass\":\"" + EscapeJson(windowClass) +
             "\",\"processName\":\"" + EscapeJson(processName) +
             "\",\"chord\":\"" + (isTerminal ? "ctrl+shift+v" : "ctrl+v") + "\"}");
@@ -676,6 +759,9 @@ internal static class WindowsFastPaste
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetOpenClipboardWindow();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);

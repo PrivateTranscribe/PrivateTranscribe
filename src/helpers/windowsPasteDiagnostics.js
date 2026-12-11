@@ -5,6 +5,7 @@ const STAGES = new Set([
   "started",
   "clipboard",
   "accessibility",
+  "gate",
   "input",
   "dispatched",
   "observed",
@@ -46,6 +47,10 @@ class WindowsPasteDiagnostics {
       targetChanged: typeof details.targetChanged === "boolean" ? details.targetChanged : null,
       heldModifierCount: Number.isInteger(details.heldModifierCount)
         ? Math.max(0, Math.min(8, details.heldModifierCount))
+        : null,
+      // How long the paste waited for another window to let go of the clipboard.
+      clipboardBusyMs: Number.isInteger(details.clipboardBusyMs)
+        ? Math.max(0, Math.min(10_000, details.clipboardBusyMs))
         : null,
     };
     this.queued++;

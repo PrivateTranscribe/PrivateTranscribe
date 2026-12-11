@@ -69,6 +69,7 @@ function parseWindowsFastPasteOutput(stdout) {
       heldModifierCount: Number.isInteger(parsed.heldModifierCount)
         ? parsed.heldModifierCount
         : null,
+      clipboardBusyMs: Number.isInteger(parsed.clipboardBusyMs) ? parsed.clipboardBusyMs : null,
       windowClass: typeof parsed.windowClass === "string" ? parsed.windowClass.slice(0, 128) : "",
       processName: typeof parsed.processName === "string" ? parsed.processName.slice(0, 128) : "",
     };

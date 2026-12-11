@@ -62,8 +62,49 @@ describe("ClipboardManager Windows paste routing", () => {
       vi.useRealTimers();
     }
 
-    expect(spawned).toHaveBeenNthCalledWith(1, HELPER_PATH, ["--send-enter"]);
-    expect(spawned).toHaveBeenNthCalledWith(2, HELPER_PATH, []);
+    expect(spawned.mock.calls[0][1]).toContain("--send-enter");
+    expect(spawned.mock.calls[1][1]).not.toContain("--send-enter");
+  });
+
+  // The floor is not a sleep in the app: the helper is told what is left of
+  // 30 ms after the clipboard write and waits only that, after its own start.
+  test.each([
+    [0, "30"],
+    [12, "18"],
+    [30, "0"],
+    [45, "0"],
+  ])("passes what is left of the 30 ms floor, %i ms after the write", (since, left) => {
+    const manager = new ClipboardManager();
+    const spawned = vi
+      .spyOn(manager, "_spawnFastPaste")
+      .mockImplementation(() => ({ on() {}, stdout: null, stderr: null }) as never);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000 + since);
+    vi.useFakeTimers();
+    try {
+      void manager.pasteWithFastPaste(HELPER_PATH, {}, { text: "x", marks: { written: 1000 } });
+      vi.advanceTimersByTime(1);
+    } finally {
+      vi.useRealTimers();
+      now.mockRestore();
+    }
+    const args = spawned.mock.calls[0][1] as string[];
+    expect(args[args.indexOf("--min-delay-ms") + 1]).toBe(left);
+  });
+
+  test("passes the whole floor when the write time is unknown", () => {
+    const manager = new ClipboardManager();
+    const spawned = vi
+      .spyOn(manager, "_spawnFastPaste")
+      .mockImplementation(() => ({ on() {}, stdout: null, stderr: null }) as never);
+    vi.useFakeTimers();
+    try {
+      void manager.pasteWithFastPaste(HELPER_PATH, {}, { text: "x" });
+      vi.advanceTimersByTime(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    const args = spawned.mock.calls[0][1] as string[];
+    expect(args[args.indexOf("--min-delay-ms") + 1]).toBe("30");
   });
 
   test("starts the helper without a fixed wait after the clipboard write", () => {
@@ -97,7 +138,7 @@ describe("ClipboardManager Windows paste routing", () => {
       vi.useRealTimers();
     }
 
-    expect(spawned).toHaveBeenCalledWith(HELPER_PATH, ["--text-stdin", "--send-enter"]);
+    expect(spawned.mock.calls[0][1].slice(0, 2)).toEqual(["--text-stdin", "--send-enter"]);
     expect(JSON.stringify(spawned.mock.calls)).not.toContain("æøå");
     expect(stdin.end).toHaveBeenCalledTimes(1);
     expect(Buffer.concat(written).toString("utf8")).toBe(text);
