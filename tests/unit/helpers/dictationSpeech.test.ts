@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const { prepareSpeechPcm, MODEL_SHA256 } = require("../../../src/helpers/dictationSpeech");
 const {
   prepareDictationSpeech,
+  prewarmDictationSpeech,
   resolveSpeechModelPath,
 } = require("../../../src/helpers/dictationSpeechRunner");
 const { readPcm } = require("../../../scripts/benchmark-dictation-endings");
@@ -99,6 +100,16 @@ describe("bundled speech detector", () => {
     expect(Number.isInteger(result.speechEndSample)).toBe(true);
     expect(result.speechEndSample).toBeGreaterThan(0);
     expect(result.speechEndSample).toBeLessThanOrEqual(result.pcm.length / 2);
+  });
+  it("gives the same result from a process started ahead of the dictation", async () => {
+    const pcm = readPcm(path.resolve("tests/fixtures/dictation/banana.wav"));
+    const fresh = await prepareDictationSpeech(pcm);
+    expect(prewarmDictationSpeech()).toBe(true);
+    // Let the spare spawn, check the model and build its detector.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const warmed = await prepareDictationSpeech(pcm);
+    expect(warmed).toEqual(fresh);
+    expect(warmed.available).toBe(true);
   });
   it("falls back when the model is absent or invalid", async () => {
     expect(await prepareDictationSpeech(audio(1), { modelPath: null })).toMatchObject({

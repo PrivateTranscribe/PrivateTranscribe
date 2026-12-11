@@ -252,6 +252,10 @@ class WhisperManager {
   }
 
   async startServer(modelName) {
+    // The renderer calls this when a recording starts. Start the speech
+    // detector that dictation's audio will go through, so it is ready when
+    // the key is released.
+    this.prewarmSpeechDetector();
     if (!this.serverManager.isAvailable()) {
       return { success: false, reason: "whisper-server binary not found" };
     }
@@ -275,9 +279,19 @@ class WhisperManager {
     }
   }
 
+  prewarmSpeechDetector() {
+    try {
+      require("./dictationSpeechRunner").prewarmDictationSpeech();
+    } catch (error) {
+      // Only an early start: the dictation forks its own detector as before.
+      debugLogger.debug("Speech detector pre-start failed", { error: error.message });
+    }
+  }
+
   async stopServer() {
     // Callers stop it to quit or install an update, so a start in progress
     // must not launch a server after this.
+    require("./dictationSpeechRunner").disposeSpareDictationSpeech();
     await this.serverManager.stop({ cancelStartup: true });
     this.currentServerModel = null;
   }
