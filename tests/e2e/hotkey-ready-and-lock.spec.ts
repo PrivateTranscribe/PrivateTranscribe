@@ -98,3 +98,19 @@ test("locking the PC while the key is held throws the recording away", async ({
   const log = await electronApp.evaluate(() => (globalThis as any).__ptE2eLog as any[]);
   expect(log.some((line) => line.message.includes("PC locked while the dictation key"))).toBe(true);
 });
+
+test("the mic watcher stays off while muting a call is off", async ({ electronApp }) => {
+  await installAppRequire(electronApp);
+  await expect
+    .poll(async () => (await launchStages(electronApp)).keyListenerReady, { timeout: 20_000 })
+    .toBeTruthy();
+  // The setting is read from the page right after the key listener starts.
+  await electronApp.evaluate(() => new Promise((resolve) => setTimeout(resolve, 2_000)));
+
+  const watcher = await electronApp.evaluate(() => {
+    const micWatcher = (globalThis as any).__ptE2eRequire("src/helpers/micWatcher.js");
+    return { running: micWatcher.process !== null, supported: micWatcher.isSupported };
+  });
+  // It used to start for everyone at launch and walk the audio sessions every second.
+  expect(watcher).toEqual({ running: false, supported: true });
+});
