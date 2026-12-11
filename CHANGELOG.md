@@ -1,12 +1,40 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 - 2026-12-11
+
+### Changed
+
+- TODO(Main): the speed line with tonight's final "after" medians, or no line. Draft: "Dictation text arrives sooner after you release the key, about N ms sooner on a 6-second dictation."
+- TODO(#173 paste and history, #170 hotkey and lock, #171 idle and recording cost): their Changed lines, if any.
+- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the dictation key answers. The line holds durations only, never what you said.
+- The app runs on Electron 45.6.0, up from 45.2.1.
 
 ### Fixed
 
-- When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
+- AI cleanup works again for anyone who picked GPT-5 Mini, GPT-5 Nano or GPT-4.1 Nano, which OpenAI has shut down. When the app starts, or imports a settings backup, it moves a saved choice of one of them to GPT-6 Luna, the cheapest OpenAI model in the list. Before, every dictation was pasted without cleanup after the cleanup failed, until you picked another model yourself. A custom endpoint keeps its model. The three models are gone from the list, which now offers GPT-6 Luna and GPT-6.1 Terra.
+- The OpenAI models that shut down next are moved for you on their dates, even while the app keeps running. Whisper, GPT-4o Transcribe and GPT-4o Mini Transcribe move to GPT Transcribe on 26 February 2027. GPT Transcribe costs more a minute than GPT-4o Mini Transcribe, and OpenAI offers nothing cheaper. Each model leaves the list on its date.
+- When the app moves a saved model, the Control Panel says so once, the next time it is on screen, with the old model, the new one and where to pick another.
+- TODO(#173, #170, #171): their Fixed lines.
+- A dictation that only picked up breath or room noise no longer goes to AI cleanup. Before, the cleanup could turn the noise into a sentence such as "Thank you." that was then pasted, and a cloud cleanup model was paid for a dictation that should have been dropped.
 - Local Whisper no longer ends a dictation with a subtitle credit it wrote over the silence after you stopped talking, such as "Danske tekster af Nicolai Winther" or "Subtitles by the Amara.org community". A credit line Whisper is known to invent is removed from the end, and another credit-shaped line goes only when Whisper placed it after the detected end of speech. A sentence you say that only looks like a credit, such as "Transcribed by Sarah Jensen", stays. The AI cleanup prompt also asks for a known credit to be removed. A dictation that starts with a credit and goes on with real speech is no longer thrown away whole.
 - A dictation that only opens like a subtitle credit, such as "Subtitles by Friday would be great.", is no longer thrown away. The app now drops a dictation as an invented credit only when every sentence of it is a credit line Whisper is known to write, with any engine.
+- Saved names that are also everyday words, such as Hans or Will, no longer change normal sentences in your dictations.
+- General settings no longer pushes the GPU engine download on a PC whose graphics card is not NVIDIA, and "GPU transcription restored" appears only when dictation really runs on the graphics card again.
+- When the GPU engine starts but finds no graphics card it can use, the app says once per session that dictation runs on the CPU.
+- Stopping Read Aloud while it still shows that it is preparing now stops it. Before, the reading started anyway a moment later. A second reading started while the first was still preparing also no longer loses to the first one.
+- Skipping to the next or previous sentence in Read Aloud while it shows "Preparing" plays the sentence you skipped to. Before, the reading stayed on "Preparing" until you pressed Play.
+- Skipping forward several times in Read Aloud and then back plays the sentence you went back to straight away. Before, it waited for the sentences you skipped past.
+- Read Aloud reads a very long sentence to its end, with its words highlighted. Before, a sentence of more than about 480 characters, or a shorter one full of numbers, stopped partway and lost its word highlight. Such a sentence is now read in parts, split at a comma or a space.
+- Read Aloud reads text in other scripts and languages, unit abbreviations such as "km", and spelled-out letters to the end of each part. Before, a long sentence of such text could stop partway.
+- TODO(#175 Read Aloud long-sentence backstop): its line, merged into the two above if it covers the same case.
+- Pressing Play/Pause while Read Aloud prepares a new text no longer starts the previous text again. Before, the old text could start playing, and one of its sentences could later play in place of a sentence from the new text.
+- Read Aloud frees the memory of a reading when it ends or is stopped, and keeps only the last few sentences while it reads. Before, a finished reading kept all its audio until the next one started, about 58 MB for 10 minutes of reading.
+- When Read Aloud cannot find the sentence it reads in the app you read from, it looks for it less and less often, and not at all while the reading is paused. Before, it looked again every 50 ms for as long as the reading lasted.
+- When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
+
+### Security
+
+- The app checks the GPU engine before it runs it. The download must match a known fingerprint, and the engine and every file beside it must be signed by Julsgaard Products. An engine that fails the check is not started, dictation runs on the CPU, and the GPU engine card in Settings asks you to reinstall it. Before, the app ran whatever engine the download server sent.
 
 ## 0.27.0 - 2026-12-06
 
