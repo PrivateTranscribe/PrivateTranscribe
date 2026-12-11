@@ -21,7 +21,7 @@ const path = require("path");
 const debugLogger = require("./debugLogger");
 const { downloadFile, createDownloadSignal } = require("./downloadUtils");
 const { getModelsDirForService } = require("./modelDirUtils");
-const { synthesizeWithWordTimings } = require("./kokoroWordTimings");
+const { synthesizeWhole } = require("./kokoroWordTimings");
 
 const modelRegistryData = require("../models/modelRegistryData.json");
 
@@ -435,9 +435,23 @@ class KokoroManager {
 
     const started = Date.now();
     const source = String(text ?? "");
-    const { audio, wordTimings = [] } = withWordTimings
-      ? await synthesizeWithWordTimings(this.tts, source, { voice, speed })
-      : { audio: await this.tts.generate(source, { voice, speed }) };
+    // A text past the voice model's limit is read in halves rather than
+    // truncated. Logged with counts only, so a kind of text the splitter's
+    // prices miss shows up without its words.
+    const { audio, wordTimings = [] } = await synthesizeWhole(
+      this.tts,
+      source,
+      { voice, speed },
+      {
+        withWordTimings,
+        onTooLong: ({ inputIds, chars, depth }) =>
+          debugLogger.warn("Kokoro text reached the id limit; reading it in halves", {
+            inputIds,
+            chars,
+            depth,
+          }),
+      }
+    );
     const synthMs = Date.now() - started;
 
     return {

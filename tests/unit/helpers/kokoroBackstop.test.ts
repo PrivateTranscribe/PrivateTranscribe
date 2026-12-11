@@ -1,0 +1,120 @@
+import { describe, expect, it, vi } from "vitest";
+const { synthesizeWhole, MAX_INPUT_IDS } = require("../../../src/helpers/kokoroWordTimings");
+const { sourceWords } = require("../../../src/helpers/kokoroWordTimings");
+
+/**
+ * Kokoro tokenizes with truncation at 512 ids, so a text past that loses its
+ * end before the model runs. The splitter's estimate keeps texts under it;
+ * synthesizeWhole is the backstop when the estimate misses. A fake engine
+ * stands in for kokoro-js: one id per character, truncated at 512 the way
+ * kokoro-js does it, two frames of audio per id and matching durations, so
+ * word timings align exactly.
+ */
+
+const SPACE_ID = 16;
+const SAMPLES_PER_FRAME = 600;
+const FRAMES_PER_ID = 2;
+
+const idOf = (ch: string) => (ch === " " ? SPACE_ID : 20 + (ch.codePointAt(0)! % 150));
+
+class FakeKokoro {
+  model: any;
+  tokenizer: any;
+  static texts: string[] = [];
+  constructor(model: any, tokenizer: any) {
+    this.model = model;
+    this.tokenizer = tokenizer;
+  }
+  async generate(text: string, options: any) {
+    FakeKokoro.texts.push(text);
+    // Phonemize as the text itself, then tokenize with truncation, as kokoro-js does.
+    const ids = [0, ...Array.from(text, idOf), 0].slice(0, MAX_INPUT_IDS);
+    return this.generate_from_ids({ data: ids, dims: [1, ids.length] }, options);
+  }
+  async generate_from_ids(ids: any, _options: any) {
+    const { waveform } = await this.model({ input_ids: ids });
+    return { audio: waveform.data, sampling_rate: 24000 };
+  }
+}
+
+function engine() {
+  FakeKokoro.texts = [];
+  const model = vi.fn(async ({ input_ids }: any) => {
+    const count = input_ids.data.length;
+    return {
+      waveform: { data: new Float32Array(count * FRAMES_PER_ID * SAMPLES_PER_FRAME).fill(0.1) },
+      durations: { data: new Float32Array(count).fill(FRAMES_PER_ID) },
+    };
+  });
+  return new FakeKokoro(model, {});
+}
+
+const options = { voice: "bm_lewis", speed: 1 };
+const sentence = (words: number) =>
+  Array.from({ length: words }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}`).join(" ");
+
+describe("Kokoro backstop for a text past the id limit", () => {
+  it("makes exactly one generate call for a text under the limit", async () => {
+    const tts = engine();
+    const text = sentence(40);
+    const { audio, wordTimings } = await synthesizeWhole(tts, text, options, {
+      withWordTimings: true,
+    });
+    // One generate for the audio; the per-word phonemizer calls never reach the model.
+    expect(tts.model).toHaveBeenCalledTimes(1);
+    expect(audio.audio.length).toBe((text.length + 2) * FRAMES_PER_ID * SAMPLES_PER_FRAME);
+    expect(wordTimings).toHaveLength(40);
+  });
+
+  it("reads a text past the limit whole, in halves, with timings for every word", async () => {
+    const tts = engine();
+    const onTooLong = vi.fn();
+    const text = sentence(120);
+    expect(text.length + 2).toBeGreaterThan(MAX_INPUT_IDS);
+
+    const { audio, wordTimings } = await synthesizeWhole(tts, text, options, {
+      withWordTimings: true,
+      onTooLong,
+    });
+
+    expect(onTooLong).toHaveBeenCalledTimes(1);
+    expect(onTooLong.mock.calls[0][0]).toEqual({ inputIds: 512, chars: text.length, depth: 0 });
+    // The model never runs on the truncated ids; only the halves reach it.
+    const halves = tts.model.mock.calls.map(([inputs]: any) => inputs.input_ids.data.length);
+    expect(halves).toHaveLength(2);
+    expect(halves.reduce((a: number, b: number) => a + b, 0)).toBe(text.length - 1 + 4); // less the space between, plus two ends each
+    expect(audio.audio.length).toBe(
+      halves.reduce((a: number, b: number) => a + b, 0) * FRAMES_PER_ID * SAMPLES_PER_FRAME
+    );
+
+    // Every word, in order, at its own place in the text, and time only moves on.
+    const words = sourceWords(text);
+    expect(wordTimings.map((word: any) => word.text)).toEqual(words.map((word: any) => word.text));
+    wordTimings.forEach((word: any, index: number) => {
+      expect(text.slice(word.start, word.end)).toBe(word.text);
+      expect(word.endTime).toBeGreaterThan(word.startTime);
+      if (index) expect(word.startTime).toBeGreaterThanOrEqual(wordTimings[index - 1].endTime);
+    });
+    expect(wordTimings.at(-1).endTime).toBeLessThanOrEqual(audio.audio.length / 24000);
+  });
+
+  it("halves again when a half is still past the limit, and never inside a number", async () => {
+    const tts = engine();
+    const onTooLong = vi.fn();
+    const text = Array.from({ length: 140 }, (_, i) => `n ${(i % 9) + 1} 000`).join(" ");
+    const { audio } = await synthesizeWhole(tts, text, options, { onTooLong });
+
+    expect(onTooLong.mock.calls.length).toBeGreaterThan(1);
+    const pieces = tts.model.mock.calls.map(([inputs]: any) => inputs.input_ids.data.length);
+    expect(Math.max(...pieces)).toBeLessThan(MAX_INPUT_IDS);
+    // Every piece the engine read whole adds up to the whole text.
+    const spoken = pieces.reduce((a: number, b: number) => a + b - 2, 0);
+    expect(spoken).toBe(text.replace(/ +/g, " ").length - (pieces.length - 1));
+    expect(audio.audio.length).toBeGreaterThan(0);
+    // The texts the engine read, the truncated tries left out: none starts
+    // with the "000" of "1 000".
+    const read = FakeKokoro.texts.filter((piece) => piece.length + 2 < MAX_INPUT_IDS);
+    expect(read).toHaveLength(pieces.length);
+    for (const piece of read) expect(piece.startsWith("000")).toBe(false);
+  });
+});

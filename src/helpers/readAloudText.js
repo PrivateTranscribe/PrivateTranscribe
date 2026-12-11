@@ -287,6 +287,31 @@ function fallbackCut(text, start, limit) {
 }
 
 /**
+ * Cut a text in two at the space nearest its middle, by the same rules as a
+ * long sentence: never inside a number, "1 000" or a word when a space will
+ * do. Returns null when the text cannot be cut. `tailStart` is where the
+ * second part starts in the text, for shifting its word offsets.
+ */
+function halveText(text) {
+  const middle = text.length / 2;
+  let best = -1;
+  for (let i = 1; i < text.length; i++) {
+    if (!BREAKING_SPACE.test(text[i]) || /\s/.test(text[i - 1]) || cutRank(text, i) < 0) continue;
+    if (best < 0 || Math.abs(i - middle) < Math.abs(best - middle)) best = i;
+  }
+  if (best < 0) {
+    // No ordinary space: the fallback's choice, searched back from the middle.
+    best = fallbackCut(text, 0, Math.floor(middle));
+  }
+  const head = text.slice(0, best).trimEnd();
+  let tailStart = best;
+  while (tailStart < text.length && /\s/.test(text[tailStart])) tailStart++;
+  const tail = text.slice(tailStart);
+  if (!head || !tail) return null;
+  return { head, tail, tailStart };
+}
+
+/**
  * Cut one sentence into pieces Kokoro can read whole. Each piece is a verbatim
  * stretch of the sentence, so word offsets and the highlight's text search
  * work on it unchanged. Cuts go at clause punctuation, then at a space, then
@@ -338,4 +363,10 @@ async function splitReadableText(text, split) {
   return sentences;
 }
 
-module.exports = { readableSpans, splitReadableText, splitLongSentence, estimateIds };
+module.exports = {
+  readableSpans,
+  splitReadableText,
+  splitLongSentence,
+  estimateIds,
+  halveText,
+};
