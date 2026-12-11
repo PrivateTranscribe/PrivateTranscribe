@@ -8,7 +8,7 @@
 
 ### Changed
 
-- TODO(Main): the speed line with tonight's final "after" medians, or no line. Draft: "Dictation text arrives sooner after you release the key, about N ms sooner on a 6-second dictation."
+- TODO(Main medians): Dictation text arrives sooner after you release the key. On a 6-second dictation with local Whisper Large on an NVIDIA graphics card, key release to pasted text went from BEFORE ms to AFTER ms. The app no longer waits a fixed quarter of a second for the recorder after you release the key, and it gets speech detection ready while you talk.
 - TODO(#173 paste and history, #170 hotkey and lock, #171 idle and recording cost): their Changed lines, if any.
 - The app runs on Electron 45.6.0, up from 45.2.1.
 
