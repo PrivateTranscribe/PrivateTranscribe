@@ -191,6 +191,19 @@ describe("speech detector started ahead of the dictation", () => {
     expect(await result).toMatchObject({ available: true });
   });
 
+  it("kills a spare disposed before it spawned, once it has a PID", () => {
+    const spare = fakeChild();
+    prewarmDictationSpeech({ modelPath: "model.onnx", createProcess: () => spare });
+    // Quit or an engine switch right after the key press.
+    disposeSpareDictationSpeech();
+    spare.kill.mockClear();
+
+    spare.emit("spawn");
+
+    expect(spare.kill).toHaveBeenCalledOnce();
+    expect(spare.postMessage).not.toHaveBeenCalled();
+  });
+
   it("uses a spare once: the next dictation gets a new process", async () => {
     const spare = fakeChild();
     const next = fakeChild();

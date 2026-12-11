@@ -107,6 +107,8 @@ let spareSpeechProcess = null;
 const SPARE_IDLE_MS = 3 * 60 * 1000;
 
 function killSpare(spare) {
+  // kill() before spawn has no PID to kill, so the spawn listener checks this.
+  spare.disposed = true;
   clearTimeout(spare.idleTimer);
   try {
     spare.worker.kill();
@@ -148,6 +150,7 @@ function prewarmDictationSpeech({
     createProcess,
     spawned: false,
     exited: false,
+    disposed: false,
     idleTimer: null,
   };
   const gone = () => {
@@ -159,6 +162,15 @@ function prewarmDictationSpeech({
   worker.once("error", gone);
   worker.once("spawn", () => {
     spare.spawned = true;
+    if (spare.disposed) {
+      // Disposed while it was starting: nobody tracks it any more.
+      try {
+        worker.kill();
+      } catch {
+        // Already gone.
+      }
+      return;
+    }
     try {
       // Checks and loads the model and builds the detector, then waits.
       worker.postMessage({ warm: true, modelPath });
