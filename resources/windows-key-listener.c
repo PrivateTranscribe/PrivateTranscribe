@@ -26,7 +26,7 @@
  *   HEARTBEAT   once a second, from the hook's own thread, so the app can tell
  *               a listener that stopped answering from one with nothing to say.
  *   REHOOKED    keys reached the PC that the keyboard hook never saw, so Windows
- *               had removed it, and the listener installed it again.
+ *               may have removed it, and the listener installed it again.
  *
  * The lines are written by a thread of their own. The hook only queues them,
  * so a full pipe never makes it answer Windows late: Windows removes a
@@ -277,9 +277,14 @@ static void StopOutput(void) {
 #define RAW_WITHOUT_HOOK_LIMIT 6
 // At most one reinstall in this time, should raw input see keys the hook
 // never could, such as those typed into a program running as administrator.
+// Each reinstall doubles the wait before the next, up to the maximum, so such
+// typing reinstalls a few times and then rarely; a key the hook sees resets it.
 #define REHOOK_MIN_INTERVAL_MS 5000
+#define REHOOK_MAX_INTERVAL_MS 300000
 
 static DWORD g_rawSinceHook = 0;
+static DWORD g_rehookIntervalMs = REHOOK_MIN_INTERVAL_MS;
+static BOOL g_hookSeenSinceRehook = TRUE;
 static BOOL g_rehooked = FALSE;
 static DWORD g_lastRehookTime = 0;
 
@@ -837,6 +842,8 @@ static void HandleModifierOnlyEvent(DWORD vkCode, BOOL isKeyDown, DWORD timeMs) 
  */
 static void HandleKeyboardEvent(DWORD vkCode, BOOL isKeyDown, DWORD timeMs, DWORD scanCode) {
     g_rawSinceHook = 0;
+    g_rehookIntervalMs = REHOOK_MIN_INTERVAL_MS;
+    g_hookSeenSinceRehook = TRUE;
     g_lastHookEventTime = timeMs;
 
     if (g_modifierOnly && vkCode == VK_LCONTROL && scanCode == ALTGR_FAKE_CTRL_SCAN) {
@@ -937,7 +944,11 @@ static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lP
 
 // Monitor keyboard events even when mouse button is the target - needed to detect modifier releases
 static LRESULT CALLBACK LowLevelKeyboardProcForMouse(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION) g_rawSinceHook = 0;
+    if (nCode == HC_ACTION) {
+        g_rawSinceHook = 0;
+        g_rehookIntervalMs = REHOOK_MIN_INTERVAL_MS;
+        g_hookSeenSinceRehook = TRUE;
+    }
     if (nCode == HC_ACTION && g_isMouseButton && g_isDown) {
         KBDLLHOOKSTRUCT* kbd = (KBDLLHOOKSTRUCT*)lParam;
         BOOL isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
@@ -1035,9 +1046,16 @@ static BOOL InstallHooks(void) {
 static void NoteRawKeyboardEvent(DWORD now) {
     g_rawSinceHook++;
     if (g_rawSinceHook < RAW_WITHOUT_HOOK_LIMIT) return;
-    if (g_rehooked && (DWORD)(now - g_lastRehookTime) < REHOOK_MIN_INTERVAL_MS) return;
+    if (g_rehooked && (DWORD)(now - g_lastRehookTime) < g_rehookIntervalMs) return;
 
+    if (g_rehooked && !g_hookSeenSinceRehook) {
+        // No hook event since the last reinstall either: wait longer next time.
+        g_rehookIntervalMs = g_rehookIntervalMs >= REHOOK_MAX_INTERVAL_MS / 2
+                                 ? REHOOK_MAX_INTERVAL_MS
+                                 : g_rehookIntervalMs * 2;
+    }
     g_rawSinceHook = 0;
+    g_hookSeenSinceRehook = FALSE;
     g_rehooked = TRUE;
     g_lastRehookTime = now;
     if (!g_simulateMode) {

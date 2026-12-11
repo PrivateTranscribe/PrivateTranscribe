@@ -164,7 +164,7 @@ class WindowsKeyManager extends EventEmitter {
             }
           } else if (line === "REHOOKED") {
             debugLogger.warn(
-              "[WindowsKeyManager] Windows had removed the keyboard hook; the listener installed it again",
+              "[WindowsKeyManager] Windows may have removed the keyboard hook; the listener installed it again",
               { key }
             );
           } else {

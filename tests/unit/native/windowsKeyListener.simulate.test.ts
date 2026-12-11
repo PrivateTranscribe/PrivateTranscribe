@@ -965,6 +965,32 @@ describe.skipIf(!exePath)("windows-key-listener when Windows removed its hook", 
 
     expect(run.events).toEqual(["REHOOKED", "REHOOKED"]);
   });
+
+  // Typing into a program run as administrator reaches raw input but not the
+  // hook, so it looks like a removed hook for as long as the typing goes on.
+  const rawEvery500ms = (fromMs: number, toMs: number) =>
+    Array.from({ length: (toMs - fromMs) / 500 + 1 }, (_, i) => `RAW ${fromMs + i * 500}`);
+
+  test("waits twice as long after each reinstall the hook saw nothing between", async () => {
+    // Reinstalls at 3.5 s, then 5, 10 and 20 s apart: 8.5, 18.5 and 38.5 s.
+    // A fixed 5 s would have reinstalled eight times by 40 s.
+    const run = await runListener("F20", rawEvery500ms(1000, 40000));
+
+    expect(run.events).toEqual(["REHOOKED", "REHOOKED", "REHOOKED", "REHOOKED"]);
+  });
+
+  test("starts the wait over once the hook sees a key again", async () => {
+    // Three reinstalls by 18.5 s leave a 20 s wait. A key the hook sees resets
+    // it to 5 s, so the next comes at 23.5 s rather than 38.5 s.
+    const run = await runListener("F20", [
+      ...rawEvery500ms(1000, 18500),
+      "DOWN 0x41 19000",
+      "UP 0x41 19050",
+      ...rawEvery500ms(19500, 25000),
+    ]);
+
+    expect(run.events).toEqual(["REHOOKED", "REHOOKED", "REHOOKED", "REHOOKED"]);
+  });
 });
 
 describe.skipIf(!exePath)("windows-key-listener output", () => {
