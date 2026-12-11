@@ -1071,6 +1071,7 @@ class AudioManager {
       sessionId: state.sessionId,
       attempts: 0,
       trimTrailingSilence: options.trimTrailingSilence === true,
+      finalChunk: options.finalChunk === true,
     };
 
     state.queue.push(item);
@@ -1170,7 +1171,8 @@ class AudioManager {
       this.enqueueLongSessionChunk(
         new Blob(segment.chunks, { type: segment.recorder.mimeType || this.recordingMimeType }),
         durationMs,
-        { trimTrailingSilence: true }
+        // The segment that is not followed by another ends the dictation.
+        { trimTrailingSilence: true, finalChunk: !shouldRestart }
       );
     }
 
@@ -1516,6 +1518,7 @@ class AudioManager {
             skipOptimization: true,
             chunkIndex: item.index,
             trimTrailingSilence: item.trimTrailingSilence,
+            finalChunk: item.finalChunk,
             lockedLanguage: state.detectedLanguage,
             smartContextCapture: state.smartContextCapture,
           });
@@ -1649,6 +1652,7 @@ class AudioManager {
           skipOptimization: true,
           chunkIndex: item.index,
           trimTrailingSilence: item.trimTrailingSilence,
+          finalChunk: item.finalChunk,
           lockedLanguage: state.detectedLanguage,
           smartContextCapture: state.smartContextCapture,
         });
@@ -2733,6 +2737,7 @@ class AudioManager {
       };
       if (metadata?.source === "long-session") {
         options.longSessionChunk = true;
+        options.longSessionFinalChunk = metadata.finalChunk === true;
         options.trimTrailingSilence = metadata.trimTrailingSilence === true;
       } else if (!metadata?.fileMode) {
         // Every dictation ends with silence — the speaker stops talking before
