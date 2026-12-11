@@ -151,7 +151,8 @@ function runPsOneShot(scriptBody, { timeoutMs = 8000 } = {}) {
  * The warm helper: compiles the Audio type once, on the first duck, and runs
  * every duck and restore after that without a new process. It starts only when
  * a dictation first asks for a duck, so it never runs for anyone who turned
- * ducking off. See powershellWorker.js.
+ * ducking off, and leaves after 3 minutes without a call. See
+ * powershellWorker.js.
  */
 const duckWorker = new PowerShellWorker({
   name: "audio_duck",

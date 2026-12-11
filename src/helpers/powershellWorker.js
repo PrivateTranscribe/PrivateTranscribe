@@ -12,7 +12,7 @@ const { withUtf8Bom } = require("./powershellQuote");
  *
  * Both duckers used to start PowerShell and compile their C# on every
  * dictation and every read, twice: once to lower the volume and once to bring
- * it back. On this PC that was about 500 ms before the music went quiet (#160).
+ * it back. On this PC that was about 400 ms before the music went quiet (#160).
  *
  * The scripts are unchanged. Each call writes its script to its own temp file
  * and the worker runs that file, exactly as `powershell -File` ran it before,
@@ -24,7 +24,8 @@ const { withUtf8Bom } = require("./powershellQuote");
  *   -> RUN <n>          run <body base>.<n>.ps1
  *   <- ...output...     the script's own output lines
  *   <- <end marker>     the script finished
- * The worker leaves when stdin closes, so it never outlives the app.
+ * The worker leaves when stdin closes, so it never outlives the app, and after
+ * idleMs without a call, so it does not sit in memory all day.
  *
  * Whatever goes wrong with the worker, the caller still gets today's one-shot
  * path: a worker that will not start sends every call there, and a call marked
@@ -74,6 +75,9 @@ function buildWorkerScript(typeDefinition) {
   ].join("\n");
 }
 
+/** Long enough to stay warm across a burst of dictations, short enough not to sit there all day. */
+const DEFAULT_IDLE_MS = 3 * 60 * 1000;
+
 class PowerShellWorker {
   /**
    * @param {object} options
@@ -81,6 +85,9 @@ class PowerShellWorker {
    * @param {string} options.typeDefinition the C# to compile once
    * @param {(body: string, opts: {timeoutMs?: number}) => Promise<string>} options.runOneShot
    *   today's path: a fresh PowerShell for this one script
+   * @param {number} [options.idleMs] how long the worker stays after its last
+   *   call. An idle worker holds about 80 MB, so it leaves once dictation has
+   *   paused for a while, and the next call starts a fresh one.
    */
   constructor({
     name,
@@ -91,6 +98,7 @@ class PowerShellWorker {
     fsModule = fs,
     tmpDir = os.tmpdir(),
     startTimeoutMs = 15000,
+    idleMs = DEFAULT_IDLE_MS,
   }) {
     this.name = name;
     this.typeDefinition = typeDefinition;
@@ -99,6 +107,9 @@ class PowerShellWorker {
     this.spawnFn = spawnFn;
     this.fs = fsModule;
     this.startTimeoutMs = startTimeoutMs;
+    this.idleMs = idleMs;
+    this.idleTimer = null;
+    this.inFlight = 0;
     const base = path.join(tmpDir, `privatetranscribe_${name}_worker_${process.pid}`);
     this.scriptPath = `${base}.ps1`;
     this.bodyBase = `${base}_body`;
@@ -114,16 +125,37 @@ class PowerShellWorker {
   /** Run `body` (a script that uses the compiled type) and resolve its stdout. */
   run(body, { timeoutMs = 8000, retryOneShot = false } = {}) {
     // One script at a time: the worker has one stdin and one stdout.
+    this.inFlight += 1;
+    this._clearIdle();
     const result = this.tail.then(() => this._run(body, { timeoutMs, retryOneShot }));
     this.tail = result.then(
-      () => {},
-      () => {}
+      () => this._settled(),
+      () => this._settled()
     );
     return result;
   }
 
+  _settled() {
+    this.inFlight -= 1;
+    if (this.inFlight > 0 || !this.child) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.inFlight === 0) this.dispose();
+    }, this.idleMs);
+    // An idle worker never keeps the app alive on its own.
+    this.idleTimer.unref?.();
+  }
+
+  _clearIdle() {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
   /** Close the worker's stdin; it finishes what it has and leaves. */
   dispose() {
+    this._clearIdle();
     const child = this.child;
     this.child = null;
     this.ready = null;
@@ -339,4 +371,4 @@ class PowerShellWorker {
   }
 }
 
-module.exports = { PowerShellWorker, buildWorkerScript };
+module.exports = { PowerShellWorker, buildWorkerScript, DEFAULT_IDLE_MS };

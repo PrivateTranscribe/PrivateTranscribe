@@ -418,7 +418,8 @@ function runPowerShellOneShot(scriptBody, { timeoutMs: timeout = 15000 } = {}) {
  * The warm helper: compiles AudioSessions once, on the first read that quiets
  * other apps, and runs every duck and restore after that without a new
  * process. Before, each read paid a PowerShell start and a compile at its start
- * and again at its end (#160). See powershellWorker.js.
+ * and again at its end (#160). It leaves after 3 minutes without a call. See
+ * powershellWorker.js.
  */
 const sessionWorker = new PowerShellWorker({
   name: "session_duck",
