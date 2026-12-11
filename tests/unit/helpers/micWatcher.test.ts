@@ -150,3 +150,42 @@ describe("waiting for the helper's first look", () => {
     expect(start).not.toHaveBeenCalled();
   });
 });
+
+describe("turning call muting off and on quickly", () => {
+  it("leaves exactly one live helper, which off can stop", () => {
+    vi.useFakeTimers();
+    const children: any[] = [];
+    const fakeSpawn = () => {
+      const child: any = new EventEmitter();
+      child.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      child.alive = true;
+      // A killed helper takes a moment to close, as a real process does.
+      child.kill = () => {
+        setTimeout(() => {
+          child.alive = false;
+          child.emit("close", null);
+        }, 50);
+      };
+      children.push(child);
+      return child;
+    };
+    const w = new MicWatcher({ spawn: fakeSpawn, resolveExecutable: () => "fake.exe" });
+    w.isSupported = true;
+
+    w.setEnabled(true);
+    w.setEnabled(false);
+    w.setEnabled(true);
+    // The first helper's late output and close must not count as the second's.
+    children[0].stdout.emit("data", '{"sessions":[{"pid":1,"name":"discord.exe","active":true}]}');
+    children[0].stdout.emit("data", "\n");
+    vi.advanceTimersByTime(60_000);
+
+    expect(children.filter((child) => child.alive)).toHaveLength(1);
+    expect(w.process).toBe(children[1]);
+    expect(w.getActiveApps()).toEqual([]);
+
+    w.setEnabled(false);
+    vi.advanceTimersByTime(100);
+    expect(children.filter((child) => child.alive)).toHaveLength(0);
+  });
+});

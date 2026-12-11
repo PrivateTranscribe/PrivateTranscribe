@@ -57,8 +57,14 @@ function resolveMicWatchExecutable(options = {}) {
 }
 
 class MicWatcher extends EventEmitter {
-  constructor() {
+  /**
+   * `spawn` and `resolveExecutable` are injectable because vitest cannot mock a
+   * require inside src/helpers.
+   */
+  constructor({ spawn: spawnHelper = spawn, resolveExecutable = resolveMicWatchExecutable } = {}) {
     super();
+    this._spawn = spawnHelper;
+    this._resolveExecutable = resolveExecutable;
     this.isSupported = process.platform === "win32";
     this.process = null;
     this.buffer = "";
@@ -173,7 +179,7 @@ class MicWatcher extends EventEmitter {
       return false;
     }
 
-    const executable = resolveMicWatchExecutable();
+    const executable = this._resolveExecutable();
     if (!executable) {
       debugLogger.debug("micWatcher: helper not found, voice-call detection disabled");
       return false;
@@ -181,21 +187,31 @@ class MicWatcher extends EventEmitter {
 
     this.isStopping = false;
     this.readings = 0;
+    this.buffer = "";
 
+    let child;
     try {
-      this.process = spawn(executable, [`--poll=${pollMs}`], { windowsHide: true });
+      child = this._spawn(executable, [`--poll=${pollMs}`], { windowsHide: true });
     } catch (error) {
       debugLogger.warn("micWatcher: failed to spawn helper", { error: error.message });
       this.process = null;
       return false;
     }
+    this.process = child;
 
-    this.process.stdout.setEncoding("utf8");
-    this.process.stdout.on("data", (chunk) => this._consume(chunk));
-    this.process.on("error", (error) => {
+    // Output and exit count only from the helper running now. A helper that
+    // was stopped can still close after its successor started; taken as the
+    // current one, its close dropped the successor and started a third.
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (this.process === child) this._consume(chunk);
+    });
+    child.on("error", (error) => {
       debugLogger.warn("micWatcher: helper error", { error: error.message });
     });
-    this.process.on("close", (code) => this._handleClose(code));
+    child.on("close", (code) => {
+      if (this.process === child) this._handleClose(code);
+    });
 
     debugLogger.debug("micWatcher: started", { executable, pollMs });
     return true;
