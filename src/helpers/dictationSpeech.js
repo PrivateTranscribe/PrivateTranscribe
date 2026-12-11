@@ -68,11 +68,10 @@ function prepareSpeechPcm(pcm, speechRegions) {
   };
 }
 
-function detectSpeechRegions(pcm, modelPath) {
+/** A fresh detector, with no audio in it yet. */
+function createSpeechDetector(modelPath) {
   const { Vad } = require("sherpa-onnx-node");
-  const samples = new Float32Array(pcm.length / 2);
-  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768;
-  const detector = new Vad(
+  return new Vad(
     {
       sileroVad: {
         model: modelPath,
@@ -89,6 +88,11 @@ function detectSpeechRegions(pcm, modelPath) {
     },
     90
   );
+}
+
+function detectSpeechRegions(pcm, modelPath, detector = createSpeechDetector(modelPath)) {
+  const samples = new Float32Array(pcm.length / 2);
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768;
   const regions = [];
   const drain = () => {
     while (!detector.isEmpty()) {
@@ -111,4 +115,10 @@ function detectSpeechRegions(pcm, modelPath) {
   return regions;
 }
 
-module.exports = { prepareSpeechPcm, detectSpeechRegions, MODEL_SHA256, NORMALIZATION_FILTER };
+module.exports = {
+  prepareSpeechPcm,
+  createSpeechDetector,
+  detectSpeechRegions,
+  MODEL_SHA256,
+  NORMALIZATION_FILTER,
+};
