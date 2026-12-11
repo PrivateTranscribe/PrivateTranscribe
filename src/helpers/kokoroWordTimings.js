@@ -179,12 +179,37 @@ async function synthesizeWithWordTimings(tts, text, options, skipTooLong = null)
 }
 
 /**
+ * Kokoro pads every utterance with silence, about 450 ms after and 320 ms
+ * before (measured for the first-chunk seam, readAloudFirstChunk.js). At a
+ * halved seam that is a hole mid-sentence, so the head keeps 60 ms of its
+ * trail and the tail 60 ms of its lead, the gap the model puts between
+ * words. Same threshold and lengths as the first-chunk seam.
+ */
+const SEAM_SILENCE_THRESHOLD = 0.005;
+const SEAM_KEEP_MS = 60;
+
+/** Samples of silence at the end (`fromEnd`) or start of `pcm`, less what is kept. */
+function seamTrim(pcm, sampleRate, fromEnd) {
+  let silent = 0;
+  while (
+    silent < pcm.length &&
+    Math.abs(pcm[fromEnd ? pcm.length - 1 - silent : silent]) < SEAM_SILENCE_THRESHOLD
+  ) {
+    silent++;
+  }
+  // All silence is kept whole rather than trimmed into nothing.
+  if (silent >= pcm.length) return 0;
+  return Math.max(0, silent - Math.round((SEAM_KEEP_MS / 1000) * sampleRate));
+}
+
+/**
  * Synthesize a text whole. The splitter's estimate keeps nearly every text
  * under Kokoro's limit, so the normal path is one generate call. When a text
  * still reaches the limit, its truncated audio is dropped and the text is
  * read as two halves cut at the space nearest the middle, each halved again
- * if needed. The halves' audio is joined, and the second half's word timings
- * move by the first half's characters and duration.
+ * if needed. The halves' audio is joined with the padding at the seam
+ * trimmed, and the second half's word timings move by the first half's
+ * characters and the joined duration.
  */
 async function synthesizeWhole(
   tts,
@@ -220,22 +245,31 @@ async function synthesizeWhole(
   const next = { withWordTimings, onTooLong, depth: depth + 1 };
   const head = await synthesizeWhole(tts, cut.head, options, next);
   const tail = await synthesizeWhole(tts, cut.tail, options, next);
-  const headSamples = head.audio.audio;
-  const tailSamples = tail.audio.audio;
+  const rate = head.audio.sampling_rate;
+  const headAll = head.audio.audio;
+  const tailAll = tail.audio.audio;
+  const headSamples = headAll.subarray(0, headAll.length - seamTrim(headAll, rate, true));
+  const tailLead = seamTrim(tailAll, rate, false);
+  const tailSamples = tailAll.subarray(tailLead);
   const samples = new Float32Array(headSamples.length + tailSamples.length);
   samples.set(headSamples, 0);
   samples.set(tailSamples, headSamples.length);
-  const headSeconds = headSamples.length / head.audio.sampling_rate;
+  const headSeconds = headSamples.length / rate;
+  const tailShift = headSeconds - tailLead / rate;
   return {
-    audio: { audio: samples, sampling_rate: head.audio.sampling_rate },
+    audio: { audio: samples, sampling_rate: rate },
     wordTimings: [
-      ...head.wordTimings,
+      ...head.wordTimings.map((word) => ({
+        ...word,
+        startTime: Math.min(word.startTime, headSeconds),
+        endTime: Math.min(word.endTime, headSeconds),
+      })),
       ...tail.wordTimings.map((word) => ({
         ...word,
         start: word.start + cut.tailStart,
         end: word.end + cut.tailStart,
-        startTime: word.startTime + headSeconds,
-        endTime: word.endTime + headSeconds,
+        startTime: Math.max(headSeconds, word.startTime + tailShift),
+        endTime: Math.max(headSeconds, word.endTime + tailShift),
       })),
     ],
     inputIdCount: Math.max(head.inputIdCount, tail.inputIdCount),

@@ -21,6 +21,7 @@ const SAMPLES_PER_FRAME = 600;
 const FRAMES_PER_ID = 2;
 const LEAD_FRAMES = 13;
 const TRAIL_FRAMES = 18;
+const SEAM_KEEP_SAMPLES = 0.06 * RATE;
 
 const idOf = (ch: string) => (ch === " " ? SPACE_ID : 20 + (ch.codePointAt(0)! % 150));
 
@@ -64,6 +65,21 @@ function engine() {
 const utteranceSamples = (chars: number) =>
   (chars * FRAMES_PER_ID + LEAD_FRAMES + TRAIL_FRAMES) * SAMPLES_PER_FRAME;
 
+/** The longest run of silence strictly inside the audio, padding at the ends left out. */
+function longestInnerSilence(samples: Float32Array) {
+  let first = 0;
+  while (first < samples.length && samples[first] === 0) first++;
+  let last = samples.length - 1;
+  while (last > first && samples[last] === 0) last--;
+  let longest = 0;
+  let run = 0;
+  for (let i = first; i <= last; i++) {
+    run = samples[i] === 0 ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  return longest;
+}
+
 const options = { voice: "bm_lewis", speed: 1 };
 const sentence = (words: number) =>
   Array.from({ length: words }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}`).join(" ");
@@ -105,8 +121,14 @@ describe("Kokoro backstop for a text past the id limit", () => {
     // Less the space between the halves, plus a start and an end id each.
     expect(halves.reduce((a: number, b: number) => a + b, 0)).toBe(text.length - 1 + 4);
 
+    // The halves' audio less the padding at the seam: the head keeps 60 ms
+    // of its trail and the tail 60 ms of its lead.
     const [headChars, tailChars] = halves.map((ids: number) => ids - 2);
-    expect(audio.audio.length).toBe(utteranceSamples(headChars) + utteranceSamples(tailChars));
+    const seamTrimmed = (TRAIL_FRAMES + LEAD_FRAMES) * SAMPLES_PER_FRAME - 2 * SEAM_KEEP_SAMPLES;
+    expect(audio.audio.length).toBe(
+      utteranceSamples(headChars) + utteranceSamples(tailChars) - seamTrimmed
+    );
+    expect(longestInnerSilence(audio.audio)).toBe(2 * SEAM_KEEP_SAMPLES);
 
     // Every word, in order, at its own place in the text, and time only moves on.
     const words = sourceWords(text);
@@ -117,6 +139,12 @@ describe("Kokoro backstop for a text past the id limit", () => {
       if (index) expect(word.startTime).toBeGreaterThanOrEqual(wordTimings[index - 1].endTime);
     });
     expect(wordTimings.at(-1).endTime).toBeLessThanOrEqual(audio.audio.length / RATE);
+    // The tail's first word starts where its sound starts in the joined audio.
+    const firstTail = wordTimings[sourceWords(text.slice(0, headChars)).length];
+    const tailSoundStarts =
+      (utteranceSamples(headChars) - TRAIL_FRAMES * SAMPLES_PER_FRAME + 2 * SEAM_KEEP_SAMPLES) /
+      RATE;
+    expect(Math.abs(firstTail.startTime - tailSoundStarts)).toBeLessThan(0.08);
   });
 
   it("halves again when a half is still past the limit, and never inside a number", async () => {
