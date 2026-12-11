@@ -10,7 +10,14 @@ import { ReadAloudPlayer } from "../../../src/helpers/readAloudPlayer";
 
 type Pending = { text: string; resolve: () => void };
 
-function harness({ disableFirstChunk = true } = {}) {
+function harness({ disableFirstChunk = true, coldEngine = false } = {}) {
+  // A cold engine loads until the test lets it finish, like the first press.
+  let finishLoad: () => void = () => {};
+  const engineLoaded = coldEngine
+    ? new Promise((resolve) => {
+        finishLoad = () => resolve({ loaded: true });
+      })
+    : Promise.resolve({ loaded: true });
   const started: any[] = [];
   const ctx: any = {
     currentTime: 0,
@@ -42,7 +49,7 @@ function harness({ disableFirstChunk = true } = {}) {
   const splits: { resolve: (sentences: string[]) => void }[] = [];
   const synths: Pending[] = [];
   const api = {
-    readAloudLoadEngine: async () => ({ loaded: true }),
+    readAloudLoadEngine: () => engineLoaded,
     readAloudSplit: () =>
       new Promise<string[]>((resolve) => {
         splits.push({ resolve });
@@ -76,7 +83,7 @@ function harness({ disableFirstChunk = true } = {}) {
     }
     await settle();
   };
-  return { player, started, api, splits, synths, settle, finishSynths };
+  return { player, started, api, splits, synths, settle, finishSynths, finishLoad };
 }
 
 const SENTENCES = ["First one.", "Second one.", "Third one.", "Fourth one."];
@@ -158,6 +165,37 @@ describe("Read Aloud skip while a sentence is being prepared", () => {
     await h.finishSynths();
     expect(h.player.getState().status).toBe("playing");
     expect(h.player.getState().index).toBe(1);
+  });
+
+  it("sends a sentence skipped past during the engine load as lookahead", async () => {
+    const h = harness({ coldEngine: true });
+    await startReading(h);
+    for (const delta of [1, 1, 1, -1, -1]) {
+      h.player.seek(delta);
+      await h.settle();
+    }
+    const beforeLoad = h.api.readAloudSynth.mock.calls.length;
+    h.finishLoad();
+    await h.settle();
+
+    // The requests held for the load go out now. Only the sentence Back
+    // landed on may outrank lookahead; the others were asked for as
+    // "interactive" before the skips and must not supersede it.
+    const afterLoad = h.api.readAloudSynth.mock.calls
+      .slice(beforeLoad)
+      .map(([request]: any[]) => request);
+    expect(afterLoad.length).toBeGreaterThan(0);
+    for (const request of afterLoad) {
+      if (request.text !== SENTENCES[1]) expect(request.priority, request.text).toBe("prefetch");
+    }
+    const interactive = h.api.readAloudSynth.mock.calls
+      .map(([request]: any[]) => request)
+      .filter((request: any) => request.priority === "interactive");
+    expect(interactive.at(-1).text).toBe(SENTENCES[1]);
+
+    await h.finishSynths();
+    expect(h.player.getState().index).toBe(1);
+    expect(h.player.getState().status).toBe("playing");
   });
 
   it("lands on the last sentence after four fast skips and plays it", async () => {

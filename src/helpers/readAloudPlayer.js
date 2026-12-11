@@ -297,8 +297,13 @@ export class ReadAloudPlayer {
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
         // Queue steering for the main-process engine: the sentence being
         // waited on outranks lookahead, and a bumped epoch retires queued
-        // synths from the previous press.
-        return this.api.readAloudSynth({ ...request, priority });
+        // synths from the previous press. The priority is read now, not when
+        // the sentence was asked for: skips during a cold engine load can
+        // have moved the wait to another sentence.
+        return this.api.readAloudSynth({
+          ...request,
+          priority: this.sendPriority(priority, `sentence:${i}`),
+        });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
         const ctx = this.getContext();
@@ -369,7 +374,10 @@ export class ReadAloudPlayer {
     const job = this.ensureEngine()
       .then(() => {
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
-        return this.api.readAloudSynth({ ...request, priority });
+        return this.api.readAloudSynth({
+          ...request,
+          priority: this.sendPriority(priority, "chunk:head"),
+        });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
         const ctx = this.getContext();
@@ -430,6 +438,11 @@ export class ReadAloudPlayer {
    * returns to it. The queue joins that request to the work already queued or
    * running, so nothing is synthesized twice.
    */
+  /** Interactive only while its sentence is still the one waited on. */
+  sendPriority(priority, key) {
+    return priority === "interactive" && this.awaited !== key ? "prefetch" : priority;
+  }
+
   awaitInflight(key, job) {
     if (this.awaited === key) return;
     this.awaited = key;

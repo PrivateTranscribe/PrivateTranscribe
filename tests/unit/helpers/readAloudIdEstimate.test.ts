@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import counted from "../fixtures/kokoroPhonemeIds.json";
 const { estimateIds, splitReadableText } = require("../../../src/helpers/readAloudText");
@@ -34,6 +36,47 @@ describe("Read Aloud id estimate against real Kokoro counts", () => {
       }
       expect(BUDGET).toBeLessThan(LIMIT);
     }
+  });
+});
+
+describe("Read Aloud prices whole sentences fairly", () => {
+  const plain =
+    "We met at a cafe near the old harbour, where the waiter brought us a pot of coffee and two slices of cake.";
+
+  it("prices one accented word as that word, not the whole sentence", () => {
+    const accented = plain.replace("cafe", "café");
+    expect(estimateIds(accented)).toBeLessThan(estimateIds(plain) * 1.05);
+  });
+
+  it("prices a sentence in capitals throughout as words, not spelled letters", () => {
+    expect(estimateIds(plain.toUpperCase())).toBeLessThan(estimateIds(plain) * 1.2);
+  });
+
+  it("prices a contraction as one word, not a spelled stem and ending", () => {
+    for (const [contraction, word] of [
+      ["we're", "were"],
+      ["isn't", "isnt"],
+      ["they\u2019d", "theyd"],
+      ["I'm", "Im"],
+    ]) {
+      // The apostrophe costs one id more than the word without it.
+      expect(estimateIds(contraction), contraction).toBeLessThanOrEqual(estimateIds(word) + 1.5);
+    }
+  });
+
+  it("reads each sentence of an ordinary English article as one piece", async () => {
+    // Written for this test: six paragraphs with contractions, and one
+    // sentence of 377 characters without a comma, full of contractions. A price change that
+    // cuts ordinary prose earlier makes this count grow.
+    const article = fs.readFileSync(
+      path.join(__dirname, "../fixtures/readAloudEnglishArticle.txt"),
+      "utf8"
+    );
+    const bySentence = async (span: string) => span.split(/(?<=[.!?])\s+/).filter(Boolean);
+    // The reader splits the whole text into sentences, as the app does.
+    const sentences = await bySentence(article);
+    const pieces = await splitReadableText(article, bySentence);
+    expect(pieces).toHaveLength(sentences.length);
   });
 });
 

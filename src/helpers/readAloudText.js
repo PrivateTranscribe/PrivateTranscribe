@@ -164,30 +164,88 @@ function scriptIds(ch) {
 }
 
 /**
- * A Latin letter outside ASCII marks a sentence as another language read by
- * the English phonemizer. Its short words cost more than English ones ("på"
- * is 4 ids, "og på vejen hjem" 27), so there each word costs at least its
- * letters plus 2. English sentences keep the lower price.
+ * A Latin letter outside ASCII marks a word of another language read by the
+ * English phonemizer, which can cost more than an English word of its
+ * length ("på" is 4 ids, not 2.4). Such a word costs at least its letters
+ * plus 2.
  */
 const FOREIGN_LATIN = /(?![\u0000-\u007f\u00d7\u00f7])\p{Script=Latin}/u;
 const WORD = /[\p{L}\p{M}]+/uy;
-/** A lone accented letter is read by name ("ø" is 10 ids). */
+const APOSTROPHE = /['\u2019]/;
+/** A lone letter is read by name: "a" and "x" are 3 to 4 ids, "ø" 10. */
+const LONE_LETTER_IDS = 4;
 const LONE_ACCENTED_LETTER_IDS = 10;
 
-function wordIds(word, foreign) {
+/**
+ * Short English words the phonemizer reads as words. Any other word of two
+ * or three letters is spelled or read oddly: "api" is 10 ids, "ui" 7, the
+ * Danish "uge" 6 and "os" 6. Not exhaustive: a missing word is only priced
+ * high, which costs a cut, never a truncation.
+ */
+const SHORT_ENGLISH_WORDS = new Set(
+  (
+    "ad ah am an as at aw be by do eh go ha he hi ho if in is it me mm my no of oh on or ow ox so " +
+    "to uh um up us we ye yo ace act add ado ads age ago aid aim air all and ant any ape apt arc " +
+    "are ark arm art ash ask ate awe axe bad bag ban bar bat bay bed bee beg bet bid big bin bit " +
+    "bow box boy bud bug bun bus but buy bye cab can cap car cat cop cow cry cub cue cup cut dad " +
+    "dam day den dew did die dig dim dip doe dog don dot dry due dug dye ear eat egg ego elf elm " +
+    "end era eve eye fan far fat fax fed fee few fig fin fit fix flu fly foe fog for fox fry fun " +
+    "fur gap gas gel gem get gin god got gum gun gut guy gym had ham has hat hay hem hen her hey " +
+    "hid him hip his hit hog hop hot how hub hug hum hut ice icy ill ink inn ion its ivy jam jar " +
+    "jaw jet job jog joy jug key kid kin kit lab lad lag lap law lay led leg let lid lie lip lit " +
+    "log lot low mad man map mat may men met mid mix mob mom mop mud mug nap net new nod nor not " +
+    "now nun nut oak oar oat odd off oft oil old one opt orb ore our out owe owl own pad pal pan " +
+    "pat paw pay pea peg pen pep per pet pie pig pin pit ply pod pop pot pro pub pun pup put rag " +
+    "ram ran rap rat raw ray red rib rid rim rip rob rod rot row rub rug rum run rye sad sag sap " +
+    "sat saw say sea see set sew she shy sin sip sir sit six ski sky sly sob son sow soy spa spy " +
+    "sub sue sum sun tab tag tan tap tar tax tea ten the thy tie tin tip toe ton too top tow toy " +
+    "try tub tug two urn use van vat vet via vow wad wag war was wax way web wed wet who why wig " +
+    "win wit woe wok won woo wow yak yam yea yen yes yet yew you zap zip zoo"
+  ).split(" ")
+);
+/** Read as a roman numeral when not a word: "vi" is 13 ids, "xi" 15, "vii" 14. */
+const ROMAN_LETTER_IDS = 8;
+
+/**
+ * `joined` marks a part of a contraction ("we" and "re" in "we're", "isn"
+ * and "t" in "isn't"), read with its other part as one word: never spelled.
+ */
+function wordIds(word, joined = false) {
   if (/[^\p{Script=Latin}\p{M}]/u.test(word)) {
     let ids = 0;
     for (const ch of word) ids += scriptIds(ch);
     return ids;
   }
+  const foreign = FOREIGN_LATIN.test(word);
+  if (joined) return foreign ? Math.max(1.2 * word.length, word.length + 2) : 1.2 * word.length;
+  if (word.length === 1) {
+    if (/w/i.test(word)) return SPELLED_W_IDS;
+    return foreign ? LONE_ACCENTED_LETTER_IDS : LONE_LETTER_IDS;
+  }
   // Lowercase letters without a vowel are spelled: "km" is 7 ids, "kwh" 19.
   if (/^[a-z]+$/.test(word) && !/[aeiouy]/.test(word)) return spelledIds(word);
-  if (word.length === 1 && FOREIGN_LATIN.test(word)) return LONE_ACCENTED_LETTER_IDS;
+  // A short word that is not all capitals and not an English word.
+  const lower = word.toLowerCase();
+  if (word.length <= 3 && /^\p{Lu}?[^\p{Lu}]*$/u.test(word) && !SHORT_ENGLISH_WORDS.has(lower)) {
+    return /^[ivxlcdm]+$/.test(lower) ? ROMAN_LETTER_IDS * word.length : spelledIds(word);
+  }
   let ids = 0;
   for (const run of word.match(/[A-Z]+|[^A-Z]+/g)) {
     ids += /[A-Z]/.test(run[0]) ? capitalsIds(run) : 1.2 * run.length;
   }
   return foreign ? Math.max(ids, word.length + 2) : ids;
+}
+
+/**
+ * Text in capitals throughout is read as words, not spelled: "THE MEETING IS
+ * MOVED" costs what its lowercase does. Priced as lowercase when nearly all
+ * of at least 20 letters are capitals.
+ */
+function isShouted(text) {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length < 20) return false;
+  const capitals = letters.filter((ch) => /\p{Lu}/u.test(ch)).length;
+  return capitals >= 0.9 * letters.length;
 }
 
 function charIds(ch) {
@@ -209,7 +267,7 @@ function tokenAt(text, i) {
 /** prefix[k] is the estimated ids of text.slice(0, k), computed in one pass. */
 function prefixIds(text) {
   const prefix = new Float64Array(text.length + 1);
-  const foreign = FOREIGN_LATIN.test(text);
+  const shouted = isShouted(text);
   let i = 0;
   while (i < text.length) {
     let end = i + 1;
@@ -229,7 +287,18 @@ function prefixIds(text) {
       WORD.lastIndex = i;
       const word = WORD.exec(text)[0];
       end = i + word.length;
-      ids = wordIds(word, foreign);
+      const joined =
+        (APOSTROPHE.test(text[i - 1] ?? "") && /\p{L}/u.test(text[i - 2] ?? "")) ||
+        (APOSTROPHE.test(text[end] ?? "") && /\p{L}/u.test(text[end + 1] ?? ""));
+      // Lowercased letter by letter, so the word keeps its length.
+      ids = wordIds(
+        shouted
+          ? Array.from(word, (ch) => (ch.toLowerCase().length === 1 ? ch.toLowerCase() : ch)).join(
+              ""
+            )
+          : word,
+        joined
+      );
     } else {
       ids = charIds(text[i]);
     }
@@ -287,6 +356,31 @@ function fallbackCut(text, start, limit) {
 }
 
 /**
+ * Cut a text in two at the space nearest its middle, by the same rules as a
+ * long sentence: never inside a number, "1 000" or a word when a space will
+ * do. Returns null when the text cannot be cut. `tailStart` is where the
+ * second part starts in the text, for shifting its word offsets.
+ */
+function halveText(text) {
+  const middle = text.length / 2;
+  let best = -1;
+  for (let i = 1; i < text.length; i++) {
+    if (!BREAKING_SPACE.test(text[i]) || /\s/.test(text[i - 1]) || cutRank(text, i) < 0) continue;
+    if (best < 0 || Math.abs(i - middle) < Math.abs(best - middle)) best = i;
+  }
+  if (best < 0) {
+    // No ordinary space: the fallback's choice, searched back from the middle.
+    best = fallbackCut(text, 0, Math.floor(middle));
+  }
+  const head = text.slice(0, best).trimEnd();
+  let tailStart = best;
+  while (tailStart < text.length && /\s/.test(text[tailStart])) tailStart++;
+  const tail = text.slice(tailStart);
+  if (!head || !tail) return null;
+  return { head, tail, tailStart };
+}
+
+/**
  * Cut one sentence into pieces Kokoro can read whole. Each piece is a verbatim
  * stretch of the sentence, so word offsets and the highlight's text search
  * work on it unchanged. Cuts go at clause punctuation, then at a space, then
@@ -338,4 +432,10 @@ async function splitReadableText(text, split) {
   return sentences;
 }
 
-module.exports = { readableSpans, splitReadableText, splitLongSentence, estimateIds };
+module.exports = {
+  readableSpans,
+  splitReadableText,
+  splitLongSentence,
+  estimateIds,
+  halveText,
+};
