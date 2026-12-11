@@ -2,11 +2,14 @@
 
 ## 0.28.0 - 2026-12-11
 
+### Added
+
+- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the dictation key answers. The line holds durations only, never what you said.
+
 ### Changed
 
 - TODO(Main): the speed line with tonight's final "after" medians, or no line. Draft: "Dictation text arrives sooner after you release the key, about N ms sooner on a 6-second dictation."
 - TODO(#173 paste and history, #170 hotkey and lock, #171 idle and recording cost): their Changed lines, if any.
-- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the dictation key answers. The line holds durations only, never what you said.
 - The app runs on Electron 45.6.0, up from 45.2.1.
 
 ### Fixed
@@ -15,7 +18,7 @@
 - The OpenAI models that shut down next are moved for you on their dates, even while the app keeps running. Whisper, GPT-4o Transcribe and GPT-4o Mini Transcribe move to GPT Transcribe on 26 February 2027. GPT Transcribe costs more a minute than GPT-4o Mini Transcribe, and OpenAI offers nothing cheaper. Each model leaves the list on its date.
 - When the app moves a saved model, the Control Panel says so once, the next time it is on screen, with the old model, the new one and where to pick another.
 - TODO(#173, #170, #171): their Fixed lines.
-- A dictation that only picked up breath or room noise no longer goes to AI cleanup. Before, the cleanup could turn the noise into a sentence such as "Thank you." that was then pasted, and a cloud cleanup model was paid for a dictation that should have been dropped.
+- A dictation that only picked up breath or room noise no longer goes to AI cleanup. The speech engine can hear such noise as a stock phrase like "Thank you.", which the app drops. Before, cleanup could reword the phrase so the app no longer knew it, and it was pasted. A cloud cleanup model was also paid for a dictation that was then dropped.
 - Local Whisper no longer ends a dictation with a subtitle credit it wrote over the silence after you stopped talking, such as "Danske tekster af Nicolai Winther" or "Subtitles by the Amara.org community". A credit line Whisper is known to invent is removed from the end, and another credit-shaped line goes only when Whisper placed it after the detected end of speech. A sentence you say that only looks like a credit, such as "Transcribed by Sarah Jensen", stays. The AI cleanup prompt also asks for a known credit to be removed. A dictation that starts with a credit and goes on with real speech is no longer thrown away whole.
 - A dictation that only opens like a subtitle credit, such as "Subtitles by Friday would be great.", is no longer thrown away. The app now drops a dictation as an invented credit only when every sentence of it is a credit line Whisper is known to write, with any engine.
 - Saved names that are also everyday words, such as Hans or Will, no longer change normal sentences in your dictations.
@@ -34,7 +37,7 @@
 
 ### Security
 
-- The app checks the GPU engine before it runs it. The download must match a known fingerprint, and the engine and every file beside it must be signed by Julsgaard Products. An engine that fails the check is not started, dictation runs on the CPU, and the GPU engine card in Settings asks you to reinstall it. Before, the app ran whatever engine the download server sent.
+- The app checks the GPU engine before it runs it. The download must match a known fingerprint, and the engine's own files must be signed by Julsgaard Products, with the Visual C++ runtime beside them signed by Microsoft. Until the check passes, dictation runs on the CPU. An engine that is not signed shows "Not verified" on the GPU engine card in Settings, and a reinstall clears it. When Windows cannot finish the check, the app tries again later, and when the PC does not allow PowerShell to run, the card shows "Check blocked" and says an administrator can allow it. Before, the app ran whatever engine the download server sent.
 
 ## 0.27.0 - 2026-12-06
 
