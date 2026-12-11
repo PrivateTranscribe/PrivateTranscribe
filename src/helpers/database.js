@@ -3,33 +3,195 @@ const path = require("path");
 const fs = require("fs");
 const { app } = require("electron");
 
+// Kept in userData until the user dismisses the notice, so a launch that starts
+// the control panel hidden (start at login) still tells them on a later open.
+const RECOVERY_NOTICE_FILE = "history-recovery-notice.json";
+
+// The SQLite errors that mean the file itself is damaged. A lock, a permission
+// problem or a full disk is not damage: moving the file aside then would make a
+// healthy history vanish.
+function isDamagedDatabaseError(error) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  return code === "SQLITE_NOTADB" || code.startsWith("SQLITE_CORRUPT");
+}
+
+const SIDECAR_SUFFIXES = ["-journal", "-wal", "-shm"];
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+/**
+ * Moves a damaged database, and any journal SQLite would otherwise replay into
+ * the fresh file, aside next to itself under a dated name. Never deletes, and
+ * never overwrites an earlier saved copy: Windows rename replaces silently.
+ * Returns the saved path of the database file.
+ */
+function moveDamagedDatabaseAside(dbPath, now = new Date()) {
+  const dir = path.dirname(dbPath);
+  const ext = path.extname(dbPath);
+  const base = path.basename(dbPath, ext);
+  const stamp =
+    `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}-` +
+    `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+
+  const taken = (candidate) =>
+    [candidate, ...SIDECAR_SUFFIXES.map((suffix) => candidate + suffix)].some((p) =>
+      fs.existsSync(p)
+    );
+  let savedPath = null;
+  for (let attempt = 1; attempt <= 100; attempt++) {
+    const name = `${base}.damaged-${stamp}${attempt > 1 ? `-${attempt}` : ""}${ext}`;
+    const candidate = path.join(dir, name);
+    if (!taken(candidate)) {
+      savedPath = candidate;
+      break;
+    }
+  }
+  if (!savedPath) {
+    throw new Error("No free name to save the damaged history file under");
+  }
+
+  fs.renameSync(dbPath, savedPath);
+  for (const suffix of SIDECAR_SUFFIXES) {
+    if (fs.existsSync(dbPath + suffix)) {
+      try {
+        fs.renameSync(dbPath + suffix, savedPath + suffix);
+      } catch (error) {
+        console.error(`Could not move ${path.basename(dbPath + suffix)} aside:`, error.message);
+      }
+    }
+  }
+  return savedPath;
+}
+
 class DatabaseManager {
   constructor() {
     this.db = null;
+    // { savedPath, inMemory, at } once a damaged file was moved aside, until
+    // the user dismisses the notice.
+    this.recoveryNotice = null;
     this.initDatabase();
   }
 
-  initDatabase() {
+  _databasePath() {
+    const dbFileName =
+      process.env.NODE_ENV === "development" ? "transcriptions-dev.db" : "transcriptions.db";
+    return path.join(app.getPath("userData"), dbFileName);
+  }
+
+  _recoveryNoticePath() {
+    return path.join(app.getPath("userData"), RECOVERY_NOTICE_FILE);
+  }
+
+  _closeQuietly() {
     try {
-      const dbFileName =
-        process.env.NODE_ENV === "development" ? "transcriptions-dev.db" : "transcriptions.db";
+      this.db?.close();
+    } catch (_) {
+      // A handle on a damaged file may refuse to close cleanly; it is dropped either way.
+    }
+    this.db = null;
+  }
 
-      const dbPath = path.join(app.getPath("userData"), dbFileName);
+  /**
+   * Opens the history database. A file SQLite calls damaged is moved aside
+   * next to itself and a fresh one takes its place, so the app still starts
+   * and dictation works. If the move itself fails, history lives in memory
+   * for this run rather than stopping the app.
+   */
+  initDatabase() {
+    const dbPath = this._databasePath();
+    this._loadRecoveryNotice();
+    try {
+      return this._openAndSetUp(dbPath);
+    } catch (error) {
+      if (!isDamagedDatabaseError(error)) {
+        console.error("Database initialization failed:", error.message);
+        throw error;
+      }
+      console.error(`History database is damaged (${error.code}): ${error.message}`);
+      this._closeQuietly();
 
-      this.db = new Database(dbPath);
-
-      // Restrict the database file to owner read/write only.
-      // This prevents other OS users on shared systems from reading transcription history.
-      // Skipped on Windows where NTFS ACLs on the userData directory provide equivalent isolation.
-      if (process.platform !== "win32") {
-        try {
-          fs.chmodSync(dbPath, 0o600);
-        } catch (_) {
-          // Non-fatal: best-effort on exotic/networked filesystems.
-        }
+      let savedPath = null;
+      try {
+        savedPath = moveDamagedDatabaseAside(dbPath);
+        console.error("Damaged history database saved as:", savedPath);
+      } catch (moveError) {
+        console.error("Could not move the damaged history database aside:", moveError.message);
       }
 
-      this.db.exec(`
+      if (savedPath) {
+        this._openAndSetUp(dbPath);
+      } else {
+        this._openAndSetUp(":memory:");
+      }
+      this._setRecoveryNotice({
+        savedPath,
+        inMemory: !savedPath,
+        at: new Date().toISOString(),
+      });
+      return true;
+    }
+  }
+
+  _loadRecoveryNotice() {
+    try {
+      const raw = fs.readFileSync(this._recoveryNoticePath(), "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        this.recoveryNotice = {
+          savedPath: typeof parsed.savedPath === "string" ? parsed.savedPath : null,
+          inMemory: parsed.inMemory === true,
+          at: typeof parsed.at === "string" ? parsed.at : null,
+        };
+      }
+    } catch (_) {
+      // No pending notice, or an unreadable one: nothing to show.
+    }
+  }
+
+  _setRecoveryNotice(notice) {
+    this.recoveryNotice = notice;
+    // An in-memory run is over at the next start, so only a saved copy is
+    // worth telling about on a later launch.
+    if (notice.inMemory) return;
+    try {
+      fs.writeFileSync(this._recoveryNoticePath(), JSON.stringify(notice));
+    } catch (error) {
+      console.error("Could not keep the history recovery notice:", error.message);
+    }
+  }
+
+  /** The pending notice about a damaged history file, or null. */
+  getRecoveryNotice() {
+    return this.recoveryNotice;
+  }
+
+  dismissRecoveryNotice() {
+    this.recoveryNotice = null;
+    try {
+      fs.unlinkSync(this._recoveryNoticePath());
+    } catch (_) {
+      // Already gone.
+    }
+    return { success: true };
+  }
+
+  _openAndSetUp(dbPath) {
+    this.db = new Database(dbPath);
+
+    // Restrict the database file to owner read/write only.
+    // This prevents other OS users on shared systems from reading transcription history.
+    // Skipped on Windows where NTFS ACLs on the userData directory provide equivalent isolation.
+    if (process.platform !== "win32" && dbPath !== ":memory:") {
+      try {
+        fs.chmodSync(dbPath, 0o600);
+      } catch (_) {
+        // Non-fatal: best-effort on exotic/networked filesystems.
+      }
+    }
+
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS transcriptions (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           text TEXT NOT NULL,
@@ -39,17 +201,17 @@ class DatabaseManager {
         )
       `);
 
-      // Streaks need only a local calendar date and representative timestamp.
-      // Keeping this metadata separate lets transcript retention remain a strict
-      // privacy limit without sacrificing the user's activity streak.
-      this.db.exec(`
+    // Streaks need only a local calendar date and representative timestamp.
+    // Keeping this metadata separate lets transcript retention remain a strict
+    // privacy limit without sacrificing the user's activity streak.
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS streak_activity (
           local_date TEXT PRIMARY KEY,
           timestamp DATETIME NOT NULL
         )
       `);
 
-      this.db.exec(`
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS custom_dictionary (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           word TEXT NOT NULL UNIQUE,
@@ -57,9 +219,9 @@ class DatabaseManager {
         )
       `);
 
-      // Correction memory: learns mappings from what the model output -> what the user actually wanted.
-      // Stored locally for privacy. Used to snap future transcripts to preferred spellings / identifiers.
-      this.db.exec(`
+    // Correction memory: learns mappings from what the model output -> what the user actually wanted.
+    // Stored locally for privacy. Used to snap future transcripts to preferred spellings / identifiers.
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS correction_memory (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           source TEXT NOT NULL,
@@ -71,9 +233,9 @@ class DatabaseManager {
         )
       `);
 
-      // Aggregate stats table - stores running totals independent of transcription history
-      // These are not sensitive (just counts/times) so they persist even when transcriptions are cleared
-      this.db.exec(`
+    // Aggregate stats table - stores running totals independent of transcription history
+    // These are not sensitive (just counts/times) so they persist even when transcriptions are cleared
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS stats (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           total_words INTEGER DEFAULT 0,
@@ -84,10 +246,10 @@ class DatabaseManager {
         )
       `);
 
-      // User-defined voice actions for the Action Engine (beta feature).
-      // CRUD is handled by ActionEngineManager; this table is created here so
-      // that all schema lives in one place and migrations can reference it.
-      this.db.exec(`
+    // User-defined voice actions for the Action Engine (beta feature).
+    // CRUD is handled by ActionEngineManager; this table is created here so
+    // that all schema lives in one place and migrations can reference it.
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS actions (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
@@ -102,11 +264,11 @@ class DatabaseManager {
         )
       `);
 
-      // Action run history - append-only log of every action execution.
-      // action_id / action_name / action_type are snapshotted at execution time so
-      // that records remain useful even after the source action is deleted.
-      // trigger_text is NULL for manual (test) executions triggered from the UI.
-      this.db.exec(`
+    // Action run history - append-only log of every action execution.
+    // action_id / action_name / action_type are snapshotted at execution time so
+    // that records remain useful even after the source action is deleted.
+    // trigger_text is NULL for manual (test) executions triggered from the UI.
+    this.db.exec(`
         CREATE TABLE IF NOT EXISTS action_runs (
           id TEXT PRIMARY KEY,
           action_id TEXT NOT NULL,
@@ -122,86 +284,82 @@ class DatabaseManager {
         )
       `);
 
-      // Ensure stats row exists
-      this.db.exec(`
+    // Ensure stats row exists
+    this.db.exec(`
         INSERT OR IGNORE INTO stats (id, total_words, total_transcriptions, total_seconds, average_wpm)
         VALUES (1, 0, 0, 0, 0)
       `);
 
-      // Migration: Add include_in_stats column if it doesn't exist (for existing databases)
-      try {
-        const txnColumns = this.db.prepare("PRAGMA table_info(transcriptions)").all();
-        const hasIncludeInStats = txnColumns.some((col) => col.name === "include_in_stats");
-        if (!hasIncludeInStats) {
-          console.log("Migrating transcriptions table: adding include_in_stats column");
-          this.db.exec(
-            `ALTER TABLE transcriptions ADD COLUMN include_in_stats INTEGER NOT NULL DEFAULT 1`
-          );
-        }
-      } catch (migrationError) {
-        console.error("Migration warning:", migrationError.message);
-      }
-
-      // Backfill date-only streak metadata before strict history trimming can
-      // remove older transcript text. This migration is idempotent.
-      try {
-        const rows = this.db
-          .prepare(
-            `SELECT timestamp FROM transcriptions WHERE include_in_stats = 1 ORDER BY timestamp ASC`
-          )
-          .all();
-        const insertActivity = this.db.prepare(
-          `INSERT OR IGNORE INTO streak_activity (local_date, timestamp) VALUES (?, ?)`
+    // Migration: Add include_in_stats column if it doesn't exist (for existing databases)
+    try {
+      const txnColumns = this.db.prepare("PRAGMA table_info(transcriptions)").all();
+      const hasIncludeInStats = txnColumns.some((col) => col.name === "include_in_stats");
+      if (!hasIncludeInStats) {
+        console.log("Migrating transcriptions table: adding include_in_stats column");
+        this.db.exec(
+          `ALTER TABLE transcriptions ADD COLUMN include_in_stats INTEGER NOT NULL DEFAULT 1`
         );
-        const backfill = this.db.transaction((timestamps) => {
-          for (const row of timestamps) {
-            insertActivity.run(this._toLocalDateKey(row.timestamp), row.timestamp);
-          }
-        });
-        backfill(rows);
-      } catch (migrationError) {
-        console.error("Migration warning (streak activity):", migrationError.message);
       }
-
-      // Migration: Add average_wpm column if it doesn't exist (for existing databases)
-      try {
-        const columns = this.db.prepare("PRAGMA table_info(stats)").all();
-        const hasAverageWpm = columns.some((col) => col.name === "average_wpm");
-        if (!hasAverageWpm) {
-          console.log("Migrating stats table: adding average_wpm column");
-          this.db.exec(`ALTER TABLE stats ADD COLUMN average_wpm REAL DEFAULT 0`);
-          // Calculate initial WPM from existing data
-          const stats = this.db
-            .prepare("SELECT total_words, total_seconds FROM stats WHERE id = 1")
-            .get();
-          if (stats && stats.total_seconds > 0) {
-            const averageWpm = stats.total_words / (stats.total_seconds / 60);
-            this.db.prepare("UPDATE stats SET average_wpm = ? WHERE id = 1").run(averageWpm);
-          }
-        }
-      } catch (migrationError) {
-        console.error("Migration warning:", migrationError.message);
-      }
-
-      // Migration: Add confirmed column to correction_memory if it doesn't exist.
-      // confirmed=1 means the user explicitly added/confirmed the correction via the UI,
-      // so it should apply immediately regardless of count.
-      try {
-        const cmColumns = this.db.prepare("PRAGMA table_info(correction_memory)").all();
-        const hasConfirmed = cmColumns.some((col) => col.name === "confirmed");
-        if (!hasConfirmed) {
-          console.log("Migrating correction_memory table: adding confirmed column");
-          this.db.exec(`ALTER TABLE correction_memory ADD COLUMN confirmed INTEGER DEFAULT 0`);
-        }
-      } catch (migrationError) {
-        console.error("Migration warning (correction_memory.confirmed):", migrationError.message);
-      }
-
-      return true;
-    } catch (error) {
-      console.error("Database initialization failed:", error.message);
-      throw error;
+    } catch (migrationError) {
+      console.error("Migration warning:", migrationError.message);
     }
+
+    // Backfill date-only streak metadata before strict history trimming can
+    // remove older transcript text. This migration is idempotent.
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT timestamp FROM transcriptions WHERE include_in_stats = 1 ORDER BY timestamp ASC`
+        )
+        .all();
+      const insertActivity = this.db.prepare(
+        `INSERT OR IGNORE INTO streak_activity (local_date, timestamp) VALUES (?, ?)`
+      );
+      const backfill = this.db.transaction((timestamps) => {
+        for (const row of timestamps) {
+          insertActivity.run(this._toLocalDateKey(row.timestamp), row.timestamp);
+        }
+      });
+      backfill(rows);
+    } catch (migrationError) {
+      console.error("Migration warning (streak activity):", migrationError.message);
+    }
+
+    // Migration: Add average_wpm column if it doesn't exist (for existing databases)
+    try {
+      const columns = this.db.prepare("PRAGMA table_info(stats)").all();
+      const hasAverageWpm = columns.some((col) => col.name === "average_wpm");
+      if (!hasAverageWpm) {
+        console.log("Migrating stats table: adding average_wpm column");
+        this.db.exec(`ALTER TABLE stats ADD COLUMN average_wpm REAL DEFAULT 0`);
+        // Calculate initial WPM from existing data
+        const stats = this.db
+          .prepare("SELECT total_words, total_seconds FROM stats WHERE id = 1")
+          .get();
+        if (stats && stats.total_seconds > 0) {
+          const averageWpm = stats.total_words / (stats.total_seconds / 60);
+          this.db.prepare("UPDATE stats SET average_wpm = ? WHERE id = 1").run(averageWpm);
+        }
+      }
+    } catch (migrationError) {
+      console.error("Migration warning:", migrationError.message);
+    }
+
+    // Migration: Add confirmed column to correction_memory if it doesn't exist.
+    // confirmed=1 means the user explicitly added/confirmed the correction via the UI,
+    // so it should apply immediately regardless of count.
+    try {
+      const cmColumns = this.db.prepare("PRAGMA table_info(correction_memory)").all();
+      const hasConfirmed = cmColumns.some((col) => col.name === "confirmed");
+      if (!hasConfirmed) {
+        console.log("Migrating correction_memory table: adding confirmed column");
+        this.db.exec(`ALTER TABLE correction_memory ADD COLUMN confirmed INTEGER DEFAULT 0`);
+      }
+    } catch (migrationError) {
+      console.error("Migration warning (correction_memory.confirmed):", migrationError.message);
+    }
+
+    return true;
   }
 
   _toLocalDateKey(timestamp) {
@@ -595,3 +753,5 @@ class DatabaseManager {
 }
 
 module.exports = DatabaseManager;
+module.exports.moveDamagedDatabaseAside = moveDamagedDatabaseAside;
+module.exports.isDamagedDatabaseError = isDamagedDatabaseError;

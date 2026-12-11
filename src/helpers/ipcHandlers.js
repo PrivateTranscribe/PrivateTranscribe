@@ -697,6 +697,16 @@ class IPCHandlers {
       }
     });
 
+    // A damaged history file found at startup was moved aside; the control
+    // panel asks for this when it opens and shows it until dismissed.
+    ipcMain.handle("db-get-recovery-notice", async () => {
+      return this.databaseManager.getRecoveryNotice?.() ?? null;
+    });
+
+    ipcMain.handle("db-dismiss-recovery-notice", async () => {
+      return this.databaseManager.dismissRecoveryNotice?.() ?? { success: true };
+    });
+
     ipcMain.handle("db-record-transcription-activity", async (event, text, durationSeconds) => {
       try {
         return this.databaseManager.recordTranscriptionActivity(text, durationSeconds);

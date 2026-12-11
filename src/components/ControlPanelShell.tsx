@@ -6,6 +6,7 @@ import TitleBar from "./TitleBar";
 import { ConfirmDialog, AlertDialog } from "./ui/dialog";
 import { useDialogs } from "../hooks/useDialogs";
 import { useToast } from "./ui/Toast";
+import HistoryRecoveryNotice from "./HistoryRecoveryNotice";
 import { useUpdater } from "../hooks/useUpdater";
 import { trackAnalyticsEvent } from "../utils/analytics";
 import { resolveExperimentalPage, useExperimentalFeatures } from "../utils/experimentalFeatures";
@@ -383,6 +384,7 @@ export default function ControlPanelShell() {
         />
 
         <main ref={contentRef} style={{ flex: 1, overflowY: "auto", scrollbarGutter: "stable" }}>
+          <HistoryRecoveryNotice />
           {renderPage()}
         </main>
       </div>
