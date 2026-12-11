@@ -138,6 +138,28 @@ describe("Read Aloud skip while a sentence is being prepared", () => {
     expect(h.started).toHaveLength(1);
   });
 
+  it("asks the engine again for a sentence Back returns to after fast skips", async () => {
+    const h = harness();
+    await startReading(h);
+
+    // Forward three times, then Back twice, while the first sentence is made.
+    for (const delta of [1, 1, 1, -1, -1]) {
+      h.player.seek(delta);
+      await h.settle();
+    }
+    // The engine queue moved sentence 1 behind sentence 3, so Back asks for it
+    // again as the sentence now waited on; the queue joins the two requests.
+    const asks = h.api.readAloudSynth.mock.calls
+      .map(([request]: any[]) => request)
+      .filter((request: any) => request.text === SENTENCES[1]);
+    expect(asks.map((request: any) => request.priority)).toEqual(["interactive", "interactive"]);
+    expect(h.api.readAloudSynth.mock.calls.at(-1)[0].text).toBe(SENTENCES[1]);
+
+    await h.finishSynths();
+    expect(h.player.getState().status).toBe("playing");
+    expect(h.player.getState().index).toBe(1);
+  });
+
   it("lands on the last sentence after four fast skips and plays it", async () => {
     const h = harness();
     await startReading(h);

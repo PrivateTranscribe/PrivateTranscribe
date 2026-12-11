@@ -69,6 +69,8 @@ class KokoroClient {
     this.inflight = null;
     this.queue = [];
     this.holdTimer = null;
+    /** When the engine last finished a request; passed-over synths hold after it. */
+    this.idleSince = 0;
     this.nextId = 1;
     /** Newest epoch seen per channel; queued synths from older epochs are stale. */
     this.epochs = new Map();
@@ -147,30 +149,23 @@ class KokoroClient {
       }
     }
 
-    // The newest interactive synth on a channel is the one the listener waits
-    // on: four fast skips leave three sentences nobody is waiting for. They
-    // stay queued as lookahead, so their callers still get audio, but no
-    // longer run ahead of the sentence wanted now. Only within one epoch: a
-    // newer read already drops the old one's queue, and a lower epoch is a
-    // recreated player whose work keeps its order.
-    if (kind === "interactive") {
-      for (const job of this.queue) {
-        if (
-          job.op === "synth" &&
-          job.chan === chan &&
-          job.epoch === epoch &&
-          job.kind === "interactive"
-        ) {
-          job.kind = "prefetch";
-        }
+    const args = { text, options: { voice, speed, withWordTimings } };
+    // Asking again for work that is queued or running joins it rather than
+    // synthesizing twice. Asked as interactive, it also marks that work as
+    // the one now waited on: a skip back to a sentence a burst of skips
+    // passed over promotes its queued synth again.
+    const same = this._findSame(chan, epoch, args);
+    if (same) {
+      if (kind === "interactive" && same !== this.inflight?.job) {
+        this._supersede(chan, epoch, same);
+        same.kind = "interactive";
+        same.passedOver = false;
       }
+      return same.promise;
     }
 
-    return this._enqueue(
-      "synth",
-      { text, options: { voice, speed, withWordTimings } },
-      { kind, chan, epoch }
-    );
+    if (kind === "interactive") this._supersede(chan, epoch, null);
+    return this._enqueue("synth", args, { kind, chan, epoch });
   }
 
   /** Kill the child outright; the next engine call spawns a fresh one. */
@@ -200,11 +195,53 @@ class KokoroClient {
     }
   }
 
+  /** The queued or running synth for the same text, voice and speed, if any. */
+  _findSame(chan, epoch, args) {
+    const matches = (job) =>
+      job &&
+      job.op === "synth" &&
+      job.chan === chan &&
+      job.epoch === (epoch ?? null) &&
+      job.args.text === args.text &&
+      job.args.options.voice === args.options.voice &&
+      job.args.options.speed === args.options.speed &&
+      Boolean(job.args.options.withWordTimings) === Boolean(args.options.withWordTimings);
+    if (matches(this.inflight?.job)) return this.inflight.job;
+    return this.queue.find(matches) ?? null;
+  }
+
+  /**
+   * The newest interactive synth on a channel is the one the listener waits
+   * on: four fast skips leave three sentences nobody is waiting for. They
+   * stay queued as passed-over lookahead, so their callers still get audio,
+   * but run after the sentence wanted now and after its own lookahead. Only
+   * within one epoch: a newer read already drops the old one's queue, and a
+   * lower epoch is a recreated player whose work keeps its order.
+   */
+  _supersede(chan, epoch, keep) {
+    for (const job of this.queue) {
+      if (
+        job !== keep &&
+        job.op === "synth" &&
+        job.chan === chan &&
+        job.epoch === (epoch ?? null) &&
+        job.kind === "interactive"
+      ) {
+        job.kind = "prefetch";
+        job.passedOver = true;
+      }
+    }
+  }
+
   _enqueue(op, args, { kind = "interactive", chan = null, epoch = null } = {}) {
-    return new Promise((resolve, reject) => {
-      this.queue.push({ op, args, kind, chan, epoch, enqueuedAt: Date.now(), resolve, reject });
-      this._pump();
+    const job = { op, args, kind, chan, epoch, enqueuedAt: Date.now() };
+    job.promise = new Promise((resolve, reject) => {
+      job.resolve = resolve;
+      job.reject = reject;
     });
+    this.queue.push(job);
+    this._pump();
+    return job.promise;
   }
 
   _nextJob() {
@@ -212,21 +249,26 @@ class KokoroClient {
     if (interactiveAt >= 0) return this.queue.splice(interactiveAt, 1)[0];
 
     if (this.queue.length === 0) return null;
-    const job = this.queue[0];
-    const readyAt = job.enqueuedAt + PREFETCH_HOLD_MS;
+    // Lookahead for the sentence playing now goes before sentences a burst of
+    // skips passed over.
+    const job = this.queue.find((queued) => !queued.passedOver) ?? this.queue[0];
+    // A passed-over synth also holds after the engine goes idle, so the new
+    // sentence's lookahead, which arrives just after its audio, comes first.
+    const readyAt =
+      (job.passedOver ? Math.max(job.enqueuedAt, this.idleSince) : job.enqueuedAt) +
+      PREFETCH_HOLD_MS;
     const wait = readyAt - Date.now();
     if (wait > 0) {
       // Not eligible yet; wake up when it is (or when an interactive arrives,
       // which pumps immediately).
-      if (!this.holdTimer) {
-        this.holdTimer = setTimeout(() => {
-          this.holdTimer = null;
-          this._pump();
-        }, wait);
-      }
+      if (this.holdTimer) clearTimeout(this.holdTimer);
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null;
+        this._pump();
+      }, wait);
       return null;
     }
-    this.queue.shift();
+    this.queue.splice(this.queue.indexOf(job), 1);
     return job;
   }
 
@@ -250,6 +292,7 @@ class KokoroClient {
     this.inflight = {
       id,
       op: job.op,
+      job,
       timer,
       resolve: (value) => {
         clearTimeout(timer);
@@ -267,6 +310,7 @@ class KokoroClient {
     const current = this.inflight;
     if (!current || !msg || msg.id !== current.id) return;
     this.inflight = null;
+    this.idleSince = Date.now();
     if (msg.ok) {
       current.resolve(msg.result);
     } else {
