@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "cancel-dictation",
     (callback) => (_event, holdToken) => callback(holdToken)
   ),
+  onDiscardDictation: registerListener("discard-dictation", (callback) => () => callback()),
   onHybridDictationKeyDown: registerListener(
     "hybrid-dictation-key-down",
     (callback) => () => callback()
@@ -473,6 +474,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Voice-call mute — hold a voice app's push-to-mute key while dictating
   voiceMuteStart: (options) => ipcRenderer.invoke("voice-mute-start", options),
   voiceMuteStop: () => ipcRenderer.invoke("voice-mute-stop"),
+  voiceMuteSetEnabled: (enabled) => ipcRenderer.invoke("voice-mute-set-enabled", enabled),
   voiceMuteStatus: () => ipcRenderer.invoke("voice-mute-status"),
   voiceMuteTest: (options) => ipcRenderer.invoke("voice-mute-test", options),
 

@@ -933,10 +933,19 @@ export function useSettings() {
     false,
     boolSerializer
   );
-  const [muteVoiceCallOnRecord, setMuteVoiceCallOnRecord] = useLocalStorage(
+  const [muteVoiceCallOnRecord, setMuteVoiceCallOnRecordLocal] = useLocalStorage(
     "muteVoiceCallOnRecord",
     false,
     boolSerializer
+  );
+  // The main process runs the helper that sees which voice apps are in a call
+  // only while this is on, and cannot read this window's storage by itself.
+  const setMuteVoiceCallOnRecord = useCallback(
+    (enabled: boolean) => {
+      setMuteVoiceCallOnRecordLocal(enabled);
+      window.electronAPI?.voiceMuteSetEnabled?.(enabled)?.catch(() => {});
+    },
+    [setMuteVoiceCallOnRecordLocal]
   );
   // Stored raw, matching dictationKey. The default serializer is JSON, which
   // would write "Mouse4" with quote characters included, and the dictation hook
