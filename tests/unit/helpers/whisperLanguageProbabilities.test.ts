@@ -42,6 +42,22 @@ describe("Whisper language probabilities", () => {
     ]);
   });
 
+  it("skips them on a set language's final request that asks for segment times", async () => {
+    // Since #141 that request is verbose_json whenever the speech end is known,
+    // which on its own made the server work the distribution out (+80 ms).
+    const manager = buildManager(1);
+    manager._convertToWav = vi.fn(async (_audio: Buffer, _name: string, options: any) => {
+      options.onSpeechPrepared?.({ speechEndSample: 5 * 16000 });
+      return Buffer.from("wav");
+    });
+
+    await manager.transcribe(Buffer.from("audio"), { language: "en" });
+
+    expect(asked(manager)).toEqual([
+      expect.objectContaining({ wantSegments: true, languageProbabilities: false }),
+    ]);
+  });
+
   it("keeps them while a spoken language may still be snapped to, then skips them", async () => {
     const manager = buildManager(2);
 
