@@ -1,3 +1,5 @@
+import { keepsEngineCasing, ordinaryWordsFor } from "./ordinaryWords";
+
 const DEFAULT_MAX_CANDIDATES = 400;
 const MAX_LEARNED_CORRECTION_PAIRS = 8;
 const MAX_LEARNING_TOKEN_COUNT = 160;
@@ -177,13 +179,32 @@ const inferSpanCorrectionPairs = (insertedText, correctedText) => {
 /**
  * Snap phrases in a transcript to known identifiers (dictionary + correction memory).
  *
+ * Which saved words snap (#154):
+ * - A plain name ("Søren") capitalises the same word dictated in lower case,
+ *   unless that word is an ordinary word in a language the user dictates in
+ *   (`languages`, see ordinaryWords.js). Then the engine's own casing stands:
+ *   "hans bil" stays as dictated with `Hans` saved, and a "Hans" the engine
+ *   capitalised stays "Hans".
+ * - An all-caps word ("IT", "US") follows the same rule: "it is late" stays
+ *   as dictated with `IT` saved.
+ * - A word with an inner capital, a digit, punctuation or several spoken words
+ *   ("OpenCode", "user_id", "HTTPServer") always snaps, even when its spoken
+ *   form is ordinary words ("open code"): the user saved it to get exactly
+ *   that spelling. This is a decision, not an oversight.
+ * - Confirmed correction pairs (spelling repairs) apply first, unchanged.
+ *
  * Privacy model: runs fully local.
+ *
+ * @param {object} options
+ * @param {string[]} [options.languages] ISO 639-1 codes the user dictates in;
+ *   empty or missing means every built-in ordinary-word list applies.
  */
 export function snapTranscript({
   transcript,
   dictionaryWords = [],
   corrections = [],
   maxCandidates = DEFAULT_MAX_CANDIDATES,
+  languages = [],
 }) {
   const original = typeof transcript === "string" ? transcript : "";
   if (!original.trim()) return original;
@@ -211,6 +232,7 @@ export function snapTranscript({
     output = output.replace(re, () => target);
   }
 
+  const ordinaryWords = ordinaryWordsFor(languages);
   const candidates = (dictionaryWords || [])
     .filter(looksLikeIdentifier)
     .slice(0, maxCandidates)
@@ -218,7 +240,9 @@ export function snapTranscript({
       word,
       spoken: splitIdentifierToSpoken(word),
     }))
-    .filter((c) => c.spoken && c.spoken.length >= 2);
+    .filter((c) => c.spoken && c.spoken.length >= 2)
+    // A plain name that is also an ordinary word keeps the engine's casing.
+    .filter((c) => !keepsEngineCasing(c.word, ordinaryWords));
 
   if (candidates.length === 0) return output;
 

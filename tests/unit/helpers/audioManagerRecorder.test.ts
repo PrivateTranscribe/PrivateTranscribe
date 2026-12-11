@@ -1032,4 +1032,30 @@ describe("AudioManager recorder lifecycle", () => {
     expect(startSegment).toHaveBeenCalledTimes(2);
     expect(manager.audioChunks).toHaveLength(2);
   });
+
+  it("marks only the segment that ends the dictation as its final chunk", () => {
+    const manager = new AudioManager();
+    manager.longSession = { ...manager.createLongSessionState(), active: true };
+    const enqueue = vi.spyOn(manager, "enqueueLongSessionChunk").mockImplementation(() => {});
+    vi.spyOn(manager, "startLongSessionSegmentCapture").mockReturnValue(true);
+    const segment = (restartAfterStop: boolean) => ({
+      recorder: { mimeType: "audio/webm" },
+      chunks: [new Blob(["audio"], { type: "audio/webm" })],
+      startedAt: Date.now(),
+      rotateTimer: null,
+      stopWatchdog: null,
+      discard: false,
+      restartAfterStop,
+      stopResolvers: [],
+      finished: false,
+    });
+
+    // Rotated at a pause, so another segment follows.
+    manager.finishLongSessionSegment(segment(true));
+    // Stopped with the recording.
+    manager.finishLongSessionSegment(segment(false));
+
+    expect(enqueue.mock.calls[0][2]).toMatchObject({ finalChunk: false });
+    expect(enqueue.mock.calls[1][2]).toMatchObject({ finalChunk: true });
+  });
 });

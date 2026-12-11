@@ -71,12 +71,203 @@ function readableSpans(value) {
   return spans;
 }
 
+/**
+ * Kokoro reads at most 510 phoneme ids per utterance and silently drops the
+ * rest, and past that it also gives no word timings. A sentence is cut into
+ * pieces whose estimated id count stays under this budget.
+ *
+ * The estimate prices each part of the text at the most it was measured to
+ * cost with the shipped tokenizer and the default voice (2026-12-11), so the
+ * real count stays below the estimate. Ordinary English costs about 1.05 ids
+ * per character, so plain sentences up to about 400 characters stay whole.
+ */
+const MAX_ESTIMATED_IDS = 470;
+const CLAUSE_PUNCTUATION = new Set([",", ";", ":", "—", "–"]);
+
+/**
+ * Ids of the dearest whole number of each length, by digit count. A plain
+ * four-digit number is read as a year ("1066" is 29 ids, "2016" is 16), the
+ * others digit group by digit group ("777" is 32, "777777777777" is 159).
+ */
+const INTEGER_IDS = [0, 5, 14, 32, 30, 57, 75, 90, 99, 117, 132, 141, 159];
+const IDS_PER_LONG_DIGIT = 14;
+/** Each digit after a decimal point is read alone ("0.005" is 35 ids). */
+const POINT_IDS = 5;
+const DECIMAL_DIGIT_IDS = 9;
+const NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?/y;
+const CAPITALS = /[A-Z]+/y;
+const TOKEN = /[A-Za-z0-9]+/y;
+/** Spaces a cut may use. A no-break space asks to keep its neighbours together. */
+const BREAKING_SPACE = /[ \t\r\n]/;
+/** Signs read as part of the number before them: "5 %" is not cut. */
+const UNIT_SIGN = /[%‰°€$£¥]/;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+function numberIds(number, amount) {
+  const [whole, fraction = ""] = number.split(".");
+  const digits = whole.replace(/,/g, "").length;
+  // An amount ("$1323") is read in thousands and hundreds, never as a year.
+  let ids =
+    amount || whole.includes(",") || digits >= INTEGER_IDS.length
+      ? IDS_PER_LONG_DIGIT * digits
+      : INTEGER_IDS[digits];
+  if (fraction) ids += POINT_IDS + DECIMAL_DIGIT_IDS * fraction.length;
+  return ids;
+}
+
+/**
+ * A run of capitals of five or more letters with a vowel is read as a word
+ * ("WORLD" is 5 ids, "INTERNATIONAL" 12). Shorter runs, and runs without a
+ * vowel, are spelled out letter by letter ("HTML" is 14, "XKCDQ" 20).
+ */
+function capitalsIds(run) {
+  if (run.length === 1) return 1.2;
+  if (run.length >= 5 && /[AEIOUY]/.test(run)) return 1.2 * run.length;
+  return 4 * run.length;
+}
+
+function charIds(ch) {
+  if (/\s/.test(ch)) return 1;
+  if (/\p{L}/u.test(ch)) return 1.2;
+  // Punctuation, typographic quotes, dashes and the ellipsis included.
+  if (/[\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}.,;:!?'"…]/u.test(ch)) return 1;
+  // $ % & / @ # + = and symbols such as £ © ² are read as words.
+  return 9;
+}
+
+const SPELLED_LETTER_IDS = 4;
+const SPELLED_DIGIT_IDS = 13;
+
+/** The run of letters and digits starting at `i`, or "" when `i` is inside one. */
+function tokenAt(text, i) {
+  if (i > 0 && /[A-Za-z0-9]/.test(text[i - 1])) return "";
+  TOKEN.lastIndex = i;
+  return TOKEN.exec(text)?.[0] ?? "";
+}
+
+/** prefix[k] is the estimated ids of text.slice(0, k), computed in one pass. */
+function prefixIds(text) {
+  const prefix = new Float64Array(text.length + 1);
+  let i = 0;
+  while (i < text.length) {
+    let end = i + 1;
+    let ids;
+    const token = tokenAt(text, i);
+    if (token && /\d/.test(token) && /[A-Za-z]/.test(token)) {
+      // Letters and digits mixed ("41d1d4bd", "0x8007") are spelled out.
+      end = i + token.length;
+      ids = SPELLED_LETTER_IDS * token.replace(/\d/g, "").length;
+      ids += SPELLED_DIGIT_IDS * token.replace(/\D/g, "").length;
+    } else if (/\d/.test(text[i])) {
+      NUMBER.lastIndex = i;
+      const number = NUMBER.exec(text)[0];
+      end = i + number.length;
+      ids = numberIds(number, /[$£€¥]/.test(text[i - 1] ?? ""));
+    } else if (/[A-Z]/.test(text[i])) {
+      CAPITALS.lastIndex = i;
+      const run = CAPITALS.exec(text)[0];
+      end = i + run.length;
+      ids = capitalsIds(run);
+    } else {
+      ids = charIds(text[i]);
+    }
+    for (let k = i; k < end; k++) prefix[k + 1] = prefix[i] + (ids * (k + 1 - i)) / (end - i);
+    i = end;
+  }
+  return prefix;
+}
+
+function estimateIds(text) {
+  return prefixIds(text)[text.length];
+}
+
+/**
+ * How good a cut at the space starting at `i` is: 0 after clause punctuation,
+ * 1 at a plain space, 2 between two numbers, -1 never (inside "1 000", or
+ * between a number and its unit sign).
+ */
+function cutRank(text, i) {
+  const before = text[i - 1];
+  let after = i;
+  while (after < text.length && /\s/.test(text[after])) after++;
+  const next = text[after] ?? "";
+  if (/\d/.test(before)) {
+    // "5 %" stays together; "$12 $13" may part, as a sign before a digit
+    // starts the next amount.
+    if (UNIT_SIGN.test(next) && !/\d/.test(text[after + 1] ?? "")) return -1;
+    if (/(?:^|\D)\d{1,3}$/.test(text.slice(Math.max(0, i - 4), i))) {
+      if (/^\d{3}(?!\d)/.test(text.slice(after, after + 4))) return -1;
+    }
+    if (/\d/.test(next)) return 2;
+  }
+  return CLAUSE_PUNCTUATION.has(before) ? 0 : 1;
+}
+
+/** Where to cut when no ranked space fits: the last space, else a word edge. */
+function fallbackCut(text, start, limit) {
+  for (let i = limit; i > start; i--) {
+    if (/\s/.test(text[i]) && !/\s/.test(text[i - 1])) return i;
+  }
+  for (let i = limit; i > start; i--) {
+    if (WORD_CHAR.test(text[i - 1] ?? "") !== WORD_CHAR.test(text[i] ?? "")) return i;
+  }
+  // Text with no space or word edge under the budget, such as a long run of
+  // CJK, is cut at the budget itself, never between a surrogate pair.
+  let cut = Math.max(limit, start + 1);
+  if (cut > start + 1 && /[\uD800-\uDBFF]/.test(text[cut - 1])) cut--;
+  return cut;
+}
+
+/**
+ * Cut one sentence into pieces Kokoro can read whole. Each piece is a verbatim
+ * stretch of the sentence, so word offsets and the highlight's text search
+ * work on it unchanged. Cuts go at clause punctuation, then at a space, then
+ * between two numbers, never inside "1 000" or a word, and the pieces are
+ * balanced so the last one is not a stub.
+ */
+function splitLongSentence(sentence) {
+  const prefix = prefixIds(sentence);
+  const n = sentence.length;
+  const pieces = [];
+  let start = 0;
+  while (prefix[n] - prefix[start] > MAX_ESTIMATED_IDS) {
+    const base = prefix[start];
+    const total = prefix[n] - base;
+    const target = total / Math.ceil(total / MAX_ESTIMATED_IDS);
+    let limit = start;
+    while (limit < n && prefix[limit + 1] - base <= MAX_ESTIMATED_IDS) limit++;
+
+    const best = [null, null, null];
+    for (let i = start + 1; i <= limit && i < n; i++) {
+      if (!BREAKING_SPACE.test(sentence[i]) || /\s/.test(sentence[i - 1])) continue;
+      let rank = cutRank(sentence, i);
+      if (rank < 0) continue;
+      const cost = prefix[i] - base;
+      // A cut near the start would leave a stub, so there a comma counts as a
+      // plain space and a plain space competes with the gaps between numbers.
+      if (rank < 2 && cost < target * 0.6) rank++;
+      const distance = Math.abs(cost - target);
+      if (!best[rank] || distance < best[rank].distance) best[rank] = { at: i, distance };
+    }
+    const cut = (best[0] ?? best[1] ?? best[2])?.at ?? fallbackCut(sentence, start, limit);
+    const piece = sentence.slice(start, cut).trimEnd();
+    if (piece) pieces.push(piece);
+    start = cut;
+    while (start < n && /\s/.test(sentence[start])) start++;
+  }
+  const rest = sentence.slice(start);
+  if (rest) pieces.push(rest);
+  return pieces;
+}
+
 async function splitReadableText(text, split) {
   const sentences = [];
   // Split each retained span separately. Joining across removed code would
   // create a sentence that does not exist anywhere in the source document.
-  for (const span of readableSpans(text)) sentences.push(...(await split(span)));
+  for (const span of readableSpans(text)) {
+    for (const sentence of await split(span)) sentences.push(...splitLongSentence(sentence));
+  }
   return sentences;
 }
 
-module.exports = { readableSpans, splitReadableText };
+module.exports = { readableSpans, splitReadableText, splitLongSentence, estimateIds };

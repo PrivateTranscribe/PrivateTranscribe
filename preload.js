@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getOverlaySnapToTaskbar: () => ipcRenderer.invoke("get-overlay-snap-to-taskbar"),
   notifyDictationCompleted: () => ipcRenderer.invoke("notify-dictation-completed"),
   openControlPanel: (destination) => ipcRenderer.invoke("open-control-panel", destination),
+  isControlPanelShown: () => ipcRenderer.invoke("is-control-panel-shown"),
+  onControlPanelShown: registerListener("control-panel-shown", (callback) => () => callback()),
   onControlPanelNavigate: registerListener(
     "control-panel-navigate",
     (callback) => (_event, destination) => callback(destination)
