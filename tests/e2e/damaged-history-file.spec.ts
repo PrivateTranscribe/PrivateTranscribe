@@ -82,6 +82,15 @@ test("a truncated history file is moved aside and dictation still works", async 
   const notice = panel.getByTestId("history-recovery-notice");
   await expect(notice.getByText("History started fresh", { exact: true })).toBeVisible();
   await expect(notice.getByText(path.join(userDataDir, copies[0]), { exact: true })).toBeVisible();
+  // It says what else started empty, that the dictionary is kept, and that the
+  // saved file, which still holds old transcripts, is the user's to delete.
+  await expect(notice.getByText("your dictionary is kept", { exact: false })).toBeVisible();
+  await expect(
+    notice.getByText("Correction Memory and Action Engine actions start empty", { exact: false })
+  ).toBeVisible();
+  await expect(
+    notice.getByText("Clear history does not remove it", { exact: false })
+  ).toBeVisible();
   const shots = evidenceDir("damaged-history-file");
   fs.mkdirSync(shots, { recursive: true });
   await panel.screenshot({ path: path.join(shots, "history-recovery-notice.png") });

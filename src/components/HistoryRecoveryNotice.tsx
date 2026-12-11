@@ -46,11 +46,16 @@ export default function HistoryRecoveryNotice() {
           {notice.savedPath ? (
             <>
               <p>
-                The history file could not be opened, so PrivateTranscribe moved it aside and
-                started a new one. Dictation works as before. Everything the old file held is still
-                in it:
+                PrivateTranscribe could not open its history file, so it moved the file aside and
+                started a new one. Dictation works as before and your dictionary is kept. History,
+                stats, Correction Memory and Action Engine actions start empty. The old ones are
+                still in the saved file:
               </p>
               <p className="mt-2 font-mono text-xs break-all select-text">{notice.savedPath}</p>
+              <p className="mt-2">
+                You can delete that file when you no longer need it. It holds your old transcripts,
+                and Clear history does not remove it.
+              </p>
             </>
           ) : (
             <p>

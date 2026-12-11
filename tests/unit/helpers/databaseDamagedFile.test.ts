@@ -194,6 +194,40 @@ describe("a damaged history file at startup", () => {
     }
   );
 
+  // A lock is not damage: another program holding the file must never make a
+  // healthy history vanish into a saved copy.
+  test("a file another connection holds locked stays where it is", () => {
+    seedHistory();
+    const holder = new RealDatabase(dbFile());
+    holder.exec("BEGIN EXCLUSIVE");
+    try {
+      expect(() => start()).toThrow(/locked|busy/i);
+      expect(savedCopies()).toEqual([]);
+      expect(fs.existsSync(path.join(userData, "history-recovery-notice.json"))).toBe(false);
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    const manager = start();
+    expect(manager.getTranscriptions()).toHaveLength(1);
+  }, 20_000);
+
+  test("a read-only file stays where it is", () => {
+    seedHistory();
+    // A fresh profile has no streak date for an old row, so the start writes.
+    const raw = new RealDatabase(dbFile());
+    raw.exec("DELETE FROM streak_activity");
+    raw.close();
+    fs.chmodSync(dbFile(), 0o444);
+    try {
+      expect(() => start()).toThrow(/readonly|read-only/i);
+      expect(savedCopies()).toEqual([]);
+      expect(fs.existsSync(dbFile())).toBe(true);
+    } finally {
+      fs.chmodSync(dbFile(), 0o644);
+    }
+  });
+
   test("a healthy history opens with no notice", () => {
     seedHistory();
     const manager = start();

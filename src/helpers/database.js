@@ -107,6 +107,8 @@ class DatabaseManager {
     } catch (error) {
       if (!isDamagedDatabaseError(error)) {
         console.error("Database initialization failed:", error.message);
+        // Let go of the file, so nothing else finds it held open.
+        this._closeQuietly();
         throw error;
       }
       console.error(`History database is damaged (${error.code}): ${error.message}`);
