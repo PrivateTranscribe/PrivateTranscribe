@@ -1,12 +1,46 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 - 2026-12-11
+
+### Added
+
+- With debug logging on, each dictation writes one line with the time of every stage from key release to paste, and the app logs how long after launch the program that watches your dictation key is ready. The line holds durations only, never what you said.
+
+### Changed
+
+- Your text is ready sooner after you release the dictation key. On a 6-second dictation with local Whisper Large on an NVIDIA graphics card, the time from releasing the key until the text is ready to paste went from about 850 ms to about 460 ms, and from about 680 ms to about 310 ms with the language set. The app no longer waits a fixed quarter of a second for the recorder after you release the key, and it gets speech detection ready while you talk.
+- The program that watches your dictation key is ready about 0.7 seconds after the app starts, instead of about 3.6 seconds, as a median of five starts.
+- Lowering other apps' volume when you start dictating, and restoring it when you stop, is near instant. It now takes about 13 ms and 10 ms, down from about 400 ms, as a median of ten runs. The first time after the app starts, or after three minutes without it, lowering still takes about 375 ms.
+- While the dictation overlay is snoozed or hidden, the app no longer checks the mouse 20 times a second.
+- The app watches for voice calls only while "Mute my voice call while dictating" is on. Turning the setting on or off takes effect at once.
+- The app runs on Electron 45.6.0, up from 45.2.1.
 
 ### Fixed
 
-- When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
+- AI cleanup works again for anyone who picked GPT-5 Mini, GPT-5 Nano or GPT-4.1 Nano, which OpenAI has shut down. When the app starts, or imports a settings backup, it moves a saved choice of one of them to GPT-6 Luna, the cheapest OpenAI model in the list. Before, every dictation was pasted without cleanup after the cleanup failed, until you picked another model yourself. A custom endpoint keeps its model. The three models are gone from the list, which now offers GPT-6 Luna and GPT-6.1 Terra.
+- The OpenAI models that shut down next are moved for you on their dates, even while the app keeps running. Whisper, GPT-4o Transcribe and GPT-4o Mini Transcribe move to GPT Transcribe on 26 February 2027. GPT Transcribe costs more a minute than GPT-4o Mini Transcribe, and OpenAI offers nothing cheaper. Each model leaves the list on its date.
+- When the app moves a saved model, the Control Panel says so once, the next time it is on screen, with the old model, the new one and where to pick another.
+- Locking the PC during a hands-free dictation ends it, and its text goes to History and the clipboard without being pasted. After you unlock, a notice says where the text is. Before, the recording kept going through the lock.
+- Locking the PC while you hold the dictation key, or a Windows security prompt that opens while you hold it, ends the dictation with nothing pasted. Before, the key release never reached the app, so the recording could keep going after you unlocked.
+- If Windows stops sending keys to the app, or the program that watches your dictation key stops answering, the app notices and restores it within a few seconds. Before, the dictation key could stop working without a word until the app was restarted.
+- A dictation that only picked up breath or room noise no longer goes to AI cleanup. The speech engine can hear such noise as a stock phrase like "Thank you.", which the app drops. Before, cleanup could reword the phrase so the app no longer knew it, and it was pasted. A cloud cleanup model was also paid for a dictation that was then dropped.
 - Local Whisper no longer ends a dictation with a subtitle credit it wrote over the silence after you stopped talking, such as "Danske tekster af Nicolai Winther" or "Subtitles by the Amara.org community". A credit line Whisper is known to invent is removed from the end, and another credit-shaped line goes only when Whisper placed it after the detected end of speech. A sentence you say that only looks like a credit, such as "Transcribed by Sarah Jensen", stays. The AI cleanup prompt also asks for a known credit to be removed. A dictation that starts with a credit and goes on with real speech is no longer thrown away whole.
 - A dictation that only opens like a subtitle credit, such as "Subtitles by Friday would be great.", is no longer thrown away. The app now drops a dictation as an invented credit only when every sentence of it is a credit line Whisper is known to write, with any engine.
+- Saved names that are also everyday words, such as Hans or Will, no longer change normal sentences in your dictations.
+- General settings no longer pushes the GPU engine download on a PC whose graphics card is not NVIDIA, and "GPU transcription restored" appears only when dictation really runs on the graphics card again.
+- When the GPU engine starts but finds no graphics card it can use, the app says once per session that dictation runs on the CPU.
+- Stopping Read Aloud while it still shows that it is preparing now stops it. Before, the reading started anyway a moment later. A second reading started while the first was still preparing also no longer loses to the first one.
+- Skipping to the next or previous sentence in Read Aloud while it shows "Preparing" plays the sentence you skipped to. Before, the reading stayed on "Preparing" until you pressed Play.
+- Skipping forward several times in Read Aloud and then back plays the sentence you went back to straight away, also while the voice is still loading. Before, it waited for the sentences you skipped past.
+- Read Aloud reads every sentence to its end, with its words highlighted. Before, a sentence of more than about 480 characters, or a shorter one full of numbers, abbreviations such as "km" or "api", or text in another language or script, could stop partway and lose its word highlight. A sentence too long to read in one go is now read in parts, split at a comma or a space, with no extra pause where it is split.
+- Pressing Play/Pause while Read Aloud prepares a new text no longer starts the previous text again. Before, the old text could start playing, and one of its sentences could later play in place of a sentence from the new text.
+- Read Aloud frees the memory of a reading when it ends or is stopped, and keeps only the last few sentences while it reads. Before, a finished reading kept all its audio until the next one started, about 58 MB for 10 minutes of reading.
+- When Read Aloud cannot find the sentence it reads in the app you read from, it looks for it less and less often, and not at all while the reading is paused. Before, it looked again every 50 ms for as long as the reading lasted.
+- When AI cleanup through Claude Code fails, the app shows Claude Code's own reason. Before, "Try cleanup" said only "exit code 1", and a dictation's notice said "Claude Code returned an error" even when Claude Code was not signed in. A Claude Code usage limit now has its own notice.
+
+### Security
+
+- The app checks the GPU engine before it runs it. The download must match a known fingerprint, and the engine's own files must be signed by Julsgaard Products, with the Visual C++ runtime beside them signed by Microsoft. Until the check passes, dictation runs on the CPU. An engine that is not signed shows "Not verified" on the GPU engine card in Settings, and a reinstall clears it. When Windows cannot finish the check, the app tries again later, and when the PC does not allow PowerShell to run, the card shows "Check blocked" and says an administrator can allow it. Before, the app ran whatever engine the download server sent.
 
 ## 0.27.0 - 2026-12-06
 
