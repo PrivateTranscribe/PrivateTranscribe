@@ -21,6 +21,7 @@ vi.mock("../../../src/utils/languageCompat", () => ({
 }));
 
 import AudioManager, { MISSING_SECTION_MARKER } from "../../../src/helpers/audioManager";
+import logger from "../../../src/utils/logger";
 
 const makeStream = () => ({
   active: true,
@@ -332,6 +333,168 @@ describe("AudioManager recorder lifecycle", () => {
     await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
   });
 
+  // Electron 45 delivers the requested blob and the stop's empty flush before
+  // the stop event (measured 11 Dec 2026). Then nothing is left to wait for.
+  it("goes on at once when the final data arrived before the stop event", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
+  });
+
+  it("goes on as soon as the last late data event arrives", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["middle "], { type: "audio/webm" }) });
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(processAudio).not.toHaveBeenCalled();
+
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    await stopPromise;
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe(
+      "first chunk middle final tail"
+    );
+  });
+
+  it("waits 250 ms at most when the final data never arrives", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk"], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(processAudio).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await stopPromise;
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk");
+  });
+
+  it("logs the wait only when it hits the cap", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const capLines = () =>
+      warn.mock.calls.filter(([message]) => message === "Recorder final data wait hit its cap");
+    const manager = new AudioManager();
+    vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    let recorder = MockMediaRecorder.instances[0];
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+    expect(capLines()).toHaveLength(0);
+
+    const capped = new AudioManager();
+    vi.spyOn(capped, "processAudio").mockResolvedValue(undefined as never);
+    const firstNew = MockMediaRecorder.instances.length;
+    await capped.startRecording();
+    recorder = MockMediaRecorder.instances[firstNew];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk"], { type: "audio/webm" }) });
+    await vi.advanceTimersByTimeAsync(500);
+    capped.stopRecording();
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(250);
+    await stopPromise;
+    expect(capLines()).toEqual([
+      ["Recorder final data wait hit its cap", { waitedMs: 250 }, "audio"],
+    ]);
+    warn.mockRestore();
+  });
+
+  it("keeps a timeslice blob delivered after the stop request, and the flush after it", async () => {
+    const manager = new AudioManager();
+    // Four blobs would otherwise count as a long session's worth of audio.
+    manager.longSessionPromotionMs = Number.POSITIVE_INFINITY;
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    // A timeslice blob queued before the stop, then the requested one, then
+    // the stop's flush: all before the stop event, as the spec orders them.
+    recorder.ondataavailable?.({ data: new Blob(["timeslice "], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob(["requested "], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob(["flush"], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe(
+      "first timeslice requested flush"
+    );
+  });
+
+  it("does not count another recording's stop events", async () => {
+    const manager: any = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.ondataavailable?.({ data: new Blob(["first"], { type: "audio/webm" }) });
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    // Counts left by an older recording, already complete.
+    manager.recorderStopData = { sessionId: -1, expected: 1, seen: 1, notify: null };
+
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(processAudio).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await stopPromise;
+    expect(processAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for one event when the recorder cannot requestData", async () => {
+    const manager = new AudioManager();
+    const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    recorder.requestData.mockImplementation(() => {
+      throw new Error("not supported");
+    });
+    recorder.ondataavailable?.({ data: new Blob(["first chunk "], { type: "audio/webm" }) });
+
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["final tail"], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+
+    expect(processAudio).toHaveBeenCalledTimes(1);
+    await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk final tail");
+  });
+
   it("preserves transcription stream events split inside the data prefix", async () => {
     const manager = new AudioManager();
     const encoder = new TextEncoder();
@@ -422,7 +585,8 @@ describe("AudioManager recorder lifecycle", () => {
 
     manager.stopRecording();
     const stopPromise = recorder.onstop?.();
-    await vi.advanceTimersByTimeAsync(250);
+    // No final data events here, so the 250 ms cap, then the long session's 250 ms.
+    await vi.advanceTimersByTimeAsync(500);
     const segmentRecorder = MockMediaRecorder.instances[2];
     segmentRecorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
     await segmentRecorder.onstop?.();
@@ -451,6 +615,50 @@ describe("AudioManager recorder lifecycle", () => {
       },
     });
     expect(manager.getState().longSession.active).toBe(false);
+  });
+
+  it("keeps a long session's segment recorder running 250 ms past the key release", async () => {
+    const manager = new AudioManager();
+    manager.longSessionPromotionMs = 60_000;
+    vi.spyOn(manager, "runTranscription").mockImplementation(async (_blob, metadata: any) => ({
+      result: { success: true, text: `chunk-${metadata.chunkIndex}`, source: "openai", timings: {} },
+      useLocalWhisper: false,
+      localProvider: "whisper",
+      activeModel: "gpt-transcribe",
+    }));
+    vi.spyOn(manager, "processTranscription").mockImplementation(async (text) => text);
+    manager.setCallbacks({
+      onStateChange: vi.fn(),
+      onError: vi.fn(),
+      onTranscriptionComplete: vi.fn(),
+    });
+
+    await manager.startRecording();
+    const recorder = MockMediaRecorder.instances[0];
+    await vi.advanceTimersByTimeAsync(60_000);
+    recorder.ondataavailable?.({ data: new Blob(["first"], { type: "audio/webm" }) });
+    const initialSegmentRecorder = MockMediaRecorder.instances[1];
+    initialSegmentRecorder.ondataavailable?.({
+      data: new Blob(["continuous first"], { type: "audio/webm" }),
+    });
+    await initialSegmentRecorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.getState().longSession.active).toBe(true);
+    const segmentRecorder = MockMediaRecorder.instances[2];
+
+    // The main recorder's data is all in before its stop event.
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["main tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(segmentRecorder.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(segmentRecorder.stop).toHaveBeenCalledTimes(1);
+
+    segmentRecorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
+    await segmentRecorder.onstop?.();
+    await stopPromise;
   });
 
   it("never queues primary-recorder fragments once a long session is running", async () => {
