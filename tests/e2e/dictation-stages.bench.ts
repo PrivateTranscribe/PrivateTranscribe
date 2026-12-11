@@ -1,6 +1,5 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -50,13 +49,20 @@ const LANGUAGE = env.PT_BENCH_LANGUAGE || "auto";
 const OUT = env.PT_BENCH_OUT || path.join(os.tmpdir(), "pt-stage-bench.json");
 // Another program may use the GPU up to this much SM load before a run waits.
 const GPU_BUSY_PERCENT = Number(env.PT_BENCH_GPU_BUSY || 10);
-// A run starts once the whole machine's CPU load stayed at or under this for
-// QUIET_SECONDS.
-const CPU_BUSY_PERCENT = Number(env.PT_BENCH_CPU_BUSY || 25);
-// A run is thrown away when other programs used more CPU than this between key
+// A run starts once other programs, outside the app and outside Windows' own
+// background work (WINDOWS_BACKGROUND), used at most this share of the whole
+// machine's CPU in each of QUIET_SECONDS seconds.
+const CPU_BUSY_PERCENT = Number(env.PT_BENCH_CPU_BUSY || 10);
+// A run is set aside when those programs used more than this between key
 // release and paste.
 const CPU_DISTURBED_PERCENT = Number(env.PT_BENCH_CPU_DISTURBED || CPU_BUSY_PERCENT);
+// A run is also set aside when Windows' own background processes
+// (WINDOWS_BACKGROUND) used more than this between key release and paste: the
+// run was disturbed, whoever made Windows that busy.
+const WINDOWS_DISTURBED_PERCENT = Number(env.PT_BENCH_WINDOWS_DISTURBED || 10);
 const QUIET_SECONDS = 3;
+// The length of the CPU sample the script takes before it measures.
+const SAMPLE_SECONDS = Number(env.PT_BENCH_SAMPLE_SECONDS || 60);
 // One wait for a quiet machine gives up after this long instead of measuring.
 const MAX_WAIT_MS = Number(env.PT_BENCH_MAX_WAIT_MS || 20 * 60_000);
 const MAX_DISCARDS = 10;
@@ -70,8 +76,6 @@ const LOG_LEVEL = env.PT_BENCH_LOG_LEVEL || "debug";
 const STAGE_LINES = LOG_LEVEL === "debug" && !TEXT_ONLY;
 // The text every measured run must paste, pinned from an earlier clean run.
 const EXPECT_TEXT = env.PT_BENCH_EXPECT_TEXT || "";
-
-const execFileAsync = promisify(execFile);
 
 type StageLine = Record<string, number | string | null>;
 
@@ -133,66 +137,160 @@ async function sampleGpuDuring<T>(
   };
 }
 
-/** Whole-machine CPU load in percent over `ms`. */
-async function cpuLoad(ms: number): Promise<number> {
-  const snap = () =>
-    os.cpus().reduce(
-      (acc, cpu) => {
-        const total = Object.values(cpu.times).reduce((sum, value) => sum + value, 0);
-        return { idle: acc.idle + cpu.times.idle, total: acc.total + total };
-      },
-      { idle: 0, total: 0 }
-    );
-  const a = snap();
-  await new Promise((resolve) => setTimeout(resolve, ms));
-  const b = snap();
-  const total = b.total - a.total;
-  return total > 0 ? Math.round((1 - (b.idle - a.idle) / total) * 100) : 0;
+type MachineTimes = { idle: number; total: number };
+
+/** Whole-machine CPU times, summed over every logical CPU. */
+function machineTimes(): MachineTimes {
+  return os.cpus().reduce(
+    (acc, cpu) => {
+      const total = Object.values(cpu.times).reduce((sum, value) => sum + value, 0);
+      return { idle: acc.idle + cpu.times.idle, total: acc.total + total };
+    },
+    { idle: 0, total: 0 }
+  );
 }
 
-/** The highest whole-machine CPU load over QUIET_SECONDS one-second samples. */
-async function quietCpu(): Promise<number> {
-  let highest = 0;
-  for (let second = 0; second < QUIET_SECONDS; second += 1) {
-    highest = Math.max(highest, await cpuLoad(1000));
-  }
-  return highest;
+/** Whole-machine CPU load in percent between two readings. */
+function machinePercent(before: MachineTimes, after: MachineTimes): number {
+  const total = after.total - before.total;
+  return total > 0 ? Math.round((1 - (after.idle - before.idle) / total) * 100) : 0;
 }
-
-type ProcessCpu = Map<number, { parent: number; name: string; cpuMs: number }>;
 
 /**
- * CPU time so far of every process on the machine, from one CIM query, and
- * when it was read: the middle of the half second the query takes. It runs
- * without blocking, so it can go while the app records.
+ * Windows' own background work. It runs whatever else does, so its CPU is
+ * printed for every run but neither makes a run wait nor sets it aside.
+ * WmiPrvSE.exe answers this benchmark's own process queries, and dwm.exe and
+ * audiodg.exe draw the overlay and carry the microphone, so part of their
+ * load is the app's.
  */
-async function processCpu(): Promise<{ processes: ProcessCpu; at: number; doneAt: number }> {
-  const processes: ProcessCpu = new Map();
-  const startedAt = Date.now();
-  if (process.platform !== "win32") return { processes, at: startedAt, doneAt: startedAt };
-  const { stdout } = await execFileAsync(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId),$($_.ParentProcessId),$([uint64]$_.KernelModeTime + [uint64]$_.UserModeTime),$($_.Name)" }',
-    ],
-    { encoding: "utf8", windowsHide: true, timeout: 30_000 }
-  );
-  for (const line of stdout.split(/\r?\n/)) {
-    const [pid, parent, time, ...name] = line.split(",");
-    // Process 0 is the idle process: its time is idle time.
-    if (!Number(pid)) continue;
-    // Kernel and user time come in 100 ns units.
-    processes.set(Number(pid), {
-      parent: Number(parent),
-      name: name.join(","),
-      cpuMs: Number(time) / 1e4,
+const WINDOWS_BACKGROUND_INFO: Record<string, string> = {
+  System: "Windows kernel",
+  Registry: "registry store",
+  "Memory Compression": "compresses memory under pressure",
+  "Secure System": "virtualisation-based security",
+  "smss.exe": "session manager",
+  "csrss.exe": "Windows client/server runtime",
+  "wininit.exe": "Windows start-up",
+  "winlogon.exe": "sign-in",
+  "services.exe": "service control manager",
+  "lsass.exe": "local security authority",
+  "LsaIso.exe": "isolated credential guard",
+  "svchost.exe": "host for Windows services",
+  "MsMpEng.exe": "Defender antivirus engine",
+  "MpDefenderCoreService.exe": "Defender core service",
+  "NisSrv.exe": "Defender network inspection",
+  "SecurityHealthService.exe": "Windows Security health",
+  "DefenderAiPlatformHost.exe": "Defender platform host",
+  "SearchIndexer.exe": "Windows Search indexer",
+  "SearchProtocolHost.exe": "Windows Search",
+  "SearchFilterHost.exe": "Windows Search",
+  "WmiPrvSE.exe": "WMI provider, answers this benchmark's own process queries",
+  "dwm.exe": "desktop compositor, draws the overlay",
+  "audiodg.exe": "audio engine, carries the microphone",
+  "fontdrvhost.exe": "font driver host",
+  "conhost.exe": "console host",
+};
+const WINDOWS_BACKGROUND_NAMES = env.PT_BENCH_WINDOWS_BACKGROUND
+  ? env.PT_BENCH_WINDOWS_BACKGROUND.split(",")
+      .map((name) => name.trim())
+      .filter(Boolean)
+  : Object.keys(WINDOWS_BACKGROUND_INFO);
+const WINDOWS_BACKGROUND = new Set(WINDOWS_BACKGROUND_NAMES.map((name) => name.toLowerCase()));
+
+// Every limit in force, for the rows file and the report header. overrides
+// names the PT_BENCH_* variables that replaced a default, so a run whose
+// limits differ from the frozen defaults says so.
+const LIMITS = {
+  overrides: [
+    "PT_BENCH_GPU_BUSY",
+    "PT_BENCH_CPU_BUSY",
+    "PT_BENCH_CPU_DISTURBED",
+    "PT_BENCH_WINDOWS_DISTURBED",
+    "PT_BENCH_MAX_WAIT_MS",
+    "PT_BENCH_WINDOWS_BACKGROUND",
+  ].filter((name) => env[name]),
+  gpuBusyPercent: GPU_BUSY_PERCENT,
+  cpuBusyPercent: CPU_BUSY_PERCENT,
+  cpuDisturbedPercent: CPU_DISTURBED_PERCENT,
+  windowsDisturbedPercent: WINDOWS_DISTURBED_PERCENT,
+  quietSeconds: QUIET_SECONDS,
+  maxWaitMs: MAX_WAIT_MS,
+  maxDiscards: MAX_DISCARDS,
+  windowsBackground: WINDOWS_BACKGROUND_NAMES.map(
+    (name) => `${name} (${WINDOWS_BACKGROUND_INFO[name] ?? "added by PT_BENCH_WINDOWS_BACKGROUND"})`
+  ),
+};
+
+type ProcessCpu = Map<number, { parent: number; name: string; cpuMs: number }>;
+type CpuSnapshot = { processes: ProcessCpu; at: number; doneAt: number };
+
+/**
+ * Per-process CPU time from one PowerShell that stays open, so a snapshot
+ * takes about 150 ms instead of half a second. CIM, unlike Get-Process, also
+ * reads protected processes such as Defender, svchost and the WSL VM.
+ */
+class CpuSampler {
+  private ps: ChildProcess | null = null;
+  private buffer = "";
+  private waiters: Array<(text: string) => void> = [];
+
+  async start(): Promise<void> {
+    if (process.platform !== "win32") return;
+    this.ps = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "-"],
+      {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "ignore"],
+      }
+    );
+    this.ps.on("error", () => {});
+    this.ps.stdout!.on("data", (data) => {
+      this.buffer += data.toString();
+      let end: number;
+      while ((end = this.buffer.indexOf("\n__END__")) >= 0) {
+        const text = this.buffer.slice(0, end);
+        this.buffer = this.buffer.slice(this.buffer.indexOf("\n", end + 1) + 1);
+        this.waiters.shift()?.(text);
+      }
     });
+    // The first query loads CIM and takes a few seconds.
+    await this.snap();
   }
-  const doneAt = Date.now();
-  return { processes, at: Math.round((startedAt + doneAt) / 2), doneAt };
+
+  /** Every process's CPU time so far, and when it was read: the query's middle. */
+  async snap(): Promise<CpuSnapshot> {
+    const processes: ProcessCpu = new Map();
+    const startedAt = Date.now();
+    if (!this.ps) return { processes, at: startedAt, doneAt: startedAt };
+    const text = await new Promise<string>((resolve) => {
+      this.waiters.push(resolve);
+      this.ps!.stdin!.write(
+        "[Console]::Out.Write(((Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,KernelModeTime,UserModeTime | " +
+          'ForEach-Object { "$($_.ProcessId),$($_.ParentProcessId),$([uint64]$_.KernelModeTime + [uint64]$_.UserModeTime),$($_.Name)" }) -join "`n")); ' +
+          '[Console]::Out.Write("`n__END__`n")\n'
+      );
+    });
+    for (const line of text.split(/\r?\n/)) {
+      const [pid, parent, time, ...name] = line.trim().split(",");
+      // Process 0 is the idle process: its time is idle time.
+      if (!Number(pid)) continue;
+      // Kernel and user time come in 100 ns units.
+      processes.set(Number(pid), {
+        parent: Number(parent),
+        name: name.join(","),
+        cpuMs: Number(time) / 1e4,
+      });
+    }
+    const doneAt = Date.now();
+    return { processes, at: Math.round((startedAt + doneAt) / 2), doneAt };
+  }
+
+  stop(): void {
+    this.ps?.stdin?.end();
+    this.ps?.kill();
+    this.ps = null;
+  }
 }
 
 /**
@@ -226,30 +324,42 @@ function ownProcesses(snapshots: ProcessCpu[], appPid: number): Set<number> {
   return own;
 }
 
+type CpuShare = { other: number; windows: number; top: string[]; windowsTop: string[] };
+
 /**
- * How much CPU other programs used between two snapshots, in percent of the
- * whole machine. A process that started in between counts with all its time.
+ * CPU used between two snapshots by processes outside the app's tree, in
+ * percent of the whole machine: `other` for programs, `windows` for the
+ * WINDOWS_BACKGROUND list. A process that started in between counts with all
+ * its time.
  */
-function otherCpu(
-  before: ProcessCpu,
-  after: ProcessCpu,
-  appPid: number,
-  wallMs: number
-): { percent: number; top: string[] } {
-  const own = ownProcesses([before, after], appPid);
+function cpuBetween(before: CpuSnapshot, after: CpuSnapshot, appPid: number): CpuShare {
+  const own = ownProcesses([before.processes, after.processes], appPid);
   const byName = new Map<string, number>();
-  let used = 0;
-  for (const [pid, info] of after) {
+  const windowsByName = new Map<string, number>();
+  let other = 0;
+  let windows = 0;
+  for (const [pid, info] of after.processes) {
     if (own.has(pid)) continue;
-    const was = before.get(pid);
+    const was = before.processes.get(pid);
     const delta = info.cpuMs - (was && was.name === info.name ? was.cpuMs : 0);
     if (delta <= 0) continue;
-    used += delta;
+    if (WINDOWS_BACKGROUND.has(info.name.toLowerCase())) {
+      windows += delta;
+      windowsByName.set(info.name, (windowsByName.get(info.name) ?? 0) + delta);
+      continue;
+    }
+    other += delta;
     byName.set(info.name, (byName.get(info.name) ?? 0) + delta);
   }
-  const share = (ms: number) => Math.round((ms / (wallMs * os.cpus().length)) * 100);
+  const capacity = Math.max(1, after.at - before.at) * os.cpus().length;
+  const share = (ms: number) => Math.round((ms / capacity) * 100);
   return {
-    percent: share(used),
+    other: share(other),
+    windows: share(windows),
+    windowsTop: [...windowsByName]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, ms]) => `${name} ${share(ms)} %`),
     top: [...byName]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
@@ -257,7 +367,33 @@ function otherCpu(
   };
 }
 
-/** Keep every "Dictation stage timings" line the overlay sends, meta whole. */
+/**
+ * The quiet check before a run: the highest one-second CPU share of other
+ * programs over QUIET_SECONDS, with Windows' share and the whole machine's
+ * load in the same seconds.
+ */
+async function quietCpu(
+  sampler: CpuSampler,
+  appPid: number
+): Promise<{ other: number; windows: number; machine: number; top: string[] }> {
+  const result = { other: 0, windows: 0, machine: 0, top: [] as string[] };
+  let before = await sampler.snap();
+  let times = machineTimes();
+  for (let second = 0; second < QUIET_SECONDS; second += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const after = await sampler.snap();
+    const timesAfter = machineTimes();
+    const share = cpuBetween(before, after, appPid);
+    if (share.other >= result.other) result.top = share.top;
+    result.other = Math.max(result.other, share.other);
+    result.windows = Math.max(result.windows, share.windows);
+    result.machine = Math.max(result.machine, machinePercent(times, timesAfter));
+    before = after;
+    times = timesAfter;
+  }
+  return result;
+}
+
 async function tapStageLines(app: ElectronApplication): Promise<void> {
   await installAppRequire(app);
   await app.evaluate(() => {
@@ -389,19 +525,27 @@ const armDelivery = (app: ElectronApplication) =>
     });
   });
 
-/** When the text arrived, in epoch ms, and the text; null when nothing came. */
+/**
+ * When the text arrived, in epoch ms, and the text; null when nothing came.
+ * A real paste reads the field's text later, in readDelivered.
+ */
 async function waitForDelivery(
   app: ElectronApplication
-): Promise<{ at: number; text: string } | null> {
+): Promise<{ at: number; text?: string } | null> {
   if (!REAL_PASTE) {
     return app.evaluate(() => (globalThis as any).__ptBenchNext);
   }
   const landed = await awaitPasteTarget(app);
   if (!landed) return null;
   if (landed.refused) throw new Error("the paste target lost the focus; stopping");
+  return { at: landed.at! };
+}
+
+async function readDelivered(app: ElectronApplication, delivered: { text?: string }) {
+  if (delivered.text !== undefined) return delivered.text;
   // The field fires input as Ctrl+V lands; give the rest of the text a moment.
   await new Promise((resolve) => setTimeout(resolve, 300));
-  return { at: landed.at!, text: (await readPasteTarget(app)).text };
+  return (await readPasteTarget(app)).text;
 }
 
 const textHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -421,7 +565,9 @@ async function measureClip(
 
   const halo = recordingHalo(overlayWindow);
   const appPid = electronApp.process().pid!;
-  const ownGpuPids = async () => ownProcesses([(await processCpu()).processes], appPid);
+  const sampler = new CpuSampler();
+  await sampler.start();
+  const ownGpuPids = async () => ownProcesses([(await sampler.snap()).processes], appPid);
   const rows: Record<string, unknown>[] = [];
   const discardedRows: Record<string, unknown>[] = [];
   let waitingSince: number | null = null;
@@ -431,12 +577,15 @@ async function measureClip(
   try {
     for (let run = 0; rows.length < RUNS + 1; run += 1) {
       // Wait until neither another program's GPU use nor the CPU load is high.
-      const before = await sampleGpuDuring(ownGpuPids, quietCpu);
+      const before = await sampleGpuDuring(ownGpuPids, () => quietCpu(sampler, appPid));
       const cpuBefore = before.result;
-      if ((!USE_CPU && before.gpu.otherMaxSm > GPU_BUSY_PERCENT) || cpuBefore > CPU_BUSY_PERCENT) {
+      if (
+        (!USE_CPU && before.gpu.otherMaxSm > GPU_BUSY_PERCENT) ||
+        cpuBefore.other > CPU_BUSY_PERCENT
+      ) {
         waitingSince ??= Date.now();
         const waited = Date.now() - waitingSince;
-        const why = `GPU ${before.gpu.otherBusy.join(", ") || "-"} (${before.gpu.otherMaxSm} %), CPU ${cpuBefore} %`;
+        const why = `GPU ${before.gpu.otherBusy.join(", ") || "-"} (${before.gpu.otherMaxSm} %), other programs' CPU ${cpuBefore.other} % (${cpuBefore.top.join(", ") || "-"}), Windows ${cpuBefore.windows} %, whole machine ${cpuBefore.machine} %`;
         if (waited > MAX_WAIT_MS) {
           throw new Error(
             `stopped without measuring: the machine stayed busy for ${Math.round(waited / 60_000)} min (${why})`
@@ -465,44 +614,49 @@ async function measureClip(
       const measured = await sampleGpuDuring(ownGpuPids, async () => {
         await toggleDictation(electronApp);
         await expect(halo).toHaveCount(1, { timeout: 30_000 });
-        // The CPU readings start at key release rather than at the start of
-        // the recording, so a short burst before the paste is not averaged away.
-        // The process snapshot takes about half a second, so it starts a second
-        // before release; a run whose snapshot ran past the release is thrown
-        // away, since the snapshot itself then loaded the timed stretch.
+        // The CPU readings cover key release to paste. Process snapshots run
+        // one after another from 2 s before release (from the start of a
+        // shorter recording) until 0.6 s before it, and the last one done
+        // before release starts the window, so a slow query under load still
+        // leaves one. A snapshot still running at release loaded the timed
+        // stretch, and the run is set aside.
         const recordMs = Math.round(seconds * 1000) + 200;
-        await overlayWindow.waitForTimeout(Math.max(0, recordMs - 1000));
-        const processesBefore = processCpu();
-        await overlayWindow.waitForTimeout(Math.min(1000, recordMs));
+        const releaseTarget = Date.now() + recordMs;
+        await overlayWindow.waitForTimeout(Math.max(0, recordMs - 2000));
+        let snapshot: CpuSnapshot | null = null;
+        let lastDoneAt = 0;
+        const snapshots = (async () => {
+          while (releaseTarget - Date.now() > 600) {
+            const taken = await sampler.snap();
+            lastDoneAt = taken.doneAt;
+            if (taken.doneAt <= releaseTarget) snapshot = taken;
+          }
+        })();
+        await overlayWindow.waitForTimeout(Math.max(0, releaseTarget - Date.now()));
         const releasedAt = Date.now();
-        const cpuTimesBefore = os.cpus();
+        const timesBefore = machineTimes();
         await toggleDictation(electronApp);
         const delivered = await waitForDelivery(electronApp);
-        const cpuTimesAfter = os.cpus();
-        const snapshotBefore = await processesBefore;
-        let idle = 0;
-        let total = 0;
-        cpuTimesAfter.forEach((cpu, index) => {
-          const was = cpuTimesBefore[index].times;
-          const all = Object.values(cpu.times).reduce((sum, value) => sum + value, 0);
-          const allWas = Object.values(was).reduce((sum, value) => sum + value, 0);
-          idle += cpu.times.idle - was.idle;
-          total += all - allWas;
-        });
-        const after = await processCpu();
-        const others = otherCpu(
-          snapshotBefore.processes,
-          after.processes,
-          appPid,
-          after.at - snapshotBefore.at
-        );
+        const timesAfter = machineTimes();
+        await snapshots;
+        const snapshotAfter = await sampler.snap();
+        const start = snapshot as CpuSnapshot | null;
+        const share = start
+          ? cpuBetween(start, snapshotAfter, appPid)
+          : { other: 0, windows: 0, top: [] as string[], windowsTop: [] as string[] };
         return {
           wallMs: delivered ? Math.round(delivered.at - releasedAt) : null,
-          text: delivered?.text ?? null,
-          cpuDuring: total > 0 ? Math.round((1 - idle / total) * 100) : null,
-          cpuOther: others.percent,
-          cpuOtherTop: others.top,
-          snapshotLateMs: Math.max(0, snapshotBefore.doneAt - releasedAt),
+          text: delivered ? await readDelivered(electronApp, delivered) : null,
+          cpuMachine: machinePercent(timesBefore, timesAfter),
+          cpuOther: share.other,
+          cpuWindows: share.windows,
+          cpuOtherTop: share.top,
+          cpuWindowsTop: share.windowsTop,
+          cpuWindowMs: start ? snapshotAfter.at - start.at : null,
+          cpuWindowLeadMs: start ? releasedAt - start.at : null,
+          snapshotLateMs: start
+            ? Math.max(0, lastDoneAt - releasedAt)
+            : Math.max(1, lastDoneAt - releasedAt),
         };
       });
 
@@ -532,9 +686,16 @@ async function measureClip(
         backend,
         wallMs: measured.result.wallMs,
         inferenceRequests: requests.length,
-        cpuBefore,
-        cpuDuring: measured.result.cpuDuring,
+        // Before: the highest second of the quiet check. Then key release to
+        // paste: other programs, Windows' background work, the whole machine.
+        cpuOtherBefore: cpuBefore.other,
+        cpuWindowsBefore: cpuBefore.windows,
+        cpuMachineBefore: cpuBefore.machine,
         cpuOther: measured.result.cpuOther,
+        cpuWindows: measured.result.cpuWindows,
+        cpuMachine: measured.result.cpuMachine,
+        cpuWindowMs: measured.result.cpuWindowMs,
+        cpuWindowLeadMs: measured.result.cpuWindowLeadMs,
         gpuOtherMaxSm: measured.gpu.otherMaxSm,
         gpuTotalMaxSm: measured.gpu.totalMaxSm,
         text: measured.result.text,
@@ -549,10 +710,13 @@ async function measureClip(
           ? `GPU ${measured.gpu.otherBusy.join(", ")} (${measured.gpu.otherMaxSm} %)`
           : null,
         measured.result.cpuOther > CPU_DISTURBED_PERCENT
-          ? `CPU ${measured.result.cpuOther} % (${measured.result.cpuOtherTop.join(", ")})`
+          ? `other programs' CPU ${measured.result.cpuOther} % (${measured.result.cpuOtherTop.join(", ")})`
+          : null,
+        measured.result.cpuWindows > WINDOWS_DISTURBED_PERCENT
+          ? `Windows background CPU ${measured.result.cpuWindows} % (${measured.result.cpuWindowsTop.join(", ")})`
           : null,
         measured.result.snapshotLateMs > 0
-          ? `the process snapshot, which ended ${measured.result.snapshotLateMs} ms after key release`
+          ? `snapshot late: the process snapshot ended ${measured.result.snapshotLateMs} ms after key release`
           : null,
       ].filter(Boolean);
       if (disturbedBy.length > 0) {
@@ -576,7 +740,7 @@ async function measureClip(
       if (STAGE_LINES) expect(row.model).toBe(MODEL);
       rows.push(row);
       console.log(
-        `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs ?? "-"} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs ?? "-"} ms, requests ${requests.length}, other CPU ${row.cpuOther} %, text ${row.textHash}`
+        `${row.warmup ? "warm-up" : `run ${rows.length - 1}/${RUNS}`}: total ${row.totalMs ?? "-"} ms, wall ${row.wallMs} ms, engine ${row.engineRequestMs ?? "-"} ms, requests ${requests.length}, CPU other ${row.cpuOther} % / Windows ${row.cpuWindows} % / machine ${row.cpuMachine} %, text ${row.textHash}`
       );
 
       // The pasted text must be the same in every measured run, and the pinned
@@ -597,6 +761,7 @@ async function measureClip(
       await overlayWindow.waitForTimeout(1500);
     }
   } finally {
+    sampler.stop();
     fs.writeFileSync(
       OUT,
       JSON.stringify(
@@ -609,6 +774,7 @@ async function measureClip(
           language: LANGUAGE,
           logLevel: LOG_LEVEL,
           realPaste: REAL_PASTE,
+          limits: LIMITS,
           discards: discardedRows.length,
           rows,
           discardedRows,
@@ -619,6 +785,78 @@ async function measureClip(
     );
   }
 }
+
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(sorted.length / 2) - 1)] ?? 0;
+};
+
+test.describe("CPU sample of the PC", () => {
+  test.skip(MODE !== "sample", "run through scripts/benchmark-dictation-stages.js");
+
+  // No app: what the PC does on its own, read the same way as during a run.
+  test("samples CPU per second", async () => {
+    test.setTimeout((SAMPLE_SECONDS + 60) * 1000);
+    const sampler = new CpuSampler();
+    await sampler.start();
+    const seconds: Array<{ other: number; windows: number; machine: number }> = [];
+    const otherByName = new Map<string, number>();
+    const windowsByName = new Map<string, number>();
+    try {
+      let before = await sampler.snap();
+      let times = machineTimes();
+      for (let second = 0; second < SAMPLE_SECONDS; second += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const after = await sampler.snap();
+        const timesAfter = machineTimes();
+        const share = cpuBetween(before, after, process.pid);
+        seconds.push({
+          other: share.other,
+          windows: share.windows,
+          machine: machinePercent(times, timesAfter),
+        });
+        for (const [map, top] of [
+          [otherByName, share.top],
+          [windowsByName, share.windowsTop],
+        ] as const) {
+          for (const entry of top) {
+            const [, name, percent] = entry.match(/^(.*) (\d+) %$/) ?? [];
+            if (name) map.set(name, (map.get(name) ?? 0) + Number(percent));
+          }
+        }
+        before = after;
+        times = timesAfter;
+      }
+    } finally {
+      sampler.stop();
+    }
+    const summary = (key: "other" | "windows" | "machine") => {
+      const values = seconds.map((second) => second[key]);
+      return { median: median(values), max: Math.max(...values) };
+    };
+    const top = (map: Map<string, number>) =>
+      [...map]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([name, sum]) => `${name} ${(sum / seconds.length).toFixed(1)} %`);
+    fs.writeFileSync(
+      OUT,
+      JSON.stringify(
+        {
+          seconds: seconds.length,
+          other: summary("other"),
+          windows: summary("windows"),
+          machine: summary("machine"),
+          topOther: top(otherByName),
+          topWindows: top(windowsByName),
+          perSecond: seconds,
+        },
+        null,
+        2
+      )
+    );
+  });
+});
 
 test.describe("launch until the dictation key answers", () => {
   test.skip(MODE !== "launch", "run through scripts/benchmark-dictation-stages.js");
