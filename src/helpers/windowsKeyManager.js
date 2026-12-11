@@ -21,8 +21,8 @@ const LISTENER_RESTART_DELAY_MS = 500;
 // A listener that has run this long has recovered; a later crash gets fresh restarts.
 const LISTENER_STABLE_MS = 60_000;
 // The listener prints HEARTBEAT once a second from its hook's thread. Silence
-// this long means that thread stopped answering, and with it the hook, so the
-// listener is started again.
+// this long after the first one means that thread stopped answering, and with
+// it the hook, so the listener is started again.
 const LISTENER_SILENCE_LIMIT_MS = 5_000;
 const LISTENER_WATCHDOG_INTERVAL_MS = 1_000;
 
@@ -137,7 +137,6 @@ class WindowsKeyManager extends EventEmitter {
             debugLogger.debug("[WindowsKeyManager] Listener ready", { key });
             this.isReady = true;
             this._markStableLater(listenerProcess);
-            this._startWatchdog(listenerProcess, key);
             this.emit("ready");
           } else if (line === "KEY_DOWN") {
             debugLogger.debug("[WindowsKeyManager] KEY_DOWN detected", { key });
@@ -158,7 +157,11 @@ class WindowsKeyManager extends EventEmitter {
             );
             this.emit("key-cancel", key);
           } else if (line === "HEARTBEAT") {
-            // Only resets the silence the watchdog looks for.
+            // The first one arms the watchdog. A listener built before
+            // heartbeats existed never sends one, so it is never judged silent.
+            if (!this._watchdog && this.process === listenerProcess) {
+              this._startWatchdog(listenerProcess, key);
+            }
           } else if (line === "REHOOKED") {
             debugLogger.warn(
               "[WindowsKeyManager] Windows had removed the keyboard hook; the listener installed it again",

@@ -165,10 +165,10 @@ describe("WindowsKeyManager when the listener stops answering or loses a key", (
   it("starts a listener that went silent again", async () => {
     const runs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pt-key-runs-")), "runs.txt");
     tempDirs.push(path.dirname(runs));
-    // Says READY and then nothing, as a listener whose hook thread hangs.
+    // Says READY and one heartbeat, then nothing, as a listener whose hook thread hangs.
     const { manager, hotkey } = managerRunning(
       `require("fs").appendFileSync(${JSON.stringify(runs)}, "run\\n");` +
-        'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);'
+        'process.stdout.write("READY\\nHEARTBEAT\\n"); setInterval(() => {}, 1000);'
     );
     manager.restartDelayMs = 10;
     manager.silenceLimitMs = 150;
@@ -191,7 +191,7 @@ describe("WindowsKeyManager when the listener stops answering or loses a key", (
 
   it("reports a listener that keeps going silent", async () => {
     const { manager, hotkey } = managerRunning(
-      'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);'
+      'process.stdout.write("READY\\nHEARTBEAT\\n"); setInterval(() => {}, 1000);'
     );
     manager.restartDelayMs = 10;
     manager.silenceLimitMs = 100;
@@ -224,6 +224,24 @@ describe("WindowsKeyManager when the listener stops answering or loses a key", (
 
     expect(readyCount).toBe(1);
     expect(manager.restartCount).toBe(0);
+  });
+
+  it("leaves a listener built before heartbeats alone", async () => {
+    const { manager, hotkey } = managerRunning(
+      'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);'
+    );
+    manager.restartDelayMs = 10;
+    manager.silenceLimitMs = 100;
+    manager.watchdogIntervalMs = 40;
+    const ready = new Promise((resolve) => manager.once("ready", resolve));
+
+    manager.start(hotkey);
+    await ready;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    expect(manager.restartCount).toBe(0);
+    expect(manager.isListening()).toBe(true);
+    manager.stop();
   });
 
   it("does not blame the listener for time this process was asleep", () => {
