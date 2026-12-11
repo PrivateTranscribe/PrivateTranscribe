@@ -74,28 +74,29 @@ class MicWatcher extends EventEmitter {
   }
 
   /**
-   * Starts the helper for someone who turned on muting a call while dictating.
-   * The setting lives in the page's localStorage, so it is read from a loaded
-   * window. For everyone else the helper, which walks the audio sessions once a
-   * second, never runs. Turning the setting on later starts it through
-   * getActiveApps(), which the settings section asks while it is on.
+   * Starts the helper at launch for someone who turned on muting a call while
+   * dictating. The setting lives in the page's localStorage, so it is read from
+   * a loaded window. When it cannot be read, the helper starts anyway, as it
+   * did for everyone before: a call that is not muted is worse than a helper
+   * that polls. For everyone with the setting off, the helper, which walks the
+   * audio sessions once a second, does not run until setEnabled(true).
    *
    * @param {{ executeJavaScript(code: string): Promise<unknown> } | null | undefined} webContents
-   * @returns {Promise<boolean>} whether the setting was on.
+   * @returns {Promise<boolean>} whether the helper was started.
    */
   async startIfVoiceMuteOn(webContents) {
-    if (!this.isSupported || !webContents) return false;
-    let isOn = false;
+    if (!this.isSupported) return false;
+    let isOn = true;
     try {
+      if (!webContents) throw new Error("no window to read the setting from");
       isOn =
         (await webContents.executeJavaScript(
           `localStorage.getItem("muteVoiceCallOnRecord") === "true"`
         )) === true;
     } catch (error) {
-      debugLogger.debug("micWatcher: could not read the voice mute setting", {
+      debugLogger.debug("micWatcher: could not read the voice mute setting; starting anyway", {
         error: error?.message || String(error),
       });
-      return false;
     }
     if (!isOn) {
       debugLogger.debug("micWatcher: not started, muting a call while dictating is off");
@@ -103,6 +104,23 @@ class MicWatcher extends EventEmitter {
     }
     this.ensureStarted();
     return true;
+  }
+
+  /**
+   * Follows the setting while the app runs: on starts the helper at once, and
+   * a helper given up on gets a fresh try; off stops it, and nothing starts it
+   * again until the setting is back on.
+   */
+  setEnabled(enabled) {
+    if (!this.isSupported) return;
+    if (enabled) {
+      this.isStopping = false;
+      this.gaveUp = false;
+      this.restartCount = 0;
+      this.ensureStarted();
+    } else {
+      this.stop();
+    }
   }
 
   /** Starts the helper unless it runs, is restarting, was stopped or was given up on. */
@@ -117,7 +135,11 @@ class MicWatcher extends EventEmitter {
    * started would otherwise read "no call" before the helper had looked.
    */
   whenFirstReading(timeoutMs = 1500) {
-    this.ensureStarted();
+    try {
+      this.ensureStarted();
+    } catch (error) {
+      debugLogger.debug("micWatcher: could not start the helper", { error: error?.message });
+    }
     if (this.readings > 0 || !this.process) return Promise.resolve(this.readings > 0);
     return new Promise((resolve) => {
       const done = (value) => {

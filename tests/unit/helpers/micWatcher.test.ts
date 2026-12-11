@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * The mic-watch helper walks the audio sessions once a second. It used to run
  * for everyone from launch, although only muting a call while dictating reads
  * it, and that setting is off by default. It now starts only for someone who
- * turned the setting on, or once something asks which voice apps are in a call.
+ * turned the setting on, when the setting cannot be read, or once something
+ * asks which voice apps are in a call; turning the setting off stops it.
  * start() is stubbed: these tests never spawn the helper.
  */
 
@@ -48,13 +49,40 @@ describe("starting the mic-watch helper", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves it off when the page cannot be read or there is no page", async () => {
-    const { w, start } = watcher();
-    const broken = { executeJavaScript: vi.fn().mockRejectedValue(new Error("crashed")) };
+  it("starts it as before when the setting cannot be read", async () => {
+    const broken = watcher();
+    const crashed = { executeJavaScript: vi.fn().mockRejectedValue(new Error("crashed")) };
+    await expect(broken.w.startIfVoiceMuteOn(crashed)).resolves.toBe(true);
+    expect(broken.start).toHaveBeenCalledTimes(1);
 
-    await expect(w.startIfVoiceMuteOn(broken)).resolves.toBe(false);
-    await expect(w.startIfVoiceMuteOn(null)).resolves.toBe(false);
-    expect(start).not.toHaveBeenCalled();
+    const noPage = watcher();
+    await expect(noPage.w.startIfVoiceMuteOn(null)).resolves.toBe(true);
+    expect(noPage.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the setting while the app runs, with no restart", () => {
+    const { w, start } = watcher();
+
+    w.setEnabled(true);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(w.process).not.toBeNull();
+
+    w.setEnabled(false);
+    expect(w.process).toBeNull();
+    // Off stays off, even when Settings or a dictation asks.
+    w.getActiveApps();
+    expect(start).toHaveBeenCalledTimes(1);
+
+    w.setEnabled(true);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a helper it had given up on a fresh try when the setting is turned on", () => {
+    const { w, start } = watcher();
+    w.gaveUp = true;
+
+    w.setEnabled(true);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("starts it once something asks which voice apps are in a call", () => {
@@ -102,6 +130,16 @@ describe("waiting for the helper's first look", () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await expect(first).resolves.toBe(false);
+  });
+
+  it("resolves, never rejects, when the helper cannot start", async () => {
+    const w = new MicWatcher();
+    w.isSupported = true;
+    vi.spyOn(w, "start").mockImplementation(() => {
+      throw new Error("spawn failed");
+    });
+
+    await expect(w.whenFirstReading(1500)).resolves.toBe(false);
   });
 
   it("resolves at once when the helper was given up on", async () => {

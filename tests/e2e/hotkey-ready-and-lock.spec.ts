@@ -114,3 +114,28 @@ test("the mic watcher stays off while muting a call is off", async ({ electronAp
   // It used to start for everyone at launch and walk the audio sessions every second.
   expect(watcher).toEqual({ running: false, supported: true });
 });
+
+test("turning call muting on and off starts and stops the mic watcher at once", async ({
+  electronApp,
+  controlPanel,
+}) => {
+  await installAppRequire(electronApp);
+  const watcherRunning = () =>
+    electronApp.evaluate(
+      () => (globalThis as any).__ptE2eRequire("src/helpers/micWatcher.js").process !== null
+    );
+
+  // Settings opens on General; the call mute section is under More settings there.
+  await controlPanel.getByRole("button", { name: "Settings", exact: true }).click();
+  await controlPanel.locator("summary", { hasText: "More settings" }).click();
+  const toggle = controlPanel.getByRole("button", { name: "Mute my voice call while dictating" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(watcherRunning).toBe(true);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(watcherRunning).toBe(false);
+});

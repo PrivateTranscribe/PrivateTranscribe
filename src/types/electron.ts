@@ -1086,6 +1086,7 @@ declare global {
         key: string;
       }) => Promise<{ muted: boolean; reason?: string; apps?: VoiceCallApp[] }>;
       voiceMuteStop?: () => Promise<{ released: boolean }>;
+      voiceMuteSetEnabled?: (enabled: boolean) => Promise<{ ok: boolean }>;
       voiceMuteStatus?: () => Promise<{
         supported: boolean;
         activeApps: VoiceCallApp[];

@@ -2924,6 +2924,12 @@ class IPCHandlers {
     });
     ipcMain.handle("voice-mute-start", (_event, options) => voiceMuteDictation.start(options));
     ipcMain.handle("voice-mute-stop", () => voiceMuteDictation.stop());
+    // The setting lives in the page; the page tells the watcher when it flips,
+    // so turning it on or off takes effect without a restart.
+    ipcMain.handle("voice-mute-set-enabled", (_event, enabled) => {
+      micWatcher.setEnabled(enabled === true);
+      return { ok: true };
+    });
 
     // Test cycle for the settings screen: hold the key briefly and release, so
     // the user can watch their voice app's own mute indicator flip and confirm
