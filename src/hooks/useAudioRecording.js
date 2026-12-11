@@ -286,6 +286,38 @@ export const useAudioRecording = (toast, options = {}) => {
       import("../utils/audioFeedback").then((m) => m[sound]()).catch(() => {});
     };
 
+    // Set when the PC locked during a hands-free dictation, or while one was
+    // being transcribed: that dictation goes to History and the clipboard and
+    // is never pasted, since a paste would land on the lock screen or in
+    // whatever window is in front after unlock. Cleared at its completion, on
+    // an error or a cancel, and when the next dictation starts.
+    let deliverWithoutPaste = false;
+    // The notice for such a dictation waits for the unlock, since a toast shown
+    // on the lock screen expires unseen.
+    let screenLocked = false;
+    let lockNotice = null;
+    // Names only where the text really went: History can be off, and either
+    // write can fail.
+    const lockNoticeFor = ({ persisted, copied }) => ({
+      title: "The PC locked during this dictation",
+      description:
+        persisted && copied
+          ? "The text is in History and on the clipboard."
+          : persisted
+            ? "The text is in History."
+            : "The text is on the clipboard.",
+      variant: "default",
+      duration: 15000,
+    });
+    const showLockNotice = (delivery) => {
+      const notice = lockNoticeFor(delivery);
+      if (screenLocked) {
+        lockNotice = notice;
+        return;
+      }
+      toastRef.current?.(notice);
+    };
+
     // ── Cold-start feedback ───────────────────────────────────────────────────
     // The first dictation after launch pays the whisper model load, which can
     // run long enough to read as a hang behind the overlay's generic processing
@@ -343,6 +375,7 @@ export const useAudioRecording = (toast, options = {}) => {
         if (disposed) {
           return;
         }
+        deliverWithoutPaste = false;
         setAgentSession(false);
         // A missing model or engine binary is a setup problem the overlay
         // cannot fix. Put the way out on the toast itself instead of naming
@@ -392,8 +425,13 @@ export const useAudioRecording = (toast, options = {}) => {
       },
       onTranscriptionComplete: async (result, commitContext = {}) => {
         // Read and cleared before any early return, so an abandoned completion
-        // cannot leave the flag set for the next dictation.
-        const wasAgentSession = agentSession;
+        // cannot leave either flag set for the next dictation. A dictation the
+        // lock ended skips the agent handoff and the Action Engine too, so
+        // nothing runs against a locked desktop.
+        const lockDelivery = deliverWithoutPaste;
+        deliverWithoutPaste = false;
+        const lockedAgentSession = agentSession && lockDelivery;
+        const wasAgentSession = agentSession && !lockDelivery;
         setAgentSession(false);
         clearColdStartTimer();
         if (result.success) {
@@ -451,6 +489,11 @@ export const useAudioRecording = (toast, options = {}) => {
 
         if (!canCommit()) {
           return;
+        }
+
+        if (lockedAgentSession) {
+          // No handoff runs, so the spoken send word would stay in the text.
+          text = extractSendCommand(text).text;
         }
 
         let sendEnter = false;
@@ -555,6 +598,7 @@ export const useAudioRecording = (toast, options = {}) => {
           if (
             // A ramble aimed at a coding agent is never a voice command.
             !wasAgentSession &&
+            !lockDelivery &&
             aeEnabled &&
             areExperimentalFeaturesEnabled() &&
             isBetaFeatureUnlocked("action-engine") &&
@@ -608,11 +652,12 @@ export const useAudioRecording = (toast, options = {}) => {
         // ── End Action Engine ──────────────────────────────────────────────────
 
         // Respect behavior settings
-        const shouldPaste = (localStorage.getItem("autoPaste") ?? "true") !== "false";
+        const shouldPaste =
+          !lockDelivery && (localStorage.getItem("autoPaste") ?? "true") !== "false";
         // Default false, matching useSettings: a fresh install pastes without
         // also overwriting the clipboard. Paste failure still copies (fallback
         // in deliverDictation is unconditional).
-        const shouldCopy = localStorage.getItem("copyToClipboard") === "true";
+        const shouldCopy = lockDelivery || localStorage.getItem("copyToClipboard") === "true";
 
         const historyLimitRaw = localStorage.getItem("historyLimit");
         const historyLimit = historyLimitRaw !== null ? parseInt(historyLimitRaw, 10) : 50;
@@ -673,13 +718,22 @@ export const useAudioRecording = (toast, options = {}) => {
           }
         }
 
+        if (lockDelivery && delivery.recoverable) {
+          showLockNotice(delivery);
+        }
+
         // Success confirmation notification (skipped for action triggers - those
         // show their own "Action triggered" toast above)
         const showSuccess = localStorage.getItem("successConfirmation") === "true";
         if (!canCommit()) {
           return;
         }
-        if (showSuccess && !actionHandled && delivery.outputAction !== "copy-fallback") {
+        if (
+          showSuccess &&
+          !lockDelivery &&
+          !actionHandled &&
+          delivery.outputAction !== "copy-fallback"
+        ) {
           toastRef.current?.({
             title: "Transcription complete",
             description: text.length > 80 ? text.slice(0, 80) + "…" : text,
@@ -980,6 +1034,7 @@ export const useAudioRecording = (toast, options = {}) => {
         return;
       }
       holdRecordingToken = null;
+      deliverWithoutPaste = false;
       const currentState = manager.getState();
       if (!currentState.isRecording && !currentState.isStartingRecording) {
         return;
@@ -994,6 +1049,68 @@ export const useAudioRecording = (toast, options = {}) => {
 
     const disposeCancel = window.electronAPI.onCancelDictation?.((holdToken) => {
       handleCancel(holdToken);
+      onToggleRef.current?.();
+    });
+
+    // The PC locked. A held key's recording is discarded, as #155 decided:
+    // the press never finished, so nothing of it is transcribed or pasted, and
+    // a key held through the lock is forgotten, so its release starts nothing.
+    // A hands-free dictation ends at the lock and is transcribed, and its text
+    // goes to History and the clipboard without a paste: a paste would land on
+    // the lock screen, or in whatever window is in front after unlock. A
+    // dictation already being transcribed is delivered the same way.
+    const handleDiscard = () => {
+      // Without an unlock event the notice would wait forever, so it shows at once.
+      screenLocked = typeof window.electronAPI.onSystemResumed === "function";
+      const heldKeyRecording = holdRecordingToken != null;
+      holdRecordingToken = null;
+      hybridKeyDownAt = 0;
+      hybridStartedFromIdle = false;
+      hybridWasRecordingOnKeyDown = false;
+      const currentState = manager.getState();
+      const recording =
+        currentState.isRecording ||
+        currentState.isStartingRecording ||
+        currentState.isStoppingRecording;
+
+      if (heldKeyRecording) {
+        if (!currentState.isRecording && !currentState.isStartingRecording) {
+          return;
+        }
+        deliverWithoutPaste = false;
+        manager.cancelRecording();
+        setAgentSession(false);
+        restoreAudio();
+        resumeMedia();
+        unmuteVoiceCall();
+        window.electronAPI?.notifyDictationCompleted?.().catch(() => {});
+        return;
+      }
+
+      if (recording) {
+        deliverWithoutPaste = true;
+        // A stop already under way keeps its course; only the paste changes.
+        if (!currentState.isStoppingRecording && !endRecordingFlow({ playSound: false })) {
+          deliverWithoutPaste = false;
+        }
+        return;
+      }
+
+      if (currentState.isProcessing) {
+        deliverWithoutPaste = true;
+      }
+    };
+
+    const disposeUnlock = window.electronAPI.onSystemResumed?.(() => {
+      screenLocked = false;
+      if (lockNotice) {
+        toastRef.current?.(lockNotice);
+        lockNotice = null;
+      }
+    });
+
+    const disposeDiscard = window.electronAPI.onDiscardDictation?.(() => {
+      handleDiscard();
       onToggleRef.current?.();
     });
 
@@ -1020,6 +1137,8 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       holdRecordingToken = holdToken ?? null;
+      // A new dictation is never one the lock ended.
+      deliverWithoutPaste = false;
 
       // Read at session start so settings changes apply to the next recording.
       setAgentSession(isAgentModeActive());
@@ -1085,6 +1204,8 @@ export const useAudioRecording = (toast, options = {}) => {
       disposeStart?.();
       disposeStop?.();
       disposeCancel?.();
+      disposeDiscard?.();
+      disposeUnlock?.();
       disposeHybridKeyDown?.();
       disposeHybridKeyUp?.();
       disposeNoAudio?.();

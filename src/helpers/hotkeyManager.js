@@ -3,8 +3,10 @@ const debugLogger = require("./debugLogger");
 const { markLaunchStage } = require("./launchTiming");
 const GnomeShortcutManager = require("./gnomeShortcut");
 
-// Delay to ensure localStorage is accessible after window load
-const HOTKEY_REGISTRATION_DELAY_MS = 1000;
+// GNOME on Wayland still waits this long after the window loads before it reads
+// the saved key from the page. No release builds or tests that path, so it keeps
+// the delay it was written with.
+const GNOME_HOTKEY_REGISTRATION_DELAY_MS = 1000;
 
 // Suggested alternative hotkeys when registration fails
 const SUGGESTED_HOTKEYS = {
@@ -654,7 +656,7 @@ class HotkeyManager {
           }
         };
 
-        setTimeout(registerGnomeHotkey, HOTKEY_REGISTRATION_DELAY_MS);
+        setTimeout(registerGnomeHotkey, GNOME_HOTKEY_REGISTRATION_DELAY_MS);
         this.isInitialized = true;
         return;
       }
@@ -664,11 +666,13 @@ class HotkeyManager {
       globalShortcut.unregisterAll();
     }
 
-    setTimeout(() => {
-      this.loadSavedHotkeyOrDefault(mainWindow, callback);
-    }, HOTKEY_REGISTRATION_DELAY_MS);
-
+    // The caller hands over a window that has finished loading, so its
+    // localStorage can be read now, and the saved key usually comes from the env
+    // file without reading the page at all. Registering at once, rather than a
+    // second later, lets the key answer sooner after launch, and the Windows key
+    // listener starts on the key registered here.
     this.isInitialized = true;
+    await this.loadSavedHotkeyOrDefault(mainWindow, callback);
   }
 
   async loadSavedHotkeyOrDefault(mainWindow, callback) {

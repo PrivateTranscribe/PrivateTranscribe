@@ -1076,6 +1076,17 @@ class WindowManager {
   }
 
   /**
+   * Ends whatever dictation is recording without transcribing or pasting it,
+   * whoever started it. For a locked PC, where a paste would land on the lock
+   * screen. Sent even in hotkey capture mode: a lock ends a recording anyway.
+   */
+  sendDiscardDictation() {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.webContents.send("discard-dictation");
+    }
+  }
+
+  /**
    * Agent Mode's own start/stop pair. Deliberately not a flag on
    * sendStartDictation: that one is called from several places that must keep
    * meaning plain dictation.

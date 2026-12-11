@@ -593,6 +593,7 @@ declare global {
       onStartDictation?: (callback: (holdToken?: number) => void) => (() => void) | void;
       onStopDictation?: (callback: () => void) => (() => void) | void;
       onCancelDictation?: (callback: (holdToken?: number) => void) => (() => void) | void;
+      onDiscardDictation?: (callback: () => void) => (() => void) | void;
       onHybridDictationKeyDown?: (callback: () => void) => (() => void) | void;
       onHybridDictationKeyUp?: (callback: () => void) => (() => void) | void;
       onWindowDragReset?: (callback: (data?: { reason?: string }) => void) => (() => void) | void;
@@ -1095,6 +1096,7 @@ declare global {
         key: string;
       }) => Promise<{ muted: boolean; reason?: string; apps?: VoiceCallApp[] }>;
       voiceMuteStop?: () => Promise<{ released: boolean }>;
+      voiceMuteSetEnabled?: (enabled: boolean) => Promise<{ ok: boolean }>;
       voiceMuteStatus?: () => Promise<{
         supported: boolean;
         activeApps: VoiceCallApp[];

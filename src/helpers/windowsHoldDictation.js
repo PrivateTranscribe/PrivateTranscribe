@@ -66,4 +66,33 @@ function createWindowsHoldDictation({ windowManager, logger }) {
   };
 }
 
-module.exports = { createWindowsHoldDictation };
+/**
+ * Ends any dictation recording the moment the PC locks, with nothing pasted.
+ *
+ * A held key's release never reaches the key listener on the lock screen, so
+ * the recording ran on through the lock and the next release transcribed and
+ * pasted all of it into whatever window was in front by then. Now a held
+ * key's press is discarded like a cancel. A hands-free recording a tap
+ * started ends too; the overlay keeps its text in History and on the
+ * clipboard without pasting it (useAudioRecording's handleDiscard).
+ *
+ * The key listener also notices a lost release by itself, for a UAC prompt or
+ * Ctrl+Alt+Del too, but only after half a second. The lock event is at once.
+ *
+ * @returns {() => void} removes the handler.
+ */
+function discardDictationOnLock({ powerMonitor, gestureController, windowManager, logger }) {
+  const onLock = () => {
+    // The overlay hears of the lock first, while it still knows which hold
+    // began its recording: a cancel sent first would clear that, and a
+    // recording still starting would then be kept instead of discarded.
+    windowManager.sendDiscardDictation();
+    if (gestureController.discard()) {
+      logger.info("[Activation] The PC locked while the dictation key was held; press discarded");
+    }
+  };
+  powerMonitor.on("lock-screen", onLock);
+  return () => powerMonitor.removeListener("lock-screen", onLock);
+}
+
+module.exports = { createWindowsHoldDictation, discardDictationOnLock };
