@@ -991,8 +991,7 @@ class AudioManager {
    */
   waitForRecorderFinalData(sessionId) {
     // Counts from another recording's stop say nothing about this one's data.
-    const stopData =
-      this.recorderStopData?.sessionId === sessionId ? this.recorderStopData : null;
+    const stopData = this.recorderStopData?.sessionId === sessionId ? this.recorderStopData : null;
     this.recorderStopData = null;
     if (stopData && stopData.seen >= stopData.expected) return Promise.resolve();
     return new Promise((resolve) => {
@@ -2187,10 +2186,10 @@ class AudioManager {
         this.clearRecorderStopWatchdog();
         this.pendingStageClock?.mark("recorderStopped");
         await this.waitForRecorderFinalData(sessionId);
-        if (this.longSession.active) {
+        if (this.longSession.active && !this.discardCurrentRecording) {
           // A long session's audio comes from its segment recorder, which is
           // only stopped below. It has always kept 250 ms past the key release,
-          // and the last word can sit in them.
+          // and the last word can sit in them. A cancelled one keeps nothing.
           await this.delay(RECORDER_FINAL_DATA_GRACE_MS);
         }
         this.pendingStageClock?.mark("finalDataReady");

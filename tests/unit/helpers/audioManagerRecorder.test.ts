@@ -432,6 +432,8 @@ describe("AudioManager recorder lifecycle", () => {
 
   it("keeps a timeslice blob delivered after the stop request, and the flush after it", async () => {
     const manager = new AudioManager();
+    // Four blobs would otherwise count as a long session's worth of audio.
+    manager.longSessionPromotionMs = Number.POSITIVE_INFINITY;
     const processAudio = vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
 
     await manager.startRecording();
@@ -583,7 +585,8 @@ describe("AudioManager recorder lifecycle", () => {
 
     manager.stopRecording();
     const stopPromise = recorder.onstop?.();
-    await vi.advanceTimersByTimeAsync(250);
+    // No final data events here, so the 250 ms cap, then the long session's 250 ms.
+    await vi.advanceTimersByTimeAsync(500);
     const segmentRecorder = MockMediaRecorder.instances[2];
     segmentRecorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
     await segmentRecorder.onstop?.();
@@ -633,6 +636,7 @@ describe("AudioManager recorder lifecycle", () => {
     await manager.startRecording();
     const recorder = MockMediaRecorder.instances[0];
     await vi.advanceTimersByTimeAsync(60_000);
+    recorder.ondataavailable?.({ data: new Blob(["first"], { type: "audio/webm" }) });
     const initialSegmentRecorder = MockMediaRecorder.instances[1];
     initialSegmentRecorder.ondataavailable?.({
       data: new Blob(["continuous first"], { type: "audio/webm" }),
