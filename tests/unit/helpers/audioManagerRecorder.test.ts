@@ -21,6 +21,7 @@ vi.mock("../../../src/utils/languageCompat", () => ({
 }));
 
 import AudioManager, { MISSING_SECTION_MARKER } from "../../../src/helpers/audioManager";
+import logger from "../../../src/utils/logger";
 
 const makeStream = () => ({
   active: true,
@@ -394,6 +395,39 @@ describe("AudioManager recorder lifecycle", () => {
 
     expect(processAudio).toHaveBeenCalledTimes(1);
     await expect(processAudio.mock.calls[0][0].text()).resolves.toBe("first chunk");
+  });
+
+  it("logs the wait only when it hits the cap", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const capLines = () =>
+      warn.mock.calls.filter(([message]) => message === "Recorder final data wait hit its cap");
+    const manager = new AudioManager();
+    vi.spyOn(manager, "processAudio").mockResolvedValue(undefined as never);
+
+    await manager.startRecording();
+    let recorder = MockMediaRecorder.instances[0];
+    await vi.advanceTimersByTimeAsync(500); // past the minimum dictation length
+    manager.stopRecording();
+    recorder.ondataavailable?.({ data: new Blob(["tail"], { type: "audio/webm" }) });
+    recorder.ondataavailable?.({ data: new Blob([], { type: "audio/webm" }) });
+    await recorder.onstop?.();
+    expect(capLines()).toHaveLength(0);
+
+    const capped = new AudioManager();
+    vi.spyOn(capped, "processAudio").mockResolvedValue(undefined as never);
+    const firstNew = MockMediaRecorder.instances.length;
+    await capped.startRecording();
+    recorder = MockMediaRecorder.instances[firstNew];
+    recorder.ondataavailable?.({ data: new Blob(["first chunk"], { type: "audio/webm" }) });
+    await vi.advanceTimersByTimeAsync(500);
+    capped.stopRecording();
+    const stopPromise = recorder.onstop?.();
+    await vi.advanceTimersByTimeAsync(250);
+    await stopPromise;
+    expect(capLines()).toEqual([
+      ["Recorder final data wait hit its cap", { waitedMs: 250 }, "audio"],
+    ]);
+    warn.mockRestore();
   });
 
   it("waits for one event when the recorder cannot requestData", async () => {

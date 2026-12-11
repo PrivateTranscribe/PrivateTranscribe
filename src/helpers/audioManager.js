@@ -983,7 +983,15 @@ class AudioManager {
         if (stopData) stopData.notify = null;
         resolve();
       };
-      const timer = setTimeout(done, RECORDER_FINAL_DATA_GRACE_MS);
+      const timer = setTimeout(() => {
+        // A later Electron that reorders the stop events shows up here.
+        logger.warn(
+          "Recorder final data wait hit its cap",
+          { waitedMs: RECORDER_FINAL_DATA_GRACE_MS },
+          "audio"
+        );
+        done();
+      }, RECORDER_FINAL_DATA_GRACE_MS);
       if (stopData) {
         // Still counted after this wait took it, so a late event ends the wait.
         this.recorderStopData = stopData;
