@@ -159,7 +159,7 @@ describe("a lock while a dictation records", () => {
     expect(windowManager.sendCancelDictation).not.toHaveBeenCalled();
   });
 
-  it("ends a hands-free recording a tap started, with nothing pasted", () => {
+  it("tells the overlay, which ends a hands-free recording a tap started", () => {
     const { windowManager, gestureController, powerMonitor } = heldKey("tap");
     gestureController.keyDown();
     gestureController.keyUp();

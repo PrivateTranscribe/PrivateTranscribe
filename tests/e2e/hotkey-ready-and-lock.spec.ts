@@ -2,6 +2,8 @@ import path from "node:path";
 import { expect, test } from "./fixtures/electron-app";
 import {
   catchInstance,
+  configureLocalWhisperDictation,
+  historyTexts,
   installAppRequire,
   readPastes,
   recordingHalo,
@@ -99,44 +101,73 @@ test("locking the PC while the key is held throws the recording away", async ({
   expect(log.some((line) => line.message.includes("PC locked while the dictation key"))).toBe(true);
 });
 
-test("locking the PC ends a hands-free recording a tap started, pasting nothing", async ({
-  electronApp,
-  overlayWindow,
-}) => {
-  await recordPastes(electronApp);
-  await electronApp.evaluate(() => {
-    (globalThis as any).__ptE2eRequire("src/helpers/microphoneAccess.js").allow("e2e");
-  });
-  await catchInstance(electronApp, {
-    key: "keys",
-    modulePath: "src/helpers/windowsKeyManager.js",
-    method: "isListening",
-  });
+test.describe("a lock during a hands-free dictation", () => {
+  // A real transcription, so the test can see where the text went.
+  test.use({ seedRealWhisperModels: ["base"] });
 
-  // Tap mode, which restarts the listener on F20 and so hands over its live instance.
-  await electronApp.evaluate(({ ipcMain }) => {
-    ipcMain.emit("activation-mode-changed", {}, "tap");
-  });
-  await expect
-    .poll(() => electronApp.evaluate(() => Boolean((globalThis as any).__ptE2eLive.keys)))
-    .toBe(true);
+  test("ends the recording, keeps its text in History and pastes nothing", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await configureLocalWhisperDictation(overlayWindow);
+    await recordPastes(electronApp);
+    await electronApp.evaluate(() => {
+      (globalThis as any).__ptE2eRequire("src/helpers/microphoneAccess.js").allow("e2e");
+    });
+    await catchInstance(electronApp, {
+      key: "keys",
+      modulePath: "src/helpers/windowsKeyManager.js",
+      method: "isListening",
+    });
 
-  // A tap starts a recording that no key holds.
-  await electronApp.evaluate(() => {
-    const keys = (globalThis as any).__ptE2eLive.keys;
-    keys.emit("key-down", "F20");
-    keys.emit("key-up", "F20");
-  });
-  await expect(recordingHalo(overlayWindow)).toHaveCount(1, { timeout: 30_000 });
+    // Tap mode, which restarts the listener on F20 and so hands over its live instance.
+    await electronApp.evaluate(({ ipcMain }) => {
+      ipcMain.emit("activation-mode-changed", {}, "tap");
+    });
+    await expect
+      .poll(() => electronApp.evaluate(() => Boolean((globalThis as any).__ptE2eLive.keys)))
+      .toBe(true);
+    const tap = () =>
+      electronApp.evaluate(() => {
+        const keys = (globalThis as any).__ptE2eLive.keys;
+        keys.emit("key-down", "F20");
+        keys.emit("key-up", "F20");
+      });
 
-  await electronApp.evaluate(({ powerMonitor }) => {
-    powerMonitor.emit("lock-screen");
-  });
-  await expect(recordingHalo(overlayWindow)).toHaveCount(0, { timeout: 5_000 });
+    // A tap starts a recording that no key holds.
+    await tap();
+    await expect(recordingHalo(overlayWindow)).toHaveCount(1, { timeout: 30_000 });
+    await overlayWindow.waitForTimeout(2_500);
 
-  // Long enough for a transcription of the recording to have pasted.
-  await overlayWindow.waitForTimeout(3_000);
-  expect(await readPastes(electronApp)).toEqual([]);
+    await electronApp.evaluate(({ powerMonitor }) => {
+      powerMonitor.emit("lock-screen");
+    });
+    await expect(recordingHalo(overlayWindow)).toHaveCount(0, { timeout: 5_000 });
+
+    // The words spoken before the lock reach History, and nothing is pasted.
+    await expect
+      .poll(() => historyTexts(overlayWindow), { timeout: 60_000 })
+      .toEqual([expect.stringMatching(/banana/i)]);
+    expect(await readPastes(electronApp)).toEqual([]);
+
+    // The notice waits for the unlock.
+    const notice = overlayWindow.getByText("The PC locked during this dictation");
+    await expect(notice).toHaveCount(0);
+    await electronApp.evaluate(({ powerMonitor }) => {
+      powerMonitor.emit("unlock-screen");
+    });
+    await expect(notice).toBeVisible({ timeout: 5_000 });
+
+    // The next dictation pastes as usual.
+    await tap();
+    await expect(recordingHalo(overlayWindow)).toHaveCount(1, { timeout: 30_000 });
+    await overlayWindow.waitForTimeout(2_500);
+    await tap();
+    await expect
+      .poll(async () => (await readPastes(electronApp)).length, { timeout: 60_000 })
+      .toBe(1);
+    expect((await historyTexts(overlayWindow)).length).toBe(2);
+  });
 });
 
 test("the mic watcher stays off while muting a call is off", async ({ electronApp }) => {
