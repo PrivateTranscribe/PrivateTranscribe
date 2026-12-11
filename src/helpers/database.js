@@ -421,26 +421,51 @@ class DatabaseManager {
     }
   }
 
+  /**
+   * @param {{ includeInStats?: boolean, trimTo?: number }} [options] trimTo:
+   *   keep only the newest this many transcripts. The insert, the stats and
+   *   the trim are one disk commit instead of three or four, and a trim that
+   *   fails rolls back alone: the save stands, as it did when they were apart.
+   */
   saveTranscription(text, durationSeconds = null, options = {}) {
     try {
       if (!this.db) {
         throw new Error("Database not initialized");
       }
       const includeInStats = options?.includeInStats !== false;
+      const trimTo =
+        Number.isInteger(options?.trimTo) && options.trimTo > 0 ? options.trimTo : null;
 
-      const stmt = this.db.prepare(
-        "INSERT INTO transcriptions (text, include_in_stats) VALUES (?, ?)"
-      );
-      const result = stmt.run(text, includeInStats ? 1 : 0);
+      const save = this.db.transaction(() => {
+        const result = this.db
+          .prepare("INSERT INTO transcriptions (text, include_in_stats) VALUES (?, ?)")
+          .run(text, includeInStats ? 1 : 0);
+        const transcription = this.db
+          .prepare("SELECT * FROM transcriptions WHERE id = ?")
+          .get(result.lastInsertRowid);
 
-      const fetchStmt = this.db.prepare("SELECT * FROM transcriptions WHERE id = ?");
-      const transcription = fetchStmt.get(result.lastInsertRowid);
+        if (includeInStats) {
+          this._updateStatsAndStreak(text, durationSeconds, transcription.timestamp);
+        }
 
-      if (includeInStats) {
-        this._updateStatsAndStreak(text, durationSeconds, transcription.timestamp);
+        let trimError = null;
+        if (trimTo !== null) {
+          try {
+            // A nested transaction is a savepoint: on failure only the trim
+            // is undone, and the save above still commits.
+            this.db.transaction(() => this._trimTo(trimTo))();
+          } catch (error) {
+            trimError = error;
+          }
+        }
+        return { id: result.lastInsertRowid, transcription, trimError };
+      });
+
+      const { id, transcription, trimError } = save();
+      if (trimError) {
+        console.error("Failed to trim transcriptions after save:", trimError.message);
       }
-
-      return { id: result.lastInsertRowid, success: true, transcription };
+      return { id, success: true, transcription, ...(trimError ? { trimFailed: true } : {}) };
     } catch (error) {
       console.error("Error saving transcription:", error.message);
       throw error;
@@ -499,20 +524,26 @@ class DatabaseManager {
       if (limit <= 0) {
         return this.clearTranscriptions();
       }
-      const stmt = this.db.prepare(`
+      return { trimmed: this._trimTo(limit), success: true };
+    } catch (error) {
+      console.error("Error trimming transcriptions:", error.message);
+      throw error;
+    }
+  }
+
+  _trimTo(limit) {
+    return this.db
+      .prepare(
+        `
         DELETE FROM transcriptions
         WHERE id NOT IN (
           SELECT id FROM transcriptions
           ORDER BY timestamp DESC, id DESC
           LIMIT ?
         )
-      `);
-      const result = stmt.run(limit);
-      return { trimmed: result.changes, success: true };
-    } catch (error) {
-      console.error("Error trimming transcriptions:", error.message);
-      throw error;
-    }
+      `
+      )
+      .run(limit).changes;
   }
 
   getDictionary() {
