@@ -6,6 +6,7 @@ import TitleBar from "./TitleBar";
 import { ConfirmDialog, AlertDialog } from "./ui/dialog";
 import { useDialogs } from "../hooks/useDialogs";
 import { useToast } from "./ui/Toast";
+import HistoryRecoveryNotice from "./HistoryRecoveryNotice";
 import {
   RETIRED_MODEL_NOTICES_KEY,
   describeRetiredModelMove,
@@ -421,6 +422,7 @@ export default function ControlPanelShell() {
         />
 
         <main ref={contentRef} style={{ flex: 1, overflowY: "auto", scrollbarGutter: "stable" }}>
+          <HistoryRecoveryNotice />
           {renderPage()}
         </main>
       </div>

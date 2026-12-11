@@ -40,9 +40,20 @@ const getLinuxSessionInfo = () => {
 // Each platform has different timing requirements based on their paste mechanism
 const PASTE_DELAYS = {
   darwin: 50, // macOS: AppleScript keystroke is async, needs time for clipboard to settle
-  win32_fastpaste: 30, // Windows native helper: give clipboard time to sync
+  // Windows native helper: none. The clipboard write has finished when its
+  // promise resolves, and the helper takes tens of ms to start before it
+  // sends Ctrl+V, so a wait here only delayed every paste.
+  win32_fastpaste: 0,
   linux: 50, // Linux: Allow time for focus to return to target window on X11
 };
+
+// Ctrl+V never lands sooner than this after the clipboard write resolved.
+// Clipboard history, clipboard managers and remote-desktop or VM clipboard sync
+// open the clipboard right after a write, and a target that cannot open it
+// pastes nothing or the previous text. The helper's own start usually covers
+// it, so the helper is passed only what is left, and waits that remainder
+// plus, at most 100 ms, for no other window to hold the clipboard open.
+const WINDOWS_CLIPBOARD_FLOOR_MS = 30;
 
 // Platform-specific clipboard restoration delays (ms after paste completes)
 // Ensures paste is fully processed before restoring original clipboard content
@@ -69,6 +80,17 @@ function summarizePasteMarks(marks) {
     helperToCtrlVMs: span("helperStarted", "ctrlVSent"),
     helperExitMs: span("helperStarted", "helperExited"),
     restoreWaitMs: span("helperExited", "done"),
+    // Inside the helper, from its own stage lines: process start, the target
+    // window's class and process name, the text it compares against (stdin,
+    // or the clipboard on an old helper), and the read of the target field
+    // before Ctrl+V.
+    helperStartMs: span("helperStarted", "helper:started"),
+    helperWindowMs: span("helper:started", "helper:clipboard"),
+    helperTextMs: span("helper:clipboard", "helper:accessibility"),
+    helperFieldReadMs: span("helper:accessibility", "helper:gate"),
+    // The floor after the clipboard write, then the wait for no other window
+    // to hold the clipboard open.
+    helperGateMs: span("helper:gate", "helper:input"),
     ctrlVAtMs: span("started", "ctrlVSent"),
     totalMs: span("started", "done"),
   };
@@ -227,7 +249,7 @@ class ClipboardManager {
         deliveryResult = { delivered: true, method, enterSent: false };
       } else if (platform === "win32") {
         method = "windows-fast-paste";
-        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks });
+        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks, text });
         // The Windows fallback deliberately leaves the text written above in
         // place. Tell the renderer so it does not reopen/rewrite the clipboard
         // while the target may still be consuming the dispatched Ctrl+V.
@@ -241,7 +263,11 @@ class ClipboardManager {
       }
 
       marks.done = performance.now();
-      if (deliveryResult) deliveryResult.timings = summarizePasteMarks(marks);
+      if (deliveryResult) {
+        deliveryResult.timings = summarizePasteMarks(marks);
+        // Durations only, never the text.
+        debugLogger.debug("Paste stages", deliveryResult.timings, "paste");
+      }
 
       // Log successful paste operation timing
       this.safeLog("✅ Paste operation complete", {
@@ -370,7 +396,21 @@ class ClipboardManager {
   async pasteWithFastPaste(fastPastePath, originalClipboard, options = {}) {
     return new Promise((resolve, reject) => {
       const pasteDelay = PASTE_DELAYS.win32_fastpaste;
-      const helperArgs = options?.sendEnter === true ? ["--send-enter"] : [];
+      // The helper compares the target against the text it is given on stdin
+      // rather than reading the clipboard back, which saves it a clipboard
+      // open and a Windows Forms load before Ctrl+V. The clipboard still holds
+      // the same text, written above, because Ctrl+V pastes from it.
+      const textForHelper = typeof options?.text === "string" ? options.text : null;
+      const helperArgs = [
+        ...(textForHelper !== null ? ["--text-stdin"] : []),
+        ...(options?.sendEnter === true ? ["--send-enter"] : []),
+      ];
+      const floorLeftMs = () => {
+        const written = options?.marks?.written;
+        if (!Number.isFinite(written)) return WINDOWS_CLIPBOARD_FLOOR_MS;
+        const left = WINDOWS_CLIPBOARD_FLOOR_MS - (performance.now() - written);
+        return Math.max(0, Math.min(WINDOWS_CLIPBOARD_FLOOR_MS, Math.ceil(left)));
+      };
 
       setTimeout(() => {
         let hasTimedOut = false;
@@ -415,11 +455,28 @@ class ClipboardManager {
         const marks = options?.marks || {};
         marks.helperStarted = performance.now();
         try {
-          pasteProcess = this._spawnFastPaste(fastPastePath, helperArgs);
+          pasteProcess = this._spawnFastPaste(fastPastePath, [
+            ...helperArgs,
+            "--min-delay-ms",
+            String(floorLeftMs()),
+          ]);
         } catch (error) {
           record("start-error");
           reject(new Error(`Fast paste helper could not start: ${error.message}`));
           return;
+        }
+
+        if (pasteProcess.stdin) {
+          // A helper that exits before reading (no foreground window) closes
+          // the pipe; an unhandled EPIPE here would take down the main process.
+          pasteProcess.stdin.on("error", () => {});
+          try {
+            pasteProcess.stdin.end(
+              textForHelper !== null ? Buffer.from(textForHelper, "utf8") : undefined
+            );
+          } catch (_) {
+            // Same: the helper is already gone, and its exit is handled below.
+          }
         }
 
         pasteProcess.stdout?.on("data", (data) => {
@@ -434,7 +491,11 @@ class ClipboardManager {
           stageBuffer = lines.pop();
           for (const line of lines) {
             const candidate = line.replace(/^PT_PASTE_STAGE /, "");
-            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) stage = candidate;
+            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) {
+              stage = candidate;
+              const stageMark = `helper:${candidate}`;
+              if (!marks[stageMark]) marks[stageMark] = performance.now();
+            }
             if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
               marks.ctrlVSent = performance.now();
           }

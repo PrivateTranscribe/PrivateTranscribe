@@ -118,7 +118,15 @@ describe("parseWindowsFastPasteOutput", () => {
       processName: "WindowsTerminal",
       targetChanged: false,
       heldModifierCount: null,
+      clipboardBusyMs: null,
     });
+  });
+
+  test("reads how long the paste waited for the clipboard to be free", () => {
+    expect(
+      parseWindowsFastPasteOutput(JSON.stringify({ pasted: true, clipboardBusyMs: 37 }))
+        .clipboardBusyMs
+    ).toBe(37);
   });
 
   // Agent Mode's spoken "send": the helper reports whether it pressed Enter,

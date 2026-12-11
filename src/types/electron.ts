@@ -611,6 +611,12 @@ declare global {
         durationSeconds?: number | null
       ) => Promise<{ success: boolean }>;
       getTranscriptions: (limit?: number) => Promise<TranscriptionItem[]>;
+      getHistoryRecoveryNotice?: () => Promise<{
+        savedPath: string | null;
+        inMemory: boolean;
+        at: string | null;
+      } | null>;
+      dismissHistoryRecoveryNotice?: () => Promise<{ success: boolean }>;
       clearTranscriptions: () => Promise<{ cleared: number; success: boolean }>;
       deleteTranscription: (id: number) => Promise<{ success: boolean }>;
       trimTranscriptions?: (

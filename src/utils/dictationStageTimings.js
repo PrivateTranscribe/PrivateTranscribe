@@ -39,6 +39,12 @@ const PASTE_STAGES = [
   "helperToCtrlVMs",
   "helperExitMs",
   "restoreWaitMs",
+  // Inside the paste helper, from its own stage lines (#150).
+  "helperStartMs",
+  "helperWindowMs",
+  "helperTextMs",
+  "helperFieldReadMs",
+  "helperGateMs",
 ];
 
 /**

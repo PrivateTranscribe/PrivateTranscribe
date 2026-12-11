@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   recordTranscriptionActivity: (text, durationSeconds) =>
     ipcRenderer.invoke("db-record-transcription-activity", text, durationSeconds),
   getTranscriptions: (limit) => ipcRenderer.invoke("db-get-transcriptions", limit),
+  getHistoryRecoveryNotice: () => ipcRenderer.invoke("db-get-recovery-notice"),
+  dismissHistoryRecoveryNotice: () => ipcRenderer.invoke("db-dismiss-recovery-notice"),
   clearTranscriptions: () => ipcRenderer.invoke("db-clear-transcriptions"),
   deleteTranscription: (id) => ipcRenderer.invoke("db-delete-transcription", id),
   trimTranscriptions: (limit) => ipcRenderer.invoke("db-trim-transcriptions", limit),

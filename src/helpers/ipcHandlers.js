@@ -679,16 +679,17 @@ class IPCHandlers {
         return { success: true, skipped: true };
       }
       try {
-        const result = this.databaseManager.saveTranscription(text, durationSeconds, options);
+        // The retention limit is enforced in the same commit as the save, so
+        // a transcript beyond the limit is never on disk on its own. A trim
+        // that fails is non-fatal: the save itself stands.
+        const result = this.databaseManager.saveTranscription(text, durationSeconds, {
+          ...options,
+          trimTo: this.historyLimit,
+        });
+        if (result?.trimFailed) {
+          debugLogger.error("Failed to trim transcriptions after save");
+        }
         if (result?.success && result?.transcription) {
-          // Enforce the retention limit immediately after each save.
-          // trimTranscriptions is a no-op if count <= limit, so this is always safe.
-          try {
-            this.databaseManager.trimTranscriptions(this.historyLimit);
-          } catch (trimErr) {
-            // Non-fatal - the save itself succeeded; log and continue.
-            debugLogger.error("Failed to trim transcriptions after save:", trimErr);
-          }
           setImmediate(() => {
             this.broadcastToWindows("transcription-added", result.transcription);
           });
@@ -698,6 +699,16 @@ class IPCHandlers {
         debugLogger.error("[IPC:db-save-transcription] error:", err.message);
         return { success: false, error: err.message };
       }
+    });
+
+    // A damaged history file found at startup was moved aside; the control
+    // panel asks for this when it opens and shows it until dismissed.
+    ipcMain.handle("db-get-recovery-notice", async () => {
+      return this.databaseManager.getRecoveryNotice?.() ?? null;
+    });
+
+    ipcMain.handle("db-dismiss-recovery-notice", async () => {
+      return this.databaseManager.dismissRecoveryNotice?.() ?? { success: true };
     });
 
     ipcMain.handle("db-record-transcription-activity", async (event, text, durationSeconds) => {
