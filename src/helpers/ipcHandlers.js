@@ -29,6 +29,7 @@ const audioDuckingManager = require("./audioDuckingManager");
 const mediaController = require("./mediaController");
 const micWatcher = require("./micWatcher");
 const voiceMuter = require("./voiceMuter");
+const { createVoiceMuteDictation } = require("./voiceMuteDictation");
 const { formatTranscript } = require("./transcriptFormatter");
 const { describeFileTranscriptionError } = require("./fileTranscriptionError");
 const { isCancelledError, WHISPER_BUSY_WITH_FILE } = require("./whisperServer");
@@ -2916,40 +2917,13 @@ class IPCHandlers {
 
     // Voice-call mute — hold the voice app's push-to-mute key while dictating,
     // so the room doesn't hear the dictation.
-    ipcMain.handle("voice-mute-start", async (_event, options = {}) => {
-      try {
-        const key = typeof options.key === "string" ? options.key.trim() : "";
-        if (!key) {
-          return { muted: false, reason: "no-key" };
-        }
-
-        // Only act when a known voice app is actually streaming from the
-        // microphone. Holding a mute key outside a call is harmless, but
-        // sending pointless keystrokes into whatever has focus is not.
-        const activeApps = micWatcher.getActiveApps();
-        if (activeApps.length === 0) {
-          return { muted: false, reason: "no-call" };
-        }
-
-        const muted = await voiceMuter.hold(key);
-        return { muted, reason: muted ? "held" : "hold-failed", apps: activeApps };
-      } catch (error) {
-        debugLogger.warn("[IPC] voice-mute-start failed:", error.message);
-        return { muted: false, reason: "error" };
-      }
+    const voiceMuteDictation = createVoiceMuteDictation({
+      micWatcher,
+      voiceMuter,
+      logger: debugLogger,
     });
-
-    ipcMain.handle("voice-mute-stop", async () => {
-      try {
-        // release() is a no-op unless we are the ones holding the key, so this
-        // can never unmute somebody who muted themselves.
-        const released = await voiceMuter.release();
-        return { released };
-      } catch (error) {
-        debugLogger.warn("[IPC] voice-mute-stop failed:", error.message);
-        return { released: false };
-      }
-    });
+    ipcMain.handle("voice-mute-start", (_event, options) => voiceMuteDictation.start(options));
+    ipcMain.handle("voice-mute-stop", () => voiceMuteDictation.stop());
 
     // Test cycle for the settings screen: hold the key briefly and release, so
     // the user can watch their voice app's own mute indicator flip and confirm

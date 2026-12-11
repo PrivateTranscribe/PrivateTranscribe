@@ -648,13 +648,6 @@ async function startApp() {
     } catch (err) {
       debugLogger.debug("voice mute cleanup skipped", { error: err.message });
     }
-    // Watch which voice apps are live on the microphone, so auto-mute only
-    // fires when a call is actually happening.
-    try {
-      micWatcher.start();
-    } catch (err) {
-      debugLogger.debug("mic watcher failed to start (non-fatal)", { error: err.message });
-    }
   }
 
   // Create windows according to the login launch mode. The mode only decides what
@@ -701,6 +694,14 @@ async function startApp() {
       setUpWindowsPushToTalk();
     }
   }
+
+  // Watch which voice apps are live on the microphone, so auto-mute only fires
+  // when a call is actually happening. Only for someone who turned that on: the
+  // helper polls the audio sessions every second, and its setting can only be
+  // read from a loaded page.
+  micWatcher.startIfVoiceMuteOn(windowManager.getHotkeyHostWindow()?.webContents).catch((err) => {
+    debugLogger.debug("mic watcher failed to start (non-fatal)", { error: err.message });
+  });
 
   // If a user previously installed CUDA, keep it in sync silently after app updates.
   autoUpdateCudaBinaryIfNeeded().catch((error) => {
