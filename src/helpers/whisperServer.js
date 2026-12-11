@@ -306,6 +306,9 @@ class WhisperServerManager {
     // Optional listener invoked when the GPU→CPU fallback engages or recovers,
     // so the UI can tell the user instead of degrading silently.
     this.onEngineFallbackChanged = null;
+    // Set once the user was told the GPU engine runs on the CPU, so the notice
+    // shows once per app session rather than at every restart of the engine.
+    this._gpuEngineOnCpuNoticeSent = false;
 
     // What the engine was actually told, recorded at the moment it was told.
     //
@@ -1013,7 +1016,17 @@ class WhisperServerManager {
       }
       await this._startWithBinary(serverBinary, modelPath, options, isCancelled);
       if (this.isCudaServerBinaryPath(serverBinary)) {
-        const recovered = this.cudaDisabledForSession;
+        // Restored only when the engine's own startup output says it runs on
+        // the GPU: the CUDA build can start and still compute on the CPU.
+        // whisper.cpp prints that line while it loads the model, before its
+        // health check answers, so it is known by now.
+        const recovered = this.cudaDisabledForSession && this.observedBackend === "cuda";
+        if (this.cudaDisabledForSession && this.observedBackend === null) {
+          // Nobody is told the GPU is back, so leave a trace of why.
+          debugLogger.warn("CUDA engine started after a failure but printed no backend line", {
+            cudaPath: serverBinary,
+          });
+        }
         this.cudaDisabledForSession = false;
         this._cudaDisabledAt = null;
         this._cudaFailureCount = 0;
@@ -1021,6 +1034,12 @@ class WhisperServerManager {
         this._cudaBlockedByPolicy = false;
         if (recovered) {
           this._notifyEngineFallbackChanged({ active: false, recovered: true });
+        } else if (this.observedBackend === "cpu" && !this._gpuEngineOnCpuNoticeSent) {
+          // The GPU engine found no graphics card it could use and runs on the
+          // CPU. Nothing failed, so no fallback fires and no retry is armed:
+          // restarting a working engine would be worse. Tell the user once.
+          this._gpuEngineOnCpuNoticeSent = true;
+          this._notifyEngineFallbackChanged({ active: false, gpuEngineOnCpu: true });
         }
       }
     } catch (error) {
@@ -2283,6 +2302,9 @@ class WhisperServerManager {
                 prestarted: prepared.prestarted === true,
                 inputSeconds: info.durationSeconds,
                 outputSeconds: prepared.pcm.length / 32000,
+                speechEndSeconds: Number.isFinite(prepared.speechEndSample)
+                  ? prepared.speechEndSample / 16000
+                  : null,
               });
               if (prepared.mode === "cleanup") {
                 const { NORMALIZATION_FILTER } = require("./dictationSpeech");

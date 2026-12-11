@@ -36,6 +36,82 @@ describe("cleanDictationTail", () => {
     expect(cleanDictationTail(late).dropped).toBeNull();
   });
 
+  // The audio the app sends: speech ends at 3.4 s, and prepareSpeechPcm keeps
+  // 0.5 s after it in tail mode and 1.0 s in cleanup mode.
+  const SPEECH_END = 3.4;
+  const geometry = (pad: number, offset: number, head: string, tail: string) =>
+    response([
+      [0, SPEECH_END, head],
+      [SPEECH_END + offset, SPEECH_END + pad, tail],
+    ]);
+  const MODES = [
+    ["tail", 0.5],
+    ["cleanup", 1.0],
+  ] as const;
+  const OFFSETS = [0, 0.2, 0.45];
+  // Spoken dictations whose quiet last sentence the detector missed. Missed
+  // real words started 0.04 to 0.21 s after its speech end (15 of 15).
+  const SAID = [
+    [" Thanks for the report.", " Transcribed by Sarah Jensen."],
+    [" Musik av Benny Andersson.", " Text av Björn Ulvaeus."],
+    [" I'll send the video tonight.", " Text av Bo."],
+    [" I'll send the video tonight.", " Subs by Ann."],
+  ] as const;
+
+  describe.each(MODES)("in %s mode (%s s after the speech end)", (_mode, pad) => {
+    describe.each([0.04, 0.21])("a missed last sentence at +%s s", (offset) => {
+      test.each(SAID)("keeps %s + %s", (head, tail) => {
+        const audio = geometry(pad, offset, head, tail);
+        expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
+      });
+    });
+
+    test.each([0.3, 0.45])("drops an unlisted credit at +%s s after a sentence", (offset) => {
+      const audio = geometry(
+        pad,
+        offset,
+        " Thanks for the report.",
+        " Transcribed by Sarah Jensen."
+      );
+      expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).result.text).toBe(
+        " Thanks for the report.\n"
+      );
+    });
+
+    describe.each([0, 0.1])("a known credit at +%s s", (offset) => {
+      test.each([" Thanks for the report.", " Det er fint for mig"])(
+        "is dropped after%s",
+        (head) => {
+          const audio = geometry(pad, offset, head, " Danske tekster af Nicolai Winther.");
+          expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).result.text).toBe(
+            `${head}\n`
+          );
+        }
+      );
+    });
+
+    test.each(OFFSETS)(
+      "keeps a credit-shaped segment at +%s s after an unfinished sentence",
+      (offset) => {
+        const audio = geometry(pad, offset, " The report was", " transcribed by Sarah Jensen.");
+        expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
+      }
+    );
+
+    test.each(OFFSETS)("keeps a segment that is no credit at +%s s", (offset) => {
+      const audio = geometry(pad, offset, " Thanks for the report.", " Okay, send it.");
+      expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
+    });
+
+    test("keeps a credit-shaped segment that starts before the speech end", () => {
+      const audio = response([
+        [0, 2.0, " Thanks for the report."],
+        [2.1, SPEECH_END + pad, " Transcribed by Sarah Jensen."],
+      ]);
+      expect(cleanDictationTail(audio, { speechEndSeconds: SPEECH_END }).dropped).toBeNull();
+    });
+  });
+
   test("keeps a credit-shaped segment that starts within the margin after the speech end", () => {
     // Real words the detector missed started 0.04 to 0.21 s after its end.
     const close = response([

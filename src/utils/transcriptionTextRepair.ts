@@ -36,11 +36,38 @@ function buildPotentiallySpacedTermRegex(term: string): RegExp | null {
  * them - measured at 5 per 2954 words against 0 in English - so "vildtreservat"
  * is precisely the case this function exists to fix. Adding the term is the
  * user's way of asking for it; removing the term is how they take it back.
+ *
+ * A capital that is only the first letter of a sentence is not that evidence:
+ * the engine capitalises every sentence start, so with Fisker saved, "Fisk er
+ * sundt." would otherwise become "Fisker sundt." (#154). A capital later in the
+ * match still joins it, at a sentence start or anywhere else.
+ *
+ * The discount applies only to a term whose one capital is its first letter, a
+ * plain name. A term with an inner capital ("MacBook", "PrivateTranscribe") was
+ * saved for that exact spelling, so "Mac book is nice" still joins (rule 3 of
+ * #154). The accepted cost: a plain name the engine really split at a sentence
+ * start ("Sø ren kom i går") is no longer joined; mid-sentence it still is.
  */
-function looksLikeAccidentalInternalSplit(value: string, term: string): boolean {
+function looksLikeAccidentalInternalSplit(
+  value: string,
+  term: string,
+  atSentenceStart: boolean
+): boolean {
   if (!/\s/.test(value)) return false;
   if (!/\p{Lu}/u.test(term)) return true;
-  return /\p{Lu}/u.test(value);
+  const discount = atSentenceStart && /^\p{Lu}[^\p{Lu}]*$/u.test(term);
+  const evidence = discount ? value.slice(1) : value;
+  return /\p{Lu}/u.test(evidence);
+}
+
+/**
+ * True when `offset` starts the text or follows a sentence end or a colon, where
+ * the engine capitalises too. An opener may sit between: a quote (including the
+ * Danish » „ «), a bracket, or a list dash or bullet.
+ */
+function startsSentence(text: string, offset: number): boolean {
+  const before = text.slice(0, offset);
+  return /(?:^|[.!?…:\n])\s*["'“‘(\-–•»„«]?\s*$/u.test(before);
 }
 
 type RepairPlan = Array<{ compact: string; regex: RegExp }>;
@@ -82,8 +109,10 @@ export function repairSplitDictionaryTerms(text: string, terms: string[] = []): 
   let repaired = text;
   // Only String.replace uses these global regexes; it starts each from the top.
   for (const { compact, regex } of repairPlanFor(terms)) {
-    repaired = repaired.replace(regex, (match) =>
-      looksLikeAccidentalInternalSplit(match, compact) ? compact : match
+    repaired = repaired.replace(regex, (match: string, offset: number, whole: string) =>
+      looksLikeAccidentalInternalSplit(match, compact, startsSentence(whole, offset))
+        ? compact
+        : match
     );
   }
 

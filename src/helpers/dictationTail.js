@@ -8,13 +8,14 @@ const {
 } = require("../utils/subtitleCredit");
 
 /**
- * How long after the detected speech end a segment must start to count as
- * written over the silence. Real words the detector missed started 0.04 to
- * 0.21 s after it on Turbo and Large v3 (15 of 15 such segments), and the
- * pad after the speech end is 0.5 s or more, so an invented line written
- * over that pad still starts past this.
+ * How long after the detected speech end a credit-shaped segment that is not
+ * a known line must start. The detector does miss a short last sentence:
+ * real words it missed started 0.04 to 0.21 s after its end, in 15 of 15
+ * measured cases, so "Thanks for the report. Transcribed by Sarah Jensen."
+ * said quietly would otherwise lose its last sentence. A known credit line
+ * needs no margin, since nobody says one.
  */
-const LATE_MARGIN_SECONDS = 0.3;
+const UNLISTED_CREDIT_MARGIN_SECONDS = 0.3;
 
 /**
  * Remove a subtitle credit Whisper wrote after a dictation's speech had ended.
@@ -30,12 +31,21 @@ const LATE_MARGIN_SECONDS = 0.3;
  *   segment starting after that point, so timing alone would delete speech.
  *
  * Two passes:
- * 1. Drop final segments that start at least `LATE_MARGIN_SECONDS` after the
- *    speech end AND read as a credit. A segment that is not a known credit
- *    line must also follow a finished sentence: whisper.cpp wraps segments
- *    at 60 characters, so a late segment can be the tail of a sentence
- *    ("The page was automatically" + " translated by Google."). At least one
- *    segment always stays.
+ * 1. Drop final segments that read as a credit and were placed after the
+ *    speech end. A known credit line goes when it starts at or after the
+ *    speech end. Any other credit-shaped segment must start at least
+ *    `UNLISTED_CREDIT_MARGIN_SECONDS` after it AND follow a finished
+ *    sentence: whisper.cpp wraps segments at 60 characters, so a late
+ *    segment can be the tail of a sentence ("The page was automatically" +
+ *    " translated by Google."). At least one segment always stays.
+ *
+ *    The timing rests on how little audio `prepareSpeechPcm` keeps after the
+ *    speech end: at most 0.5 s in tail mode and 1.0 s in cleanup mode (less
+ *    when the recording stops sooner). Probe dictations ending in silence
+ *    had exactly that in 83 of 83 and 243 of 243 cases, and
+ *    dictationSpeech.test.ts pins it. In tail mode an unlisted credit is
+ *    therefore caught only in the last 0.2 s. Keep more audio, and the rule
+ *    can reach more speech the detector missed.
  * 2. Strip a final sentence that is a known invented credit line after a
  *    sentence end. This catches one the decoder put inside the last real
  *    segment, and works when no speech end or no segments are known.
@@ -56,9 +66,10 @@ function cleanDictationTail(result, { speechEndSeconds = null, offsetSeconds = 0
     while (keep > 1) {
       const segment = segments[keep - 1];
       const start = offsetSeconds + Number(segment?.start);
-      if (!(start >= speechEndSeconds + LATE_MARGIN_SECONDS)) break;
+      if (!(start >= speechEndSeconds)) break;
       if (!isCreditText(segment?.text)) break;
       if (!isKnownCreditText(segment?.text)) {
+        if (!(start >= speechEndSeconds + UNLISTED_CREDIT_MARGIN_SECONDS)) break;
         const before = segments
           .slice(0, keep - 1)
           .map((kept) => kept?.text ?? "")

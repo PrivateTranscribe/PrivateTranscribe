@@ -223,16 +223,26 @@ function splitLastSentence(text) {
 }
 
 /**
+ * A sentence Whisper starts itself opens with a capital, or with a letter
+ * from a script without case. A full stop before a lower-case word is an
+ * abbreviation's ("bl.a. danske tekster af …", "e.g. subtitles by …").
+ */
+const STARTS_SENTENCE = /^["'“‘«(]*[\p{Lu}\p{Lo}]/u;
+
+/**
  * Remove every known credit line from the end of a transcript that also holds
  * real speech. A transcript that is nothing but a credit is returned as it
  * is; `classifyNonSpeechArtifact` drops that one with its own log reason.
+ * A lower-case credit after a full stop stays for the speech-end rule.
  */
 function stripTrailingCredit(text) {
   if (typeof text !== "string" || !text) return text;
   let current = text;
   for (;;) {
     const split = splitLastSentence(current);
-    if (!split || !isKnownCreditLine(split.last)) return current;
+    if (!split || !STARTS_SENTENCE.test(split.last) || !isKnownCreditLine(split.last)) {
+      return current;
+    }
     const before = split.before.replace(/\s+$/u, "");
     // Keep the speech even if all that is left of it is punctuation-free.
     if (!/[\p{L}\p{N}]/u.test(before)) return current;

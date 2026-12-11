@@ -34,6 +34,15 @@ describe("stripTrailingCredit", () => {
     expect(stripTrailingCredit(text)).toBe(text);
   });
 
+  test.each([
+    // An abbreviation's full stop before a lower-case word ends no sentence.
+    "Jeg så filmen med bl.a. danske tekster af Nicolai Winther.",
+    "We tried other sources, e.g. subtitles by the Amara.org community.",
+    "Vi brugte f.eks. undertekster af Nicolai Winther.",
+  ])("keeps a known credit after an abbreviation: %s", (text) => {
+    expect(stripTrailingCredit(text)).toBe(text);
+  });
+
   test("removes a known credit after a full stop and a segment line break", () => {
     expect(
       stripTrailingCredit(" Det er fint for mig.\n Danske tekster af Nicolai Winther.\n")
