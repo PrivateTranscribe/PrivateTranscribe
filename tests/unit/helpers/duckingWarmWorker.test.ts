@@ -60,6 +60,50 @@ describe("dictation ducking runs in the warm worker", () => {
   });
 });
 
+describe("a restore the worker could not run keeps the state file", () => {
+  it("dictation ducking", async () => {
+    const mod = (await import(DUCK_MODULE)) as any;
+    const statePath = path.join(tmpDir, "audio-ducking-state.json");
+    vi.spyOn(mod.duckWorker, "run")
+      .mockImplementationOnce(async () => {
+        // The real duck script writes the state file before the volume moves.
+        fs.writeFileSync(statePath, JSON.stringify({ version: 1, volume: 0.8, muted: false }));
+        return "0.8000|False";
+      })
+      .mockRejectedValueOnce(new Error("worker script failed: boom"));
+    const manager = new mod.AudioDuckingManager({
+      platform: "win32",
+      logger,
+      stateFilePath: statePath,
+    });
+
+    await manager.duck({ mode: "duck", duckLevel: 0.5 });
+    await manager.restore();
+
+    expect(fs.existsSync(statePath), "the next restore or start repairs from it").toBe(true);
+  });
+
+  it("Read Aloud ducking", async () => {
+    const mod = (await import(READ_MODULE)) as any;
+    const statePath = path.join(tmpDir, "readaloud-ducking-state.txt");
+    const row = "4242|0.8000|0.2400|{0.0.0.00000000}.{abc}|C:\\Apps\\music.exe%b{x}";
+    vi.spyOn(mod.sessionWorker, "run")
+      .mockResolvedValueOnce(row)
+      .mockRejectedValueOnce(new Error("worker script failed: boom"));
+    const ducking = new mod.ReadAloudDucking({
+      platform: "win32",
+      logger,
+      stateFilePath: statePath,
+    });
+
+    await ducking.duckOthers();
+    expect(fs.existsSync(statePath)).toBe(true);
+    await ducking.restore();
+
+    expect(fs.existsSync(statePath), "the next start repairs from it").toBe(true);
+  });
+});
+
 describe("Read Aloud ducking runs in the warm worker", () => {
   it("sends the duck and the restore to the worker", async () => {
     const mod = (await import(READ_MODULE)) as any;

@@ -24,14 +24,25 @@ const { withUtf8Bom } = require("./powershellQuote");
  *   -> RUN <n>          run <body base>.<n>.ps1
  *   <- ...output...     the script's own output lines
  *   <- <end marker>     the script finished
+ *   <- <end marker> FAIL <why>  the script threw, failed to parse, or was
+ *                       not there; the reason rides on the same line, since
+ *                       stderr is a separate pipe and can arrive later
  * The worker leaves when stdin closes, so it never outlives the app, and after
  * idleMs without a call, so it does not sit in memory all day.
  *
  * Whatever goes wrong with the worker, the caller still gets today's one-shot
  * path: a worker that will not start sends every call there, and a call marked
- * `retryOneShot` (a restore, a read) is run there again when the worker dies or
- * stalls under it. A duck is never retried, because a duck that half ran must
- * not be applied a second time from the volume it already lowered.
+ * `retryOneShot` (a restore, a read) is run there again when the worker dies,
+ * stalls or reports FAIL under it. A duck is never retried, because a duck that
+ * half ran must not be applied a second time from the volume it already
+ * lowered; a failed duck rejects, as a duck that timed out always did.
+ *
+ * FAIL matters because the duckers delete their state file only once a
+ * restore resolves. A restore that never ran must reject, so the file stays and
+ * the next restore or start repairs from it. Inside the worker's `try`, a
+ * statement error (a .NET call that throws) also stops the rest of the script,
+ * where `powershell -File` carried on past it; the one-shot rerun that FAIL
+ * triggers gives a restore back exactly those semantics.
  */
 
 const WORKER_LOOP = `
@@ -41,6 +52,11 @@ while ($true) {
   if ($null -eq $line) { break }
   if (-not $line.StartsWith('RUN ')) { continue }
   $script = $BodyBase + '.' + $line.Substring(4).Trim() + '.ps1'
+  if (-not (Test-Path -LiteralPath $script)) {
+    [Console]::Out.WriteLine($EndMarker + ' FAIL script file missing: ' + $script)
+    continue
+  }
+  $failed = $null
   try {
     & $script 2>&1 | ForEach-Object {
       if ($_ -is [System.Management.Automation.ErrorRecord]) {
@@ -50,9 +66,11 @@ while ($true) {
       }
     }
   } catch {
-    [Console]::Error.WriteLine($_.Exception.Message)
+    $failed = ($_.Exception.Message -replace '\\s+', ' ').Trim()
+    if (-not $failed) { $failed = 'no error text' }
   }
-  [Console]::Out.WriteLine($EndMarker)
+  if ($null -ne $failed) { [Console]::Out.WriteLine($EndMarker + ' FAIL ' + $failed) }
+  else { [Console]::Out.WriteLine($EndMarker) }
 }
 `.trim();
 
@@ -277,6 +295,10 @@ class PowerShellWorker {
         if (line === endMarker) {
           this.pending = null;
           pending.finish(null, pending.lines.join("\n").trim());
+        } else if (line.startsWith(`${endMarker} FAIL`)) {
+          this.pending = null;
+          const reason = line.slice(`${endMarker} FAIL`.length).trim() || "no error text";
+          pending.finish(new Error(`worker script failed: ${reason}`));
         } else {
           pending.lines.push(line);
         }

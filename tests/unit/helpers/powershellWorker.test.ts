@@ -27,7 +27,7 @@ type FakeChild = EventEmitter & {
 
 type Behaviour = {
   /** Lines to print for a RUN, given the script it was asked to run. */
-  reply?: (script: string) => string[] | "die" | "hang";
+  reply?: (script: string) => string[] | "die" | "hang" | "fail";
   /** Leave before READY, as a worker whose Add-Type fails does. */
   failStart?: boolean;
 };
@@ -51,6 +51,12 @@ function fakeSpawner(behaviour: Behaviour = {}) {
         setImmediate(() => {
           if (out === "die") return child.emit("exit", 1, null);
           if (out === "hang") return;
+          if (out === "fail") {
+            return child.stdout.emit(
+              "data",
+              `${arg("-EndMarker")} FAIL Exception calling SetVolume: boom\r\n`
+            );
+          }
           child.stdout.emit("data", `${out.join("\r\n")}\r\n${arg("-EndMarker")}\r\n`);
         });
       },
@@ -132,6 +138,19 @@ describe("PowerShellWorker", () => {
     await expect(worker.run("restore", { retryOneShot: true })).resolves.toBe("one-shot:restore");
     await expect(worker.run("duck")).rejects.toThrow(/worker exited/);
     expect(runOneShot).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a script the worker reports as failed, and retries a restore one-shot", async () => {
+    // A restore that never ran must reject, or the ducker deletes the state
+    // file it would repair from and the volume stays down.
+    const { worker, runOneShot, spawnFn } = await makeWorker({ reply: () => "fail" });
+
+    await expect(worker.run("duck")).rejects.toThrow(/worker script failed: .*boom/);
+    await expect(worker.run("restore", { retryOneShot: true })).resolves.toBe("one-shot:restore");
+    expect(runOneShot).toHaveBeenCalledTimes(1);
+    // A failed script is the script's fault, not the worker's: it stays.
+    expect(spawnFn).toHaveBeenCalledTimes(1);
+    worker.dispose();
   });
 
   it("starts a fresh worker after one died", async () => {
@@ -219,6 +238,49 @@ describe.runIf(process.platform === "win32")("PowerShellWorker on Windows", () =
       worker.dispose();
     }
   }, 30000);
+
+  it("rejects a missing, throwing or failing script, and keeps serving after it", async () => {
+    const { PowerShellWorker } = (await import(MODULE)) as any;
+    // A temp cleaner or antivirus can take the body file before the worker
+    // reads it. The first body is never written, as if it were taken.
+    let skipped = false;
+    const fsModule = {
+      ...fs,
+      writeFileSync: (file: string, ...rest: any[]) => {
+        if (!skipped && String(file).includes("_body.")) {
+          skipped = true;
+          return;
+        }
+        return (fs.writeFileSync as any)(file, ...rest);
+      },
+    };
+    const runOneShot = vi.fn(async () => "one-shot");
+    const worker = new PowerShellWorker({
+      name: `unit_fail_${process.pid}`,
+      typeDefinition: "public static class PtFailProbe { public static int Two() { return 2; } }",
+      runOneShot,
+      logger,
+      tmpDir,
+      fsModule,
+    });
+    try {
+      const options = { timeoutMs: 20000 };
+      await expect(worker.run("Write-Output 'never written'", options)).rejects.toThrow(
+        /script failed: script file missing/
+      );
+      await expect(worker.run("throw 'boom'", options)).rejects.toThrow(/script failed: boom/);
+      // A .NET call that throws mid-script: -File would carry on, the worker
+      // stops, so the restore must go to the one-shot path for -File's rules.
+      await expect(
+        worker.run("[int]::Parse('x')\nWrite-Output 'after'", { ...options, retryOneShot: true })
+      ).resolves.toBe("one-shot");
+      await expect(worker.run("Write-Output ([PtFailProbe]::Two())", options)).resolves.toBe("2");
+      expect(runOneShot).toHaveBeenCalledTimes(1);
+      expect(worker.stats.starts).toBe(1);
+    } finally {
+      worker.dispose();
+    }
+  }, 60000);
 
   it("leaves when the process that started it dies", async () => {
     // The app can crash or be killed from Task Manager; its worker must not
