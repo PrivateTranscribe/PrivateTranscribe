@@ -624,7 +624,8 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
           if (codePid) spawn("taskkill", ["/PID", String(codePid), "/T", "/F"]);
         };
         launched.push({ kill: killCode } as unknown as ChildProcess);
-        if (appeared !== "yes" || !inFront) {
+        // Not in front by itself: ask the usual way, once per try, never forced.
+        if (appeared !== "yes" || !(inFront || (await activate(name)))) {
           rows.push({
             target: "VS Code",
             outcome: "not run",
