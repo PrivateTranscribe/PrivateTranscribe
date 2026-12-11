@@ -171,8 +171,39 @@ function scriptIds(ch) {
  */
 const FOREIGN_LATIN = /(?![\u0000-\u007f\u00d7\u00f7])\p{Script=Latin}/u;
 const WORD = /[\p{L}\p{M}]+/uy;
-/** A lone accented letter is read by name ("ø" is 10 ids). */
+/** A lone letter is read by name: "a" and "x" are 3 to 4 ids, "ø" 10. */
+const LONE_LETTER_IDS = 4;
 const LONE_ACCENTED_LETTER_IDS = 10;
+
+/**
+ * Short English words the phonemizer reads as words. Any other word of two
+ * or three letters is spelled or read oddly: "api" is 10 ids, "ui" 7, the
+ * Danish "uge" 6 and "os" 6. Not exhaustive: a missing word is only priced
+ * high, which costs a cut, never a truncation.
+ */
+const SHORT_ENGLISH_WORDS = new Set(
+  (
+    "ad ah am an as at aw be by do eh go ha he hi ho if in is it me mm my no of oh on or ow ox so " +
+    "to uh um up us we ye yo ace act add ado ads age ago aid aim air all and ant any ape apt arc " +
+    "are ark arm art ash ask ate awe axe bad bag ban bar bat bay bed bee beg bet bid big bin bit " +
+    "bow box boy bud bug bun bus but buy bye cab can cap car cat cop cow cry cub cue cup cut dad " +
+    "dam day den dew did die dig dim dip doe dog don dot dry due dug dye ear eat egg ego elf elm " +
+    "end era eve eye fan far fat fax fed fee few fig fin fit fix flu fly foe fog for fox fry fun " +
+    "fur gap gas gel gem get gin god got gum gun gut guy gym had ham has hat hay hem hen her hey " +
+    "hid him hip his hit hog hop hot how hub hug hum hut ice icy ill ink inn ion its ivy jam jar " +
+    "jaw jet job jog joy jug key kid kin kit lab lad lag lap law lay led leg let lid lie lip lit " +
+    "log lot low mad man map mat may men met mid mix mob mom mop mud mug nap net new nod nor not " +
+    "now nun nut oak oar oat odd off oft oil old one opt orb ore our out owe owl own pad pal pan " +
+    "pat paw pay pea peg pen pep per pet pie pig pin pit ply pod pop pot pro pub pun pup put rag " +
+    "ram ran rap rat raw ray red rib rid rim rip rob rod rot row rub rug rum run rye sad sag sap " +
+    "sat saw say sea see set sew she shy sin sip sir sit six ski sky sly sob son sow soy spa spy " +
+    "sub sue sum sun tab tag tan tap tar tax tea ten the thy tie tin tip toe ton too top tow toy " +
+    "try tub tug two urn use van vat vet via vow wad wag war was wax way web wed wet who why wig " +
+    "win wit woe wok won woo wow yak yam yea yen yes yet yew you zap zip zoo"
+  ).split(" ")
+);
+/** Read as a roman numeral when not a word: "vi" is 13 ids, "xi" 15, "vii" 14. */
+const ROMAN_LETTER_IDS = 8;
 
 function wordIds(word, foreign) {
   if (/[^\p{Script=Latin}\p{M}]/u.test(word)) {
@@ -180,9 +211,17 @@ function wordIds(word, foreign) {
     for (const ch of word) ids += scriptIds(ch);
     return ids;
   }
+  if (word.length === 1) {
+    if (/w/i.test(word)) return SPELLED_W_IDS;
+    return FOREIGN_LATIN.test(word) ? LONE_ACCENTED_LETTER_IDS : LONE_LETTER_IDS;
+  }
   // Lowercase letters without a vowel are spelled: "km" is 7 ids, "kwh" 19.
   if (/^[a-z]+$/.test(word) && !/[aeiouy]/.test(word)) return spelledIds(word);
-  if (word.length === 1 && FOREIGN_LATIN.test(word)) return LONE_ACCENTED_LETTER_IDS;
+  // A short word that is not all capitals and not an English word.
+  const lower = word.toLowerCase();
+  if (word.length <= 3 && /^\p{Lu}?[^\p{Lu}]*$/u.test(word) && !SHORT_ENGLISH_WORDS.has(lower)) {
+    return /^[ivxlcdm]+$/.test(lower) ? ROMAN_LETTER_IDS * word.length : spelledIds(word);
+  }
   let ids = 0;
   for (const run of word.match(/[A-Z]+|[^A-Z]+/g)) {
     ids += /[A-Z]/.test(run[0]) ? capitalsIds(run) : 1.2 * run.length;
