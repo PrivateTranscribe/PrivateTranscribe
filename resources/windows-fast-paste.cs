@@ -143,7 +143,7 @@ internal static class WindowsFastPaste
         bool detectOnly = Array.IndexOf(args, "--detect-only") >= 0;
         bool sendEnter = Array.IndexOf(args, "--send-enter") >= 0;
         bool textOnStdin = Array.IndexOf(args, "--text-stdin") >= 0;
-        int minDelayMs = ReadIntArgument(args, "--min-delay-ms", 0, 1000);
+        int minDelayMs = ReadIntArgument(args, "--min-delay-ms", 0, 100);
 
         IntPtr window = GetForegroundWindow();
         if (window == IntPtr.Zero)
