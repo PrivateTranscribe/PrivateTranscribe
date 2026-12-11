@@ -89,6 +89,8 @@ export class ReadAloudPlayer {
     this.sentences = [];
     this.cache = new Map();
     this.inflight = new Map();
+    /** Which in-flight synth was last asked for as the one waited on. */
+    this.awaited = null;
 
     this.index = 0;
     this.offset = 0;
@@ -266,9 +268,21 @@ export class ReadAloudPlayer {
   async ensure(i, { priority = "interactive" } = {}) {
     if (i < 0 || i >= this.sentences.length) return null;
     if (this.cache.has(i)) return this.cache.get(i);
-    if (this.inflight.has(i)) return this.inflight.get(i);
+    if (this.inflight.has(i)) {
+      if (priority === "interactive") this.awaitInflight(`sentence:${i}`, this.inflight.get(i));
+      return this.inflight.get(i);
+    }
 
     const epoch = this.epoch;
+    const request = {
+      text: this.sentences[i],
+      voice: this.voice,
+      speed: this.speed,
+      epoch,
+      channel: "readaloud",
+      withWordTimings: true,
+    };
+    if (priority === "interactive") this.awaited = `sentence:${i}`;
     // Stage timings are only recorded for the sentence TTFA measures - the one
     // in flight while ttfaMark is armed. Without this guard, prefetch()'s
     // warm-engine ensure() calls land right after first audio and overwrite
@@ -281,18 +295,10 @@ export class ReadAloudPlayer {
         // is warm, the whole 326MB load when it is not - which is the number
         // the trigger-lag gate exists to drive down.
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
-        return this.api.readAloudSynth({
-          text: this.sentences[i],
-          voice: this.voice,
-          speed: this.speed,
-          // Queue steering for the main-process engine: the sentence being
-          // waited on outranks lookahead, and a bumped epoch retires queued
-          // synths from the previous press.
-          priority,
-          epoch,
-          channel: "readaloud",
-          withWordTimings: true,
-        });
+        // Queue steering for the main-process engine: the sentence being
+        // waited on outranks lookahead, and a bumped epoch retires queued
+        // synths from the previous press.
+        return this.api.readAloudSynth({ ...request, priority });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
         const ctx = this.getContext();
@@ -322,6 +328,7 @@ export class ReadAloudPlayer {
         throw err;
       });
 
+    job.request = request;
     this.inflight.set(i, job);
     return job;
   }
@@ -338,26 +345,31 @@ export class ReadAloudPlayer {
    */
   async ensureChunk(key, text) {
     if (this.chunkCache.has(key)) return this.chunkCache.get(key);
-    if (this.chunkInflight.has(key)) return this.chunkInflight.get(key);
+    if (this.chunkInflight.has(key)) {
+      if (key === "head") this.awaitInflight("chunk:head", this.chunkInflight.get(key));
+      return this.chunkInflight.get(key);
+    }
 
     const epoch = this.epoch;
+    // The head is what the press is waiting on; the tail plays a
+    // sentence-length later, so it queues as lookahead and cannot block the
+    // next press's head.
+    const request = {
+      text,
+      voice: this.voice,
+      speed: this.speed,
+      epoch,
+      channel: "readaloud",
+      withWordTimings: true,
+    };
+    const priority = key === "head" ? "interactive" : "prefetch";
+    if (key === "head") this.awaited = "chunk:head";
     const recordTimings = this.ttfaMark !== 0;
     const engineWaitStarted = Date.now();
     const job = this.ensureEngine()
       .then(() => {
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
-        return this.api.readAloudSynth({
-          text,
-          voice: this.voice,
-          speed: this.speed,
-          // The head is what the press is waiting on; the tail plays a
-          // sentence-length later, so it queues as lookahead and cannot block
-          // the next press's head.
-          priority: key === "head" ? "interactive" : "prefetch",
-          epoch,
-          channel: "readaloud",
-          withWordTimings: true,
-        });
+        return this.api.readAloudSynth({ ...request, priority });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
         const ctx = this.getContext();
@@ -406,8 +418,23 @@ export class ReadAloudPlayer {
         throw err;
       });
 
+    job.request = request;
     this.chunkInflight.set(key, job);
     return job;
+  }
+
+  /**
+   * Mark a synth already on its way as the one the listener now waits on.
+   * The engine queue moves older waiting synths behind the newest one, so a
+   * sentence a burst of skips passed over must be asked for again when Back
+   * returns to it. The queue joins that request to the work already queued or
+   * running, so nothing is synthesized twice.
+   */
+  awaitInflight(key, job) {
+    if (this.awaited === key) return;
+    this.awaited = key;
+    if (!job.request) return;
+    this.api.readAloudSynth({ ...job.request, priority: "interactive" })?.catch?.(() => {});
   }
 
   /** Free the audio of sentences more than KEEP_BEHIND behind the one playing. */
@@ -674,6 +701,7 @@ export class ReadAloudPlayer {
     this.playbackWords = [];
     this.chunkCache.clear();
     this.chunkInflight.clear();
+    this.awaited = null;
     this.error = null;
     this.startPending = false;
 
@@ -792,6 +820,7 @@ export class ReadAloudPlayer {
     this.playbackWords = [];
     this.chunkCache.clear();
     this.chunkInflight.clear();
+    this.awaited = null;
   }
 
   dispose() {
