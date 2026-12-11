@@ -225,24 +225,40 @@ class PowerShellWorker {
     if (retryOneShot && !(this.child && this.readyChild === this.child)) {
       return this._oneShot(body, timeoutMs);
     }
+    // One deadline for the whole call, start included, so a duck holds the
+    // ducking queue no longer than the one-shot's own cap did.
+    const deadline = Date.now() + timeoutMs;
     let started = false;
     if (!this.broken) {
+      let budgetTimer;
+      const budget = new Promise((_, reject) => {
+        budgetTimer = setTimeout(() => {
+          const error = new Error(`worker not ready within the call's ${timeoutMs} ms`);
+          error.callBudget = true;
+          reject(error);
+        }, timeoutMs);
+      });
       try {
-        await this._ensureStarted();
+        await Promise.race([this._ensureStarted(), budget]);
         started = true;
       } catch (error) {
+        // Slow, not broken: the start carries on for the next call, and this
+        // one fails as a one-shot that ran out of time did.
+        if (error?.callBudget) throw error;
         // A worker that cannot start never will on this PC: Add-Type refused,
         // or PowerShell itself is blocked. Every later call goes one-shot.
         this.broken = true;
         this.logger.warn?.(`[PowerShellWorker:${this.name}] Worker unavailable, running one-shot`, {
           error: error?.message,
         });
+      } finally {
+        clearTimeout(budgetTimer);
       }
     }
-    if (!started) return this._oneShot(body, timeoutMs);
+    if (!started) return this._oneShot(body, Math.max(1, deadline - Date.now()));
 
     try {
-      return await this._send(body, timeoutMs);
+      return await this._send(body, Math.max(1, deadline - Date.now()));
     } catch (error) {
       if (!retryOneShot) throw error;
       this.logger.warn?.(

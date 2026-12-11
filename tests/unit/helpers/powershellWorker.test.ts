@@ -30,6 +30,8 @@ type Behaviour = {
   reply?: (script: string) => string[] | "die" | "hang" | "fail";
   /** Leave before READY, as a worker whose Add-Type fails does. */
   failStart?: boolean;
+  /** Never say READY, as a worker stuck behind a slow antivirus scan. */
+  neverReady?: boolean;
 };
 
 function fakeSpawner(behaviour: Behaviour = {}) {
@@ -63,6 +65,7 @@ function fakeSpawner(behaviour: Behaviour = {}) {
       end: () => setImmediate(() => child.emit("exit", 0, null)),
     };
     setImmediate(() => {
+      if (behaviour.neverReady) return;
       if (behaviour.failStart) {
         child.stderr.emit("data", "Add-Type failed: boom");
         child.emit("exit", 3, null);
@@ -197,6 +200,21 @@ describe("PowerShellWorker", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("holds a duck no longer than the call's own timeout, start included", async () => {
+    // The start budget (15 s) used to stack on the call's (8 s), so a duck
+    // could hold the ducking queue 23 s with the music low behind it.
+    const { worker, runOneShot } = await makeWorker(
+      { neverReady: true },
+      { startTimeoutMs: 15_000 }
+    );
+    const began = Date.now();
+    await expect(worker.run("duck", { timeoutMs: 200 })).rejects.toThrow(/not ready within/);
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect(runOneShot, "a duck is never retried one-shot").not.toHaveBeenCalled();
+    expect(worker.broken, "slow is not broken").toBe(false);
+    worker.dispose();
   });
 
   it("sends a restore straight to one-shot when no worker is ready", async () => {
