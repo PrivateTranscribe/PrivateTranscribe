@@ -66,16 +66,15 @@ describe("Read Aloud prices whole sentences fairly", () => {
 
   it("reads each sentence of an ordinary English article as one piece", async () => {
     // Written for this test: six paragraphs with contractions, and one
-    // sentence of about 370 characters without a comma. A price change that
+    // sentence of 377 characters without a comma, full of contractions. A price change that
     // cuts ordinary prose earlier makes this count grow.
     const article = fs.readFileSync(
       path.join(__dirname, "../fixtures/readAloudEnglishArticle.txt"),
       "utf8"
     );
     const bySentence = async (span: string) => span.split(/(?<=[.!?])\s+/).filter(Boolean);
-    const sentences = (
-      await Promise.all(article.split(/\n\s*\n/).map((paragraph) => bySentence(paragraph.trim())))
-    ).flat();
+    // The reader splits the whole text into sentences, as the app does.
+    const sentences = await bySentence(article);
     const pieces = await splitReadableText(article, bySentence);
     expect(pieces).toHaveLength(sentences.length);
   });
