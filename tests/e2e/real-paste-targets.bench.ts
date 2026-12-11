@@ -53,6 +53,9 @@ public static class PtDesk {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static IntPtr Find(string part) {
     IntPtr found = IntPtr.Zero;
@@ -115,6 +118,19 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       'clear' { $h = [PtDesk]::Find($arg); $out = if ($h -eq [IntPtr]::Zero) { 'missing' } else { Clear-UiaValue $h } }
       'close' { $h = [PtDesk]::Find($arg); if ($h -ne [IntPtr]::Zero) { [void][PtDesk]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $out = 'posted' } else { $out = 'missing' } }
       'dontsave' { $out = Invoke-DontSave }
+      'winshot' {
+        # One window only, drawn by itself (PrintWindow), never the desktop.
+        $sep = $arg.IndexOf([char]1); $h = [PtDesk]::Find($arg.Substring(0, $sep)); $file = $arg.Substring($sep + 1)
+        if ($h -eq [IntPtr]::Zero) { $out = 'missing' } else {
+          Add-Type -AssemblyName System.Drawing
+          $r = New-Object PtDesk+RECT; [void][PtDesk]::GetWindowRect($h, [ref]$r)
+          $bmp = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+          $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+          [void][PtDesk]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc)
+          $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+          $out = 'saved'
+        }
+      }
       'shot' {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $b = [Windows.Forms.SystemInformation]::VirtualScreen
@@ -348,10 +364,13 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
   });
 
   const nextText = () => `PT paste check ${++attempt} æøå ÆØÅ 🎙️ ok`;
+  // PT_REAL_PASTE_ONLY=chromium,notepad,terminal,vscode runs only those.
+  const only = process.env.PT_REAL_PASTE_ONLY;
+  const runs = (target: string) => !only || only.split(",").includes(target);
 
   try {
     // Chromium textarea and contenteditable: windows of the app itself.
-    for (const kind of ["textarea", "contenteditable"] as const) {
+    for (const kind of runs("chromium") ? (["textarea", "contenteditable"] as const) : []) {
       const title = `PT-${kind}-${Date.now()}`;
       const text = nextText();
       const html =
@@ -402,7 +421,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     }
 
     // Notepad: a fresh temp file.
-    {
+    if (runs("notepad")) {
       const name = `pt-paste-${Date.now()}.txt`;
       const file = path.join(work, name);
       writeFileSync(file, "");
@@ -445,7 +464,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     }
 
     // Windows Terminal: a new window running a line reader, never a shell.
-    for (const withEnter of [false, true]) {
+    for (const withEnter of runs("terminal") ? [false, true] : []) {
       const title = `PT-terminal-${withEnter ? "enter" : "plain"}-${Date.now()}`;
       const out = path.join(work, `${title}.txt`);
       const text = nextText();
@@ -516,7 +535,7 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
     }
 
     // VS Code: its own throwaway profile, auto-save on so the paste reaches disk.
-    {
+    if (runs("vscode")) {
       const codeExe = path.join(
         process.env.LOCALAPPDATA || "",
         "Programs",
@@ -539,12 +558,20 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
             "update.mode": "none",
             "telemetry.telemetryLevel": "off",
             "editor.formatOnPaste": false,
+            // A fresh profile must open straight into the editor, with the caret.
+            "workbench.welcomePage.walkthroughs.openOnInstall": false,
+            "workbench.tips.enabled": false,
+            "workbench.secondarySideBar.defaultVisibility": "hidden",
+            "chat.disableAIFeatures": true,
           })
         );
         const name = `pt-paste-${Date.now()}.txt`;
         const file = path.join(work, name);
         writeFileSync(file, "");
         const text = nextText();
+        // PT_REAL_PASTE_IDLE_MS: no input from this check for that long first,
+        // so Windows' foreground lock has run out when VS Code opens.
+        await new Promise((r) => setTimeout(r, Number(process.env.PT_REAL_PASTE_IDLE_MS || 0)));
         const code = spawn(
           codeExe,
           [
@@ -554,7 +581,11 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
             path.join(work, "code-ext"),
             "--new-window",
             "--disable-extensions",
-            file,
+            "--disable-workspace-trust",
+            "--skip-welcome",
+            "--skip-release-notes",
+            "--goto",
+            `${file}:1:1`,
           ],
           { windowsHide: false }
         );
@@ -572,7 +603,15 @@ test("a real paste lands once and whole in each target", async ({ electronApp })
             detail: "window or foreground missing",
           });
         } else {
+          const shots = process.env.PT_REAL_PASTE_SHOTS;
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await agent.ask("winshot", `${name}\u0001${path.join(shots, "vscode-before.png")}`);
+          }
           const result = await paste(name, text);
+          if (shots) {
+            await agent.ask("winshot", `${name}\u0001${path.join(shots, "vscode-after.png")}`);
+          }
           const got = await waitFor(
             async () => readFileSync(file, "utf8"),
             (v) => v === text,
