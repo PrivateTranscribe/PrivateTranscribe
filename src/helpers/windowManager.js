@@ -1386,8 +1386,11 @@ class WindowManager {
     // Set up menu for control panel to ensure text input works
     MenuManager.setupControlPanelMenu(this.controlPanelWindow);
 
+    // The page finishing its load is not a paint: the fallback above stays armed
+    // until the renderer reports one. Cancelling it here left a renderer that
+    // never reports (GNOME Wayland, a crash before the first screen) with no
+    // window at all (#182).
     this.controlPanelWindow.webContents.on("did-finish-load", () => {
-      clearVisibilityTimer();
       this.controlPanelWindow.setTitle("PrivateTranscribe");
     });
 
