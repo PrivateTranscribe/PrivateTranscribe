@@ -1,3 +1,4 @@
+import { execFileSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -560,10 +561,47 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
   return app;
 }
 
+const CLOSE_TIMEOUT_MS = 15_000;
+const KILL_SETTLE_MS = 5_000;
+
+const waitMs = (ms: number) =>
+  new Promise<false>((resolve) => setTimeout(() => resolve(false), ms));
+
+/**
+ * End the process Playwright launched, and everything that process started.
+ *
+ * On Windows Playwright starts Electron through a shell, so `app.process()` is
+ * cmd.exe and the app is its child. Killing that one pid ends the shell and
+ * leaves the app running on its throwaway profile for the rest of the run.
+ * `taskkill /T` ends the whole tree under the pid instead. It goes by pid and
+ * never by image name, so it reaches the tree under this launch's shell and
+ * never an installed PrivateTranscribe running on the same machine.
+ */
+function killLaunchedTree(child: ChildProcess): void {
+  if (!child.pid) return;
+  try {
+    if (process.platform === "win32") {
+      execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 10_000,
+      });
+    } else {
+      process.kill(child.pid);
+    }
+  } catch {
+    // Already gone.
+  }
+}
+
 /**
  * Shut the app down with a bound. If the main process ever blocks on a native
  * dialog, app.close() never resolves and the whole worker dies on a teardown
  * timeout instead of reporting the real failure.
+ *
+ * An app that ignores its quit is a bug in the app, so the test fails and says
+ * so. It used to fail anyway, on whichever profile file the still-running app
+ * held when the profile was deleted. The failed test keeps its profile.
  */
 async function closeApp(app: ElectronApplication): Promise<void> {
   const child = app.process();
@@ -571,18 +609,20 @@ async function closeApp(app: ElectronApplication): Promise<void> {
     () => true,
     () => true
   );
-  const settled = await Promise.race([
-    closed,
-    new Promise<false>((resolve) => setTimeout(() => resolve(false), 15_000)),
-  ]);
-  if (!settled && child.pid && child.exitCode === null) {
-    console.warn(`[e2e] Electron did not exit cleanly; killing pid ${child.pid}`);
-    try {
-      process.kill(child.pid);
-    } catch {
-      // Already gone.
-    }
-  }
+  const settled = await Promise.race([closed, waitMs(CLOSE_TIMEOUT_MS)]);
+  if (settled) return;
+
+  const running = child.exitCode === null && child.signalCode === null;
+  if (!child.pid || !running) return;
+
+  console.warn(`[e2e] Electron did not exit cleanly; killing the process tree of pid ${child.pid}`);
+  killLaunchedTree(child);
+  // Give the tree time to let go of the profile before anything reads it.
+  await Promise.race([closed, waitMs(KILL_SETTLE_MS)]);
+  throw new Error(
+    `The app did not quit within ${CLOSE_TIMEOUT_MS / 1000} s of being asked to. ` +
+      `Its process tree (pid ${child.pid}) was killed.`
+  );
 }
 
 /**
@@ -844,8 +884,18 @@ export const test = base.extend<
     if (failed) {
       if (tracing) {
         const tracePath = testInfo.outputPath("trace.zip");
-        await app.context().tracing.stop({ path: tracePath });
-        await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+        // The app may already be gone: a relaunch that could not close it has
+        // stopped the trace and killed the process before the test failed.
+        const saved = await app
+          .context()
+          .tracing.stop({ path: tracePath })
+          .then(
+            () => true,
+            () => false
+          );
+        if (saved) {
+          await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+        }
       }
 
       for (const [index, page] of app.windows().entries()) {
