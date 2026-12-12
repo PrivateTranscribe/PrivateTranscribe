@@ -1339,8 +1339,11 @@ class WindowManager {
     };
 
     // Scoped to this window's own renderer, so a paint report from the overlay
-    // can never release the control panel early.
-    this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    // can never release the control panel early. The diagnostic flag drops the
+    // report so a test can prove the fallback below still shows the window.
+    if (!isEnvFlagEnabled("PRIVATETRANSCRIBE_DIAG_DROP_CONTROL_PANEL_PAINT_REPORT")) {
+      this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    }
 
     // Escape hatch for a renderer that never reports — a crash caught by the
     // error boundary, say. Short, because the window now opens on its own
@@ -1383,8 +1386,11 @@ class WindowManager {
     // Set up menu for control panel to ensure text input works
     MenuManager.setupControlPanelMenu(this.controlPanelWindow);
 
+    // The page finishing its load is not a paint: the fallback above stays armed
+    // until the renderer reports one. Cancelling it here left a renderer that
+    // never reports (GNOME Wayland, a crash before the first screen) with no
+    // window at all (#182).
     this.controlPanelWindow.webContents.on("did-finish-load", () => {
-      clearVisibilityTimer();
       this.controlPanelWindow.setTitle("PrivateTranscribe");
     });
 

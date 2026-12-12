@@ -11,6 +11,7 @@ import { trackAnalyticsEventOnce } from "./utils/analytics.ts";
 import { applyStoredHotkeyMigrations } from "./utils/hotkeys.ts";
 import { cleanUpLegacyPlanState } from "./utils/legacyPlanCleanup.ts";
 import { watchRetiredModels } from "./models/retiredModels.ts";
+import { createPaintReporter } from "./utils/paintReport.ts";
 import "./index.css";
 
 // Repair stored hotkeys before anything reads them. useSettings persists its
@@ -42,23 +43,14 @@ window.addEventListener("drop", (event) => {
   if (isFileDrag(event)) event.preventDefault();
 });
 
-// Tell the main process the window now has real content on it.
-//
-// Electron's own `ready-to-show` fires at the first composited frame, which for
-// a React SPA is the empty <div id="root"> — showing on it is what produced a
-// blank window while the bundle was still booting. Two nested rAFs put this
-// after the commit that actually drew the first screen: the first fires before
-// that paint, the second after it.
-let paintedNotified = false;
-function notifyPaintedOnce() {
-  if (paintedNotified) return;
-  paintedNotified = true;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      window.electronAPI?.notifyRendererPainted?.();
-    });
-  });
-}
+// Tell the main process the window now has real content on it; paintReport.ts
+// says when, and why Linux also reports from a timer.
+const notifyPaintedOnce = createPaintReporter({
+  platform: window.electronAPI?.getPlatform?.(),
+  report: () => window.electronAPI?.notifyRendererPainted?.(),
+  requestFrame: (callback) => requestAnimationFrame(callback),
+  setTimer: (callback, ms) => setTimeout(callback, ms),
+});
 
 // eslint-disable-next-line react-refresh/only-export-components
 function AppRouter() {
