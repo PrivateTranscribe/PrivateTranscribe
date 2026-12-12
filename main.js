@@ -150,6 +150,7 @@ const HardwareDetector = require("./src/helpers/hardwareDetector");
 // Loaded here, never inside a handler: a require that fails in the quit path
 // once left the app open after it had cancelled its own quit.
 const modelManager = require("./src/helpers/modelManagerBridge").default;
+const { createBeforeQuitHandler } = require("./src/helpers/quitSequence");
 
 // Manager instances - initialized after app.whenReady()
 let environmentManager = null;
@@ -1107,60 +1108,43 @@ if (gotSingleInstanceLock) {
     }
   });
 
-  // Use before-quit so we can await async server teardown before the process
-  // exits. Without this, whisper-server / the Parakeet host / llama-server
-  // become orphan processes that survive past the app quit.
-  let isQuittingAsync = false;
-  app.on("before-quit", (event) => {
-    if (isQuittingAsync) return; // second call after we call app.quit() below
-    const isInstalling = updateManager && updateManager.isInstalling;
-    if (!isInstalling && event && event.preventDefault) {
-      event.preventDefault();
-    }
-    isQuittingAsync = true;
-
-    // Synchronous teardown first (no async needed).
-    if (trayManager) {
-      trayManager.stopHealthCheck();
-    }
-    if (hotkeyManager) {
-      hotkeyManager.unregisterAll();
-    } else {
-      globalShortcut.unregisterAll();
-    }
-    if (globeKeyManager) {
-      globeKeyManager.stop();
-    }
-    if (windowsKeyManager) {
-      windowsKeyManager.stop();
-    }
-    if (ipcHandlers && ipcHandlers.agentModeHotkey) {
-      ipcHandlers.agentModeHotkey.unregister();
-    }
-    if (selectionCapture) {
-      selectionCapture.stop();
-    }
-    if (readAloudHighlight) {
-      readAloudHighlight.stop();
-    }
-    if (updateManager) {
-      updateManager.cleanup();
-    }
-
-    // Async teardown: stop all child-process servers and then let the app exit.
-    const stopAll = [
-      whisperManager ? whisperManager.stopServer() : Promise.resolve(),
-      parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
-      modelManager.stopServer(),
-      // Let go of a call's mute key before exiting. The helper would also let
-      // go when its stdin closes, but only a release seen here deletes the
-      // held-key marker, so the next start does not send a key-up for nothing.
-      voiceMuter.release(),
-    ];
-    Promise.allSettled(stopAll).then(() => {
-      if (!isInstalling) {
-        app.quit(); // re-triggers before-quit; isQuittingAsync guard skips straight through
-      }
-    });
-  });
+  // The first before-quit is cancelled so the engine servers can stop before the
+  // process exits. Without that, whisper-server, the Parakeet host and
+  // llama-server become orphan processes that survive past the app quit. The
+  // sequence lives in quitSequence.js, which catches every step: one that throws
+  // must never leave the app open after its quit was cancelled.
+  app.on(
+    "before-quit",
+    createBeforeQuitHandler({
+      quit: () => app.quit(), // Fires before-quit again; the handler lets it through.
+      isInstalling: () => Boolean(updateManager && updateManager.isInstalling),
+      logError: logMainError,
+      steps: [
+        ["tray health check", () => trayManager && trayManager.stopHealthCheck()],
+        [
+          "global shortcuts",
+          () => (hotkeyManager ? hotkeyManager.unregisterAll() : globalShortcut.unregisterAll()),
+        ],
+        ["Globe key listener", () => globeKeyManager && globeKeyManager.stop()],
+        ["Windows key listener", () => windowsKeyManager && windowsKeyManager.stop()],
+        [
+          "Agent Mode hotkey",
+          () =>
+            ipcHandlers && ipcHandlers.agentModeHotkey && ipcHandlers.agentModeHotkey.unregister(),
+        ],
+        ["selection capture", () => selectionCapture && selectionCapture.stop()],
+        ["Read Aloud highlight", () => readAloudHighlight && readAloudHighlight.stop()],
+        ["update manager", () => updateManager && updateManager.cleanup()],
+      ],
+      stops: [
+        ["whisper-server", () => whisperManager && whisperManager.stopServer()],
+        ["Parakeet host", () => parakeetManager && parakeetManager.stopServer()],
+        ["llama-server", () => modelManager.stopServer()],
+        // Let go of a call's mute key before exiting. The helper would also let
+        // go when its stdin closes, but only a release seen here deletes the
+        // held-key marker, so the next start does not send a key-up for nothing.
+        ["mute key", () => voiceMuter.release()],
+      ],
+    })
+  );
 }
