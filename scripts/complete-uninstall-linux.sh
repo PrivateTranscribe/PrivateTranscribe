@@ -88,6 +88,6 @@ Full Linux cleanup complete.
 
 Recommended reinstall paths:
 - .deb/.rpm: reinstall via package manager
-- AppImage/tar.gz: download a fresh build and run it directly
+- AppImage: download a fresh build and run it directly
 - Source checkout: npm install && npm run dev
 EOF

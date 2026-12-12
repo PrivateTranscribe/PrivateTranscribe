@@ -72,7 +72,9 @@
     "!**/node_modules/**/*.map",
     "!**/node_modules/**/CHANGELOG*",
     "!**/node_modules/**/.github/**",
-    "!**/node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
+    "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-*).node",
+    "!**/node_modules/@img/*-linuxmusl-*/**",
+    "!**/node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime_providers_{cuda,tensorrt}.so"
   ],
   "asarUnpack": [
     "**/node_modules/ffmpeg-static/**/*",
@@ -189,10 +191,31 @@
     ]
   },
   "linux": {
-    "target": ["AppImage", "deb", "tar.gz"],
-    "icon": "src/assets/icon.png",
+    "target": ["AppImage", "deb"],
     "category": "Utility",
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "executableName": "privatetranscribe",
+    "desktop": {
+      "entry": {
+        "StartupWMClass": "privatetranscribe"
+      }
+    },
+    "asarUnpack": ["**/node_modules/@img/sharp-libvips-*/**"],
+    "extraResources": [
+      {
+        "from": "resources/bin/",
+        "to": "bin/",
+        "filter": [
+          "libllama-server-impl.so",
+          "libllama-common.so.0",
+          "libllama.so.0",
+          "libmtmd.so.0",
+          "libggml.so.0",
+          "libggml-base.so.0",
+          "libggml-cpu-*.so"
+        ]
+      }
+    ]
   },
   "flatpak": {
     "runtime": "org.freedesktop.Platform",
