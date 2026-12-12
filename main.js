@@ -147,6 +147,9 @@ const {
 const { ActionEngineManager } = require("./src/helpers/actionEngineManager");
 const { BenchmarkManager } = require("./src/helpers/benchmarkManager");
 const HardwareDetector = require("./src/helpers/hardwareDetector");
+// Loaded here, never inside a handler: a require that fails in the quit path
+// once left the app open after it had cancelled its own quit.
+const modelManager = require("./src/helpers/modelManagerBridge").default;
 
 // Manager instances - initialized after app.whenReady()
 let environmentManager = null;
@@ -290,7 +293,6 @@ async function initializeManagers() {
   trayManager = new TrayManager();
   updateManager = new UpdateManager();
   updateManager.setBeforeQuitAndInstall(async () => {
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
     await Promise.allSettled([
       whisperManager ? whisperManager.stopServer() : Promise.resolve(),
       parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
@@ -619,7 +621,6 @@ async function startApp() {
   // - REASONING_PROVIDER=local to enable local reasoning
   // - LOCAL_REASONING_MODEL=qwen3-8b-q4_k_m (or another model ID)
   if (process.env.REASONING_PROVIDER === "local" && process.env.LOCAL_REASONING_MODEL) {
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
     const llamaIdleRaw = parseInt(process.env.LLAMA_SERVER_IDLE_TIMEOUT_MINUTES, 10);
     const llamaIdleMinutes =
       Number.isFinite(llamaIdleRaw) && llamaIdleRaw >= 0 ? llamaIdleRaw : undefined;
@@ -1147,7 +1148,6 @@ if (gotSingleInstanceLock) {
     }
 
     // Async teardown: stop all child-process servers and then let the app exit.
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
     const stopAll = [
       whisperManager ? whisperManager.stopServer() : Promise.resolve(),
       parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
