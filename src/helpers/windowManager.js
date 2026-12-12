@@ -1339,8 +1339,11 @@ class WindowManager {
     };
 
     // Scoped to this window's own renderer, so a paint report from the overlay
-    // can never release the control panel early.
-    this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    // can never release the control panel early. The diagnostic flag drops the
+    // report so a test can prove the fallback below still shows the window.
+    if (!isEnvFlagEnabled("PRIVATETRANSCRIBE_DIAG_DROP_CONTROL_PANEL_PAINT_REPORT")) {
+      this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    }
 
     // Escape hatch for a renderer that never reports — a crash caught by the
     // error boundary, say. Short, because the window now opens on its own
