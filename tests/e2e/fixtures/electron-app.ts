@@ -595,6 +595,47 @@ function killLaunchedTree(child: ChildProcess): void {
 }
 
 /**
+ * What is still running under the launched shell, as "name (type) xN" parts.
+ * Read before the tree is killed: live renderers mean a window never closed,
+ * and a lone main process means the app got stuck while exiting.
+ */
+function describeLaunchedTree(child: ChildProcess): string {
+  if (process.platform !== "win32" || !child.pid) return "not read";
+  try {
+    const out = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }
+    );
+    type Row = { ProcessId: number; ParentProcessId: number; Name: string; CommandLine?: string };
+    const rows = JSON.parse(out) as Row[];
+    const counts = new Map<string, number>();
+    const queue = [child.pid];
+    const seen = new Set(queue);
+    while (queue.length > 0) {
+      const parent = queue.shift();
+      for (const row of rows) {
+        if (row.ParentProcessId !== parent || seen.has(row.ProcessId)) continue;
+        seen.add(row.ProcessId);
+        queue.push(row.ProcessId);
+        const type = /--type=([\w-]+)/.exec(row.CommandLine ?? "")?.[1];
+        const label = type ? `${row.Name} (${type})` : row.Name;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    if (counts.size === 0) return "nothing";
+    return [...counts].map(([label, n]) => (n > 1 ? `${label} x${n}` : label)).join(", ");
+  } catch {
+    return "not read";
+  }
+}
+
+/**
  * Shut the app down with a bound. If the main process ever blocks on a native
  * dialog, app.close() never resolves and the whole worker dies on a teardown
  * timeout instead of reporting the real failure.
@@ -605,6 +646,13 @@ function killLaunchedTree(child: ChildProcess): void {
  */
 async function closeApp(app: ElectronApplication): Promise<void> {
   const child = app.process();
+  // What the app prints while it shuts down, kept for the stall report below.
+  let lastOutput = "";
+  const keepOutput = (chunk: Buffer | string) => {
+    lastOutput = (lastOutput + String(chunk)).slice(-600);
+  };
+  child.stderr?.on("data", keepOutput);
+  child.stdout?.on("data", keepOutput);
   const closed = app.close().then(
     () => true,
     () => true
@@ -616,12 +664,18 @@ async function closeApp(app: ElectronApplication): Promise<void> {
   if (!child.pid || !running) return;
 
   console.warn(`[e2e] Electron did not exit cleanly; killing the process tree of pid ${child.pid}`);
+  const stillRunning = describeLaunchedTree(child);
   killLaunchedTree(child);
   // Give the tree time to let go of the profile before anything reads it.
   await Promise.race([closed, waitMs(KILL_SETTLE_MS)]);
+  // The app marks each stage of its quit in the debug log only.
+  const hint = lastOutput.includes("Quit: ")
+    ? ""
+    : " Run with PT_LOG_LEVEL=debug to see how far the quit came.";
   throw new Error(
     `The app did not quit within ${CLOSE_TIMEOUT_MS / 1000} s of being asked to. ` +
-      `Its process tree (pid ${child.pid}) was killed.`
+      `Its process tree (pid ${child.pid}) was killed. Still running then: ${stillRunning}. ` +
+      `Its last output: ${JSON.stringify(lastOutput.trim())}.${hint}`
   );
 }
 
