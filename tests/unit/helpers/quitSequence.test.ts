@@ -14,11 +14,13 @@ function setup(
     stops?: Step[];
     isInstalling?: () => boolean;
     quit?: () => void;
+    logDebug?: (message: string) => void;
   } = {}
 ) {
   const ran: string[] = [];
   const quit = vi.fn(overrides.quit);
   const logError = vi.fn();
+  const logDebug = vi.fn(overrides.logDebug);
   const step = (name: string): Step => [name, () => void ran.push(name)];
   const stop = (name: string): Step => [name, async () => void ran.push(name)];
 
@@ -28,9 +30,10 @@ function setup(
     steps: overrides.steps ?? [step("tray"), step("hotkeys")],
     stops: overrides.stops ?? [stop("whisper-server"), stop("llama-server")],
     logError,
+    logDebug,
   });
 
-  return { handler, quit, logError, ran, step, stop };
+  return { handler, quit, logError, logDebug, ran, step, stop };
 }
 
 const quitEvent = () => ({ preventDefault: vi.fn() });
@@ -181,5 +184,43 @@ describe("the quit sequence", () => {
 
     expect(quit).toHaveBeenCalledTimes(1);
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  // Electron stores the first before-quit's answer after its listeners return.
+  // A second quit sent from inside that emit would have its flag overwritten.
+  it("sends the second quit from a new turn of the event loop", async () => {
+    const { handler, quit } = setup();
+
+    const done = handler(quitEvent());
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+
+    expect(quit).not.toHaveBeenCalled();
+    await done;
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks each stage in the debug log", async () => {
+    const { handler, logDebug } = setup();
+
+    await handler(quitEvent());
+    handler(quitEvent());
+
+    expect(logDebug.mock.calls.map(([message]) => message)).toEqual([
+      "Quit: first before-quit, cancelled",
+      "Quit: engines stopped, sending the second quit",
+      "Quit: second before-quit, let through",
+    ]);
+  });
+
+  it("still quits when the debug log throws", async () => {
+    const { handler, quit } = setup({
+      logDebug: () => {
+        throw new Error("log file gone");
+      },
+    });
+
+    await handler(quitEvent());
+
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 });

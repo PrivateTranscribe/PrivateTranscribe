@@ -1119,6 +1119,7 @@ if (gotSingleInstanceLock) {
       quit: () => app.quit(), // Fires before-quit again; the handler lets it through.
       isInstalling: () => Boolean(updateManager && updateManager.isInstalling),
       logError: logMainError,
+      logDebug: (...args) => debugLogger && debugLogger.debug(...args),
       steps: [
         ["tray health check", () => trayManager && trayManager.stopHealthCheck()],
         [
@@ -1147,4 +1148,11 @@ if (gotSingleInstanceLock) {
       ],
     })
   );
+
+  // With the handler's own marks these two show, in a debug log, whether a quit
+  // that stalled got past Electron's own shutdown events.
+  app.on("will-quit", () => debugLogger && debugLogger.debug("Quit: will-quit"));
+  app.on("quit", (_event, exitCode) => {
+    if (debugLogger) debugLogger.debug("Quit: quit", { exitCode });
+  });
 }
