@@ -76,3 +76,55 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+  # Linux is not released, but a Linux build has to start. Packaging rules once
+  # left the SQLite module and llama-server's libraries out of the Linux package
+  # and nothing noticed. This installs the deb the way a user would (its
+  # post-install step adds the AppArmor profile Ubuntu 24.04 needs before the
+  # Chromium sandbox may start) and starts the installed app.
+  linux-package:
+    name: Linux package starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci
+
+      - name: Prepare bundled resources
+        run: npm run prepare:resources
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build renderer
+        run: npm run build:renderer
+
+      - name: Package the deb
+        run: npx electron-builder --linux deb --publish never
+
+      - name: Install the deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./dist/*.deb
+
+      - name: Check native libraries load
+        run: node scripts/check-linux-package.js /opt/PrivateTranscribe
+
+      - name: Start the installed app
+        env:
+          PT_E2E_EXECUTABLE: /opt/PrivateTranscribe/privatetranscribe
+          PT_E2E_SKIP_BUILD: "1"
+        run: xvfb-run -a npx playwright test tests/e2e/app-launch.spec.ts

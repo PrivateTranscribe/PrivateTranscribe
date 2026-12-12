@@ -3,6 +3,7 @@
   "version": "0.28.1",
   "description": "PrivateTranscribe",
   "main": "main.js",
+  "desktopName": "privatetranscribe.desktop",
   "private": true,
   "scripts": {
     "compile:globe": "node scripts/build-globe-listener.js",
