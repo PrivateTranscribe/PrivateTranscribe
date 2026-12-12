@@ -9,6 +9,7 @@ const {
   resolveSpeechModelPath,
 } = require("../../../src/helpers/dictationSpeechRunner");
 const { readPcm } = require("../../../scripts/benchmark-dictation-endings");
+const { scalePcm } = require("../../../scripts/dictation-ending-benchmark-utils");
 
 const SR = 16000;
 const audio = (seconds: number) => Buffer.alloc(seconds * SR * 2, 10);
@@ -92,6 +93,22 @@ describe("dictation speech boundaries", () => {
 });
 
 describe("bundled speech detector", () => {
+  it("keeps a faint final thank-you without extending the same sentence into breath or typing", async () => {
+    const fixture = (name: string) => readPcm(path.resolve(`tests/fixtures/dictation/${name}.wav`));
+    const spoken = fixture("banana").subarray(0, 3.8 * SR * 2);
+    const thanks = scalePcm(fixture("thank-you"), 0.025);
+    const breath = fixture("breath");
+    const quiet = await prepareDictationSpeech(Buffer.concat([spoken, thanks, breath, breath]));
+    expect(quiet.available).toBe(true);
+    expect(quiet.pcm.includes(thanks)).toBe(true);
+    expect(quiet.pcm.length).toBeLessThan(7 * SR * 2);
+    for (const noise of [breath, fixture("typing")]) {
+      const prepared = await prepareDictationSpeech(Buffer.concat([spoken, noise]));
+      expect(prepared.available).toBe(true);
+      expect(prepared.pcm.length).toBeLessThan(4 * SR * 2);
+    }
+  }, 20000);
+
   it("ships the pinned model and configures it as a packaged resource", () => {
     const file = resolveSpeechModelPath();
     expect(file).toBeTruthy();

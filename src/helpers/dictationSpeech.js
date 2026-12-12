@@ -2,6 +2,8 @@
 
 const SAMPLE_RATE = 16000;
 const PADDING_SAMPLES = SAMPLE_RATE / 2;
+const MIN_SPEECH_SECONDS = 0.15;
+const TAIL_RECHECK_SAMPLES = 6 * SAMPLE_RATE;
 const NORMALIZATION_FILTER = "dynaudnorm=f=150:g=5:m=50:r=0.2:p=0.95";
 const MODEL_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6";
 
@@ -77,7 +79,7 @@ function createSpeechDetector(modelPath) {
         model: modelPath,
         threshold: 0.3,
         minSilenceDuration: 0.5,
-        minSpeechDuration: 0.15,
+        minSpeechDuration: MIN_SPEECH_SECONDS,
         windowSize: 512,
         maxSpeechDuration: 60,
       },
@@ -115,8 +117,25 @@ function detectSpeechRegions(pcm, modelPath, detector = createSpeechDetector(mod
   return regions;
 }
 
+// A loud sentence can mask a much quieter closing word in Silero's running
+// state. Give the first few seconds we would discard a fresh listen. Keep
+// the original gain: boosting a breath makes it register as speech.
+function detectDictationRegions(pcm, modelPath, detector = createSpeechDetector(modelPath)) {
+  const regions = detectSpeechRegions(pcm, modelPath, detector);
+  if (!regions.length) return regions;
+  const start = regions.at(-1).end + PADDING_SAMPLES;
+  const tail = pcm.subarray(start * 2, (start + TAIL_RECHECK_SAMPLES) * 2);
+  if (tail.length < MIN_SPEECH_SECONDS * SAMPLE_RATE * 2 || !tail.some(Boolean)) return regions;
+  detector.reset();
+  for (const region of detectSpeechRegions(tail, modelPath, detector)) {
+    regions.push({ start: start + region.start, end: start + region.end });
+  }
+  return regions;
+}
+
 module.exports = {
   prepareSpeechPcm,
+  detectDictationRegions,
   createSpeechDetector,
   detectSpeechRegions,
   MODEL_SHA256,

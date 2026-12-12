@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const {
   prepareSpeechPcm,
   createSpeechDetector,
+  detectDictationRegions,
   detectSpeechRegions,
   MODEL_SHA256,
 } = require("./dictationSpeech");
@@ -36,12 +37,13 @@ function prepare(workerData) {
     warmed = null;
     if (!ready) verifyModel(workerData.modelPath);
     const pcm = Buffer.from(workerData.pcm);
-    const regions = detectSpeechRegions(pcm, workerData.modelPath, ready?.detector);
     // File transcription plans its own pieces, so it wants where speech is
     // rather than audio with the pauses already rewritten.
     if (workerData.regionsOnly) {
+      const regions = detectSpeechRegions(pcm, workerData.modelPath, ready?.detector);
       return { ok: true, speechRegions: regions.map(({ start, end }) => [start, end]) };
     }
+    const regions = detectDictationRegions(pcm, workerData.modelPath, ready?.detector);
     const result = prepareSpeechPcm(pcm, regions);
     const output = Uint8Array.from(result.pcm);
     return {
