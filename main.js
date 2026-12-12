@@ -12,6 +12,8 @@ const fs = require("fs");
 const {
   DEFAULT_AUTO_START_LAUNCH_MODE,
   normalizeAutoStartLaunchMode,
+  canStartMinimized,
+  resolveLoginLaunchMode,
   buildAutoStartLaunchOptions,
   buildAutoStartSetOptions,
   getAutoStartApprovalState,
@@ -22,6 +24,8 @@ const {
   findOtherRunValueOwner,
   registryAutoStartEnabled,
 } = require("./src/helpers/windowsAutoStartRegistry");
+const linuxAutoStart = require("./src/helpers/linuxAutoStart");
+const { waitForLinuxTrayHost } = require("./src/helpers/linuxTrayHost");
 const { ensureStartMenuShortcut } = require("./src/helpers/startMenuShortcut");
 const APP_NAME = "PrivateTranscribe";
 const APP_ID = "com.privatetranscribe.app";
@@ -479,6 +483,12 @@ async function startApp() {
       // true with no Run entry present, and launchItems omits quoted paths entirely — so
       // both of Electron's answers about our own entry are wrong.
       const readAutoStartState = () => {
+        // Linux has no login item in Electron; the app's own XDG autostart file is the
+        // state. An entry the desktop switched off counts as the user's decision.
+        if (process.platform === "linux") {
+          const state = linuxAutoStart.readAutostartState();
+          return { approval: state.registered ? state.enabled : null, enabled: state.enabled };
+        }
         if (process.platform === "win32") {
           const state = readAutoStartRegistryState({ execPath: process.execPath });
           if (state) {
@@ -513,6 +523,28 @@ async function startApp() {
         debugLogger.debug("Skipping first-run auto-start default: another copy owns login", {
           owner: otherRunValueOwner,
         });
+      } else if (
+        existingApproval === null &&
+        process.platform === "linux" &&
+        !linuxAutoStart.FIRST_RUN_DEFAULT_ENABLED
+      ) {
+        // Recorded as done, so the one-shot runs once and logs nothing.
+        debugLogger.debug("First-run auto-start default is off on Linux");
+      } else if (existingApproval === null && process.platform === "linux") {
+        linuxAutoStart.setAutostartEnabled(true, {
+          launchMode: autoStartLaunchMode,
+          command: linuxAutoStart.launchCommand({
+            execPath: process.execPath,
+            isPackaged: app.isPackaged,
+            appPath: app.getAppPath(),
+          }),
+        });
+        defaultApplied = readAutoStartState().enabled;
+        if (!defaultApplied) {
+          debugLogger.warn("First-run auto-start default did not stick", {
+            launchMode: autoStartLaunchMode,
+          });
+        }
       } else if (existingApproval === null) {
         app.setLoginItemSettings(
           buildAutoStartSetOptions({
@@ -659,8 +691,29 @@ async function startApp() {
   // ends up with the same floating button a manual launch does. It used to be
   // skipped for tray and minimized logins, which left the user with no overlay
   // until the first hotkey press.
-  const isTrayLoginLaunch = loginLaunchMode === "tray";
-  const isMinimizedLoginLaunch = loginLaunchMode === "minimized";
+  // A Linux login launch to the tray needs a tray host, or the app would start
+  // unreachable. The desktop's host can come up after the app does, so wait a
+  // little for one before falling back to a minimised start. Where a minimised
+  // start is unsafe (GNOME Wayland), the panel opens instead (#184).
+  const needsLinuxTrayHost = process.platform === "linux" && loginLaunchMode === "tray";
+  const startLaunchMode = resolveLoginLaunchMode({
+    platform: process.platform,
+    launchMode: loginLaunchMode,
+    trayAvailable:
+      !needsLinuxTrayHost ||
+      (!isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_TRAY") && (await waitForLinuxTrayHost())),
+    minimizeAvailable: canStartMinimized({
+      ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+    }),
+  });
+  if (startLaunchMode !== loginLaunchMode) {
+    debugLogger.info("Login launch: starting in another mode than the one picked", {
+      launchMode: loginLaunchMode,
+      startLaunchMode,
+    });
+  }
+  const isTrayLoginLaunch = startLaunchMode === "tray";
+  const isMinimizedLoginLaunch = startLaunchMode === "minimized";
 
   if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_OVERLAY_WINDOW")) {
     debugLogger.warn("[Diagnostics] Skipping dictation overlay window creation");
@@ -679,7 +732,7 @@ async function startApp() {
       startHidden: isTrayLoginLaunch,
       startMinimized: isMinimizedLoginLaunch
         ? true
-        : loginLaunchMode === "window"
+        : startLaunchMode === "window"
           ? false
           : undefined,
     });

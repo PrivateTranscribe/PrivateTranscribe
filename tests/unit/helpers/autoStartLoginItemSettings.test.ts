@@ -6,6 +6,8 @@ const {
   buildAutoStartLaunchOptions,
   buildAutoStartSetOptions,
   canRegisterAutoStart,
+  canStartMinimized,
+  resolveLoginLaunchMode,
   isEphemeralAppPath,
   findAutoStartLaunchItem,
   getAutoStartApprovalState,
@@ -172,7 +174,7 @@ describe("temporary app paths", () => {
     ).toBe(true);
   });
 
-  it("only applies to Windows, the one platform that registers the app path", () => {
+  it("does not apply to macOS, which never registers the app path", () => {
     expect(
       canRegisterAutoStart({
         platform: "darwin",
@@ -181,6 +183,101 @@ describe("temporary app paths", () => {
         env: {},
       })
     ).toBe(true);
+  });
+
+  it("blocks a Linux dev run from /tmp, whose path the autostart file would keep", () => {
+    expect(
+      canRegisterAutoStart({
+        platform: "linux",
+        isPackaged: false,
+        appPath: "/tmp/scratch/app",
+        env: {},
+      })
+    ).toBe(false);
+    expect(
+      canRegisterAutoStart({
+        platform: "linux",
+        isPackaged: false,
+        appPath: "/home/u/src/PrivateTranscribe",
+        env: {},
+      })
+    ).toBe(true);
+  });
+});
+
+describe("resolveLoginLaunchMode", () => {
+  it("starts minimised instead of in the tray on Linux with no tray host", () => {
+    expect(
+      resolveLoginLaunchMode({ platform: "linux", launchMode: "tray", trayAvailable: false })
+    ).toBe("minimized");
+    expect(
+      resolveLoginLaunchMode({ platform: "linux", launchMode: "tray", trayAvailable: true })
+    ).toBe("tray");
+  });
+
+  it("keeps every other mode, and Windows and macOS, as asked", () => {
+    for (const platform of ["win32", "darwin"]) {
+      expect(resolveLoginLaunchMode({ platform, launchMode: "tray", trayAvailable: false })).toBe(
+        "tray"
+      );
+    }
+    expect(
+      resolveLoginLaunchMode({ platform: "linux", launchMode: "minimized", trayAvailable: false })
+    ).toBe("minimized");
+    expect(
+      resolveLoginLaunchMode({ platform: "linux", launchMode: "window", trayAvailable: false })
+    ).toBe("window");
+  });
+
+  it("leaves a normal launch (no login mode) alone", () => {
+    expect(
+      resolveLoginLaunchMode({ platform: "linux", launchMode: null, trayAvailable: false })
+    ).toBe(null);
+  });
+
+  it("opens the panel where a minimised start is unsafe, for both routes to minimised", () => {
+    const linux = { platform: "linux", minimizeAvailable: false };
+    expect(resolveLoginLaunchMode({ ...linux, launchMode: "minimized", trayAvailable: true })).toBe(
+      "window"
+    );
+    expect(resolveLoginLaunchMode({ ...linux, launchMode: "tray", trayAvailable: false })).toBe(
+      "window"
+    );
+    expect(resolveLoginLaunchMode({ ...linux, launchMode: "tray", trayAvailable: true })).toBe(
+      "tray"
+    );
+    expect(
+      resolveLoginLaunchMode({
+        platform: "win32",
+        launchMode: "minimized",
+        trayAvailable: true,
+        minimizeAvailable: false,
+      })
+    ).toBe("minimized");
+  });
+});
+
+describe("canStartMinimized", () => {
+  // GNOME Wayland brought a panel minimised at start back black in 2 to 4 of 10 tries (#184).
+  it("is off on a Linux Wayland session", () => {
+    expect(canStartMinimized({ platform: "linux", env: { XDG_SESSION_TYPE: "wayland" } })).toBe(
+      false
+    );
+    expect(canStartMinimized({ platform: "linux", env: { WAYLAND_DISPLAY: "wayland-0" } })).toBe(
+      false
+    );
+  });
+
+  it("is on for X11, for an app forced onto X11, and off Linux", () => {
+    expect(canStartMinimized({ platform: "linux", env: { XDG_SESSION_TYPE: "x11" } })).toBe(true);
+    expect(
+      canStartMinimized({
+        platform: "linux",
+        env: { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+        ozonePlatform: "x11",
+      })
+    ).toBe(true);
+    expect(canStartMinimized({ platform: "win32", env: { WAYLAND_DISPLAY: "x" } })).toBe(true);
   });
 });
 

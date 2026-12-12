@@ -31,4 +31,25 @@ function hasLinuxTrayHost({ run = spawnSync } = {}) {
   }
 }
 
-module.exports = { hasLinuxTrayHost, WATCHER_NAME };
+// A login item can start before the desktop's tray host does: GNOME's comes up
+// 450 to 800 ms after its login items start (measured on Ubuntu 24.04, GNOME 46, #184).
+// A login launch waits this long for one before it gives up on the tray.
+const LOGIN_TRAY_HOST_WAIT_MS = 5000;
+const TRAY_HOST_POLL_MS = 250;
+
+async function waitForLinuxTrayHost({
+  timeoutMs = LOGIN_TRAY_HOST_WAIT_MS,
+  intervalMs = TRAY_HOST_POLL_MS,
+  check = hasLinuxTrayHost,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = Date.now,
+} = {}) {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    if (check()) return true;
+    if (now() >= deadline) return false;
+    await sleep(intervalMs);
+  }
+}
+
+module.exports = { hasLinuxTrayHost, waitForLinuxTrayHost, WATCHER_NAME, LOGIN_TRAY_HOST_WAIT_MS };

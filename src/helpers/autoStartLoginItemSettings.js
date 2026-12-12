@@ -5,6 +5,44 @@ function normalizeAutoStartLaunchMode(mode) {
   return AUTO_START_LAUNCH_MODES.includes(mode) ? mode : DEFAULT_AUTO_START_LAUNCH_MODE;
 }
 
+/**
+ * Whether a login launch can start the Control Panel minimised. On GNOME Wayland a panel
+ * minimised at start came back from the dock black for good in 2 to 4 of 10 tries, a
+ * dead window worse than an open one (#184, Electron 45), so a Wayland session opens it
+ * instead. An app forced onto X11 with --ozone-platform=x11 minimises as on X11.
+ */
+function canStartMinimized({
+  platform = process.platform,
+  env = process.env,
+  ozonePlatform = "",
+} = {}) {
+  if (platform !== "linux") return true;
+  if (ozonePlatform === "x11") return true;
+  const wayland =
+    String(env.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env.WAYLAND_DISPLAY);
+  return !wayland;
+}
+
+/**
+ * The mode a login launch really starts in. A tray start hides the Control Panel, and on
+ * Linux a hidden window can only come back through a tray icon, which needs a tray host
+ * on the desktop. Without one the panel starts minimised instead, so the app is never
+ * running with no way to reach it (#183, #184). Where a minimised start is unsafe, the
+ * panel opens instead.
+ */
+function resolveLoginLaunchMode({
+  platform = process.platform,
+  launchMode,
+  trayAvailable,
+  minimizeAvailable = true,
+}) {
+  if (!launchMode) return launchMode;
+  let mode = normalizeAutoStartLaunchMode(launchMode);
+  if (mode === "tray" && platform === "linux" && !trayAvailable) mode = "minimized";
+  if (mode === "minimized" && platform === "linux" && !minimizeAvailable) mode = "window";
+  return mode;
+}
+
 function buildAutoStartLaunchOptions({
   platform = process.platform,
   isPackaged = true,
@@ -108,9 +146,9 @@ function isEphemeralAppPath(appPath, env = process.env) {
 /**
  * Whether it is safe to write a login item for this run.
  *
- * Packaged installs always are. A Windows dev run puts the app path in the Run key args
- * (see buildAutoStartLaunchOptions), so it must refuse when that path is somewhere the OS
- * will clean up. Other platforms never register the app path, so there is nothing to rot.
+ * Packaged installs always are. A Windows or Linux dev run puts the app path in its login
+ * entry (the Run key args, or the autostart file's Exec line), so it must refuse when that
+ * path is somewhere the OS will clean up. macOS never registers the app path.
  */
 function canRegisterAutoStart({
   platform = process.platform,
@@ -118,7 +156,7 @@ function canRegisterAutoStart({
   appPath = "",
   env = process.env,
 } = {}) {
-  if (isPackaged || platform !== "win32") {
+  if (isPackaged || (platform !== "win32" && platform !== "linux")) {
     return true;
   }
 
@@ -180,6 +218,8 @@ module.exports = {
   AUTO_START_LAUNCH_MODES,
   DEFAULT_AUTO_START_LAUNCH_MODE,
   normalizeAutoStartLaunchMode,
+  canStartMinimized,
+  resolveLoginLaunchMode,
   buildAutoStartLaunchOptions,
   buildAutoStartSetOptions,
   canRegisterAutoStart,

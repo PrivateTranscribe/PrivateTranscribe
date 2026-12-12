@@ -204,7 +204,6 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
   const platform = window.electronAPI?.getPlatform?.() ?? "unknown";
-  const canConfigureAutoStart = platform !== "linux";
   const [isVerifyingHotkey, setIsVerifyingHotkey] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const { toast } = useToast();
@@ -306,11 +305,6 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   }, [setActivationMode]);
 
   useEffect(() => {
-    if (!canConfigureAutoStart) {
-      setAutoStartLoading(false);
-      return;
-    }
-
     let cancelled = false;
     const loadAutoStartStatus = async () => {
       setAutoStartLoading(true);
@@ -340,7 +334,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     return () => {
       cancelled = true;
     };
-  }, [canConfigureAutoStart]);
+  }, []);
 
   const handleAutoStartChange = useCallback(async (enabled: boolean) => {
     setAutoStartLoading(true);
@@ -1293,25 +1287,23 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 </div>
               )}
 
-              {canConfigureAutoStart && (
-                <div className="p-4 border-t border-border-subtle flex items-center justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <SectionLabel as="span">Startup</SectionLabel>
-                    <p className="text-xs text-muted-foreground/70 mt-0.5">
-                      Launch PrivateTranscribe automatically when you start your computer, so your
-                      dictation hotkey works right away.
-                    </p>
-                    {autoStartError && (
-                      <p className="text-xs text-destructive mt-1">{autoStartError}</p>
-                    )}
-                  </div>
-                  <Toggle
-                    checked={autoStartEnabled}
-                    onChange={(checked: boolean) => void handleAutoStartChange(checked)}
-                    disabled={autoStartLoading}
-                  />
+              <div className="p-4 border-t border-border-subtle flex items-center justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <SectionLabel as="span">Startup</SectionLabel>
+                  <p className="text-xs text-muted-foreground/70 mt-0.5">
+                    Launch PrivateTranscribe automatically when you start your computer, so your
+                    dictation hotkey works right away.
+                  </p>
+                  {autoStartError && (
+                    <p className="text-xs text-destructive mt-1">{autoStartError}</p>
+                  )}
                 </div>
-              )}
+                <Toggle
+                  checked={autoStartEnabled}
+                  onChange={(checked: boolean) => void handleAutoStartChange(checked)}
+                  disabled={autoStartLoading}
+                />
+              </div>
             </div>
 
             {/* Test area - minimal chrome */}

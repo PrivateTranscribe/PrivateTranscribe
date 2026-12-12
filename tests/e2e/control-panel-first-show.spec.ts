@@ -13,6 +13,14 @@ import { expect, test } from "./fixtures/electron-app";
  */
 test.use({ appEnv: { PRIVATETRANSCRIBE_DIAG_DROP_CONTROL_PANEL_PAINT_REPORT: "1" } });
 
+// A real Linux desktop session; under xvfb-run nothing minimises windows.
+const HAS_WINDOW_MANAGER = process.platform !== "linux" || Boolean(process.env.XDG_CURRENT_DESKTOP);
+const IS_WAYLAND =
+  process.env.XDG_SESSION_TYPE === "wayland" || Boolean(process.env.WAYLAND_DISPLAY);
+// Whether a login start really leaves the panel minimised. On Linux that needs a
+// window manager, and on Wayland the panel opens instead (#184).
+const LOGIN_MINIMISES = process.platform !== "linux" || (HAS_WINDOW_MANAGER && !IS_WAYLAND);
+
 type ElectronApp = Parameters<Parameters<typeof test>[2]>[0]["electronApp"];
 type PanelState = {
   loaded: boolean;
@@ -77,6 +85,13 @@ test.describe("login launch to the tray", () => {
     await waitForPanelLoaded(electronApp);
     await new Promise((resolve) => setTimeout(resolve, PAST_FALLBACK_MS));
     const panel = await readPanel(electronApp);
+    if (process.platform === "linux") {
+      // The fixture runs without a tray, and on Linux a tray start with no tray
+      // host starts minimised instead (or opens, on Wayland), so the panel is never
+      // out of reach (#184).
+      expect(LOGIN_MINIMISES ? panel?.minimized : panel?.visible).toBe(true);
+      return;
+    }
     expect(panel?.visible).toBe(false);
     expect(panel?.minimized).toBe(false);
   });
@@ -84,15 +99,17 @@ test.describe("login launch to the tray", () => {
 
 test.describe("login launch to the taskbar", () => {
   test.use({ appArgs: ["--launch-at-login", "--startup-mode=minimized"] });
-  // Only Windows launches the app at login today. On Linux, GNOME and xvfb
-  // ignore minimize() on a window that was never shown and open it as a normal
-  // window, so a Linux login launch needs its own answer (#184).
-  test.skip(process.platform === "linux", "Linux has no login launch yet");
-
   test("the fallback never opens the Control Panel as a normal window", async ({ electronApp }) => {
     await waitForPanelLoaded(electronApp);
     await new Promise((resolve) => setTimeout(resolve, PAST_FALLBACK_MS));
     const panel = await readPanel(electronApp);
+    // xvfb has no window manager to minimise a window, so there the check is only
+    // that the panel was put on screen to be minimised. On Wayland it opens on
+    // purpose, since a minimised start there can come back black (#184).
+    if (!LOGIN_MINIMISES) {
+      expect(panel?.visible).toBe(true);
+      return;
+    }
     expect(panel?.visible && !panel?.minimized).toBe(false);
   });
 });

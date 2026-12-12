@@ -46,12 +46,14 @@ const {
   buildAutoStartLaunchOptions,
   buildAutoStartSetOptions,
   canRegisterAutoStart,
+  canStartMinimized,
   resolveAutoStartEnabled,
 } = require("./autoStartLoginItemSettings");
 const {
   readAutoStartRegistryState,
   registryAutoStartEnabled,
 } = require("./windowsAutoStartRegistry");
+const linuxAutoStart = require("./linuxAutoStart");
 
 // Shared with the window navigation guard so the two openExternal paths cannot
 // drift apart. See navigationGuard.js for the protocol allowlist rationale.
@@ -498,7 +500,28 @@ class IPCHandlers {
     });
   }
 
+  // Writes the login entry. Electron's setLoginItemSettings has no Linux support, so
+  // there the app writes its own XDG autostart file (#184).
+  _writeLoginItem(enabled, launchMode, startupApproved = undefined) {
+    if (process.platform === "linux") {
+      linuxAutoStart.setAutostartEnabled(enabled, {
+        launchMode,
+        command: linuxAutoStart.launchCommand({
+          execPath: process.execPath,
+          isPackaged: app.isPackaged,
+          appPath: app.getAppPath(),
+        }),
+      });
+      return;
+    }
+    app.setLoginItemSettings(this._buildAutoStartSetOptions(enabled, launchMode, startupApproved));
+  }
+
   _getAutoStartEnabled(launchMode = this._readAutoStartLaunchMode()) {
+    if (process.platform === "linux") {
+      return linuxAutoStart.isAutostartEnabled();
+    }
+
     // Report what the OS will actually do, not what Electron infers. On Windows read the
     // Run key and the StartupApproved flag directly: getLoginItemSettings reports
     // executableWillLaunchAtLogin true for an app with no Run entry at all, which pinned
@@ -2076,16 +2099,15 @@ class IPCHandlers {
           return {
             success: false,
             enabled: false,
-            error:
-              "Start on boot is unavailable in this dev run: the app is running from a temporary folder Windows will delete.",
+            error: `Start on boot is unavailable in this dev run: the app is running from a temporary folder ${
+              process.platform === "win32" ? "Windows" : "the system"
+            } will delete.`,
           };
         }
 
         // Explicit user action, so the Windows startup approval follows the toggle:
         // turning it on here also re-enables the entry in Task Manager.
-        app.setLoginItemSettings(
-          this._buildAutoStartSetOptions(enabled, launchMode, Boolean(enabled))
-        );
+        this._writeLoginItem(enabled, launchMode, Boolean(enabled));
 
         // setLoginItemSettings is fire-and-forget: it never reports a rejected registry
         // write, so an antivirus blocking the Run key used to leave the toggle showing
@@ -2115,6 +2137,15 @@ class IPCHandlers {
       return this._readAutoStartLaunchMode();
     });
 
+    // What a login launch can really do on this desktop, so Settings can say so.
+    ipcMain.handle("get-auto-start-launch-limits", async () => {
+      return {
+        minimizedOpensWindow: !canStartMinimized({
+          ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+        }),
+      };
+    });
+
     ipcMain.handle("set-auto-start-launch-mode", async (event, mode) => {
       try {
         const previousLaunchMode = this._readAutoStartLaunchMode();
@@ -2128,7 +2159,7 @@ class IPCHandlers {
         // reads any existing entry for node_modules' electron.exe as on — rewriting it from
         // a temp checkout would point the Run key at a directory Windows later deletes.
         if (wasEnabled && this._canRegisterAutoStart()) {
-          app.setLoginItemSettings(this._buildAutoStartSetOptions(true, launchMode, true));
+          this._writeLoginItem(true, launchMode, true);
         }
         debugLogger.debug("Auto-start launch mode updated", {
           launchMode,

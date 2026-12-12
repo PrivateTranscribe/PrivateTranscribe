@@ -1,6 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { hasLinuxTrayHost, WATCHER_NAME } = require("../../../src/helpers/linuxTrayHost");
+const {
+  hasLinuxTrayHost,
+  waitForLinuxTrayHost,
+  WATCHER_NAME,
+} = require("../../../src/helpers/linuxTrayHost");
 
 /**
  * On Linux `new Tray()` succeeds even when no tray host runs, and the icon
@@ -36,5 +40,35 @@ describe("Linux tray host", () => {
         }),
       })
     ).toBe(false);
+  });
+
+  describe("waiting for a host at login", () => {
+    // A fake clock: sleep moves it forward, so no test waits for real.
+    const clock = () => {
+      let t = 0;
+      return { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    };
+
+    test("a host that comes up after the app starts is found", async () => {
+      const c = clock();
+      const check = vi.fn(() => c.now() >= 750);
+      await expect(waitForLinuxTrayHost({ check, ...c })).resolves.toBe(true);
+      expect(c.now()).toBe(750);
+    });
+
+    test("a host already there is found at once", async () => {
+      const c = clock();
+      const check = vi.fn(() => true);
+      await expect(waitForLinuxTrayHost({ check, ...c })).resolves.toBe(true);
+      expect(check).toHaveBeenCalledTimes(1);
+    });
+
+    test("gives up when no host comes within the wait", async () => {
+      const c = clock();
+      const check = vi.fn(() => false);
+      await expect(waitForLinuxTrayHost({ check, timeoutMs: 5000, ...c })).resolves.toBe(false);
+      expect(c.now()).toBe(5000);
+      expect(check).toHaveBeenCalledTimes(21);
+    });
   });
 });

@@ -891,6 +891,12 @@ export const test = base.extend<
 
     for (const key of API_KEY_VARS) env[key] = "";
     Object.assign(env, DEFAULT_DIAG_FLAGS);
+    // On Linux the app writes its start-at-login entry under XDG_CONFIG_HOME
+    // (#184). Pointing that into the throwaway profile means a run can never
+    // add or remove an autostart entry in the real home folder.
+    if (process.platform === "linux") {
+      env.XDG_CONFIG_HOME = path.join(userDataDir, "xdg-config");
+    }
     if (seedKokoroModel) {
       // Only a run that seeded the model gets the headless Read Aloud handle.
       env.PRIVATETRANSCRIBE_DIAG_ENABLE_READALOUD_TEST = "1";
