@@ -147,6 +147,10 @@ const {
 const { ActionEngineManager } = require("./src/helpers/actionEngineManager");
 const { BenchmarkManager } = require("./src/helpers/benchmarkManager");
 const HardwareDetector = require("./src/helpers/hardwareDetector");
+// Loaded here, never inside a handler: a require that fails in the quit path
+// once left the app open after it had cancelled its own quit.
+const modelManager = require("./src/helpers/modelManagerBridge").default;
+const { createBeforeQuitHandler } = require("./src/helpers/quitSequence");
 
 // Manager instances - initialized after app.whenReady()
 let environmentManager = null;
@@ -290,7 +294,6 @@ async function initializeManagers() {
   trayManager = new TrayManager();
   updateManager = new UpdateManager();
   updateManager.setBeforeQuitAndInstall(async () => {
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
     await Promise.allSettled([
       whisperManager ? whisperManager.stopServer() : Promise.resolve(),
       parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
@@ -619,7 +622,6 @@ async function startApp() {
   // - REASONING_PROVIDER=local to enable local reasoning
   // - LOCAL_REASONING_MODEL=qwen3-8b-q4_k_m (or another model ID)
   if (process.env.REASONING_PROVIDER === "local" && process.env.LOCAL_REASONING_MODEL) {
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
     const llamaIdleRaw = parseInt(process.env.LLAMA_SERVER_IDLE_TIMEOUT_MINUTES, 10);
     const llamaIdleMinutes =
       Number.isFinite(llamaIdleRaw) && llamaIdleRaw >= 0 ? llamaIdleRaw : undefined;
@@ -1106,61 +1108,51 @@ if (gotSingleInstanceLock) {
     }
   });
 
-  // Use before-quit so we can await async server teardown before the process
-  // exits. Without this, whisper-server / the Parakeet host / llama-server
-  // become orphan processes that survive past the app quit.
-  let isQuittingAsync = false;
-  app.on("before-quit", (event) => {
-    if (isQuittingAsync) return; // second call after we call app.quit() below
-    const isInstalling = updateManager && updateManager.isInstalling;
-    if (!isInstalling && event && event.preventDefault) {
-      event.preventDefault();
-    }
-    isQuittingAsync = true;
+  // The first before-quit is cancelled so the engine servers can stop before the
+  // process exits. Without that, whisper-server, the Parakeet host and
+  // llama-server become orphan processes that survive past the app quit. The
+  // sequence lives in quitSequence.js, which catches every step: one that throws
+  // must never leave the app open after its quit was cancelled.
+  app.on(
+    "before-quit",
+    createBeforeQuitHandler({
+      quit: () => app.quit(), // Fires before-quit again; the handler lets it through.
+      isInstalling: () => Boolean(updateManager && updateManager.isInstalling),
+      logError: logMainError,
+      logDebug: (...args) => debugLogger && debugLogger.debug(...args),
+      steps: [
+        ["tray health check", () => trayManager && trayManager.stopHealthCheck()],
+        [
+          "global shortcuts",
+          () => (hotkeyManager ? hotkeyManager.unregisterAll() : globalShortcut.unregisterAll()),
+        ],
+        ["Globe key listener", () => globeKeyManager && globeKeyManager.stop()],
+        ["Windows key listener", () => windowsKeyManager && windowsKeyManager.stop()],
+        [
+          "Agent Mode hotkey",
+          () =>
+            ipcHandlers && ipcHandlers.agentModeHotkey && ipcHandlers.agentModeHotkey.unregister(),
+        ],
+        ["selection capture", () => selectionCapture && selectionCapture.stop()],
+        ["Read Aloud highlight", () => readAloudHighlight && readAloudHighlight.stop()],
+        ["update manager", () => updateManager && updateManager.cleanup()],
+      ],
+      stops: [
+        ["whisper-server", () => whisperManager && whisperManager.stopServer()],
+        ["Parakeet host", () => parakeetManager && parakeetManager.stopServer()],
+        ["llama-server", () => modelManager.stopServer()],
+        // Let go of a call's mute key before exiting. The helper would also let
+        // go when its stdin closes, but only a release seen here deletes the
+        // held-key marker, so the next start does not send a key-up for nothing.
+        ["mute key", () => voiceMuter.release()],
+      ],
+    })
+  );
 
-    // Synchronous teardown first (no async needed).
-    if (trayManager) {
-      trayManager.stopHealthCheck();
-    }
-    if (hotkeyManager) {
-      hotkeyManager.unregisterAll();
-    } else {
-      globalShortcut.unregisterAll();
-    }
-    if (globeKeyManager) {
-      globeKeyManager.stop();
-    }
-    if (windowsKeyManager) {
-      windowsKeyManager.stop();
-    }
-    if (ipcHandlers && ipcHandlers.agentModeHotkey) {
-      ipcHandlers.agentModeHotkey.unregister();
-    }
-    if (selectionCapture) {
-      selectionCapture.stop();
-    }
-    if (readAloudHighlight) {
-      readAloudHighlight.stop();
-    }
-    if (updateManager) {
-      updateManager.cleanup();
-    }
-
-    // Async teardown: stop all child-process servers and then let the app exit.
-    const modelManager = require("./src/helpers/modelManagerBridge").default;
-    const stopAll = [
-      whisperManager ? whisperManager.stopServer() : Promise.resolve(),
-      parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
-      modelManager.stopServer(),
-      // Let go of a call's mute key before exiting. The helper would also let
-      // go when its stdin closes, but only a release seen here deletes the
-      // held-key marker, so the next start does not send a key-up for nothing.
-      voiceMuter.release(),
-    ];
-    Promise.allSettled(stopAll).then(() => {
-      if (!isInstalling) {
-        app.quit(); // re-triggers before-quit; isQuittingAsync guard skips straight through
-      }
-    });
+  // With the handler's own marks these two show, in a debug log, whether a quit
+  // that stalled got past Electron's own shutdown events.
+  app.on("will-quit", () => debugLogger && debugLogger.debug("Quit: will-quit"));
+  app.on("quit", (_event, exitCode) => {
+    if (debugLogger) debugLogger.debug("Quit: quit", { exitCode });
   });
 }
