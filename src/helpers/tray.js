@@ -1,6 +1,7 @@
 const { Tray, Menu, nativeImage, app } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { hasLinuxTrayHost } = require("./linuxTrayHost");
 
 class TrayManager {
   constructor() {
@@ -121,7 +122,7 @@ class TrayManager {
   }
 
   async createTray() {
-    if (process.platform !== "darwin" && process.platform !== "win32") return;
+    if (!["darwin", "win32", "linux"].includes(process.platform)) return;
 
     try {
       const trayIcon = await this.loadTrayIcon();
@@ -194,6 +195,11 @@ class TrayManager {
               icon.setTemplateImage(true);
             }
             console.log("Using tray icon:", testPath);
+            // A Linux tray icon is sent to the panel as raw pixels over D-Bus;
+            // the 1024 px app icon would be 4 MB per update.
+            if (platform === "linux") {
+              return icon.resize({ width: 64, height: 64, quality: "best" });
+            }
             return icon;
           }
         }
@@ -310,6 +316,16 @@ class TrayManager {
     ];
   }
 
+  /**
+   * Whether hiding a window "to the tray" leaves the user a way back. On Linux
+   * a created tray can still be invisible when no tray host runs on the desktop.
+   */
+  canHideToTray() {
+    if (!this.tray || this.tray.isDestroyed?.()) return false;
+    if (process.platform !== "linux") return true;
+    return hasLinuxTrayHost();
+  }
+
   updateTrayMenu() {
     if (!this.tray) return;
 
@@ -330,6 +346,13 @@ class TrayManager {
       this.tray.on("right-click", () => {
         this.updateTrayMenu();
         this.tray?.popUpContextMenu();
+      });
+    } else if (process.platform === "linux") {
+      // The panel's tray host opens the menu on a left click itself, and its
+      // first entry opens the app. Electron's "click" is the host's activate
+      // request (a middle click on GNOME), which opens the Control Panel.
+      this.tray.on("click", () => {
+        void this.showControlPanelFromTray();
       });
     } else {
       this.tray.on("click", () => {

@@ -1496,8 +1496,21 @@ class WindowManager {
     return null;
   }
 
+  /** Lets main.js say whether a hidden window can be found again in the tray. */
+  setTrayAvailabilityCheck(check) {
+    this._canHideToTray = typeof check === "function" ? check : null;
+  }
+
   hideControlPanelToTray() {
     if (!this.controlPanelWindow || this.controlPanelWindow.isDestroyed()) {
+      return;
+    }
+
+    // A Linux desktop may have no tray host, and then a hidden window has no
+    // way back but starting the app again (#183). Keep it in the dock instead.
+    if (process.platform === "linux" && !this._canHideToTray?.()) {
+      debugLogger.info("[Window] No tray host; minimising the control panel instead of hiding it");
+      this.controlPanelWindow.minimize();
       return;
     }
 
