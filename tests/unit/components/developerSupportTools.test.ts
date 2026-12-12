@@ -52,6 +52,9 @@ describe("Settings support and diagnostics tools", () => {
     );
 
     expect(appSidebar).toContain("buildLabel");
+    // The installed app is the normal case, so only test copies get a label.
+    expect(appSidebar).toContain("Development build");
+    expect(appSidebar).not.toContain("Installed build");
     expect(appSidebar).toContain("Send Feedback");
     expect(appSidebar).toContain("FeedbackDialog");
   });
