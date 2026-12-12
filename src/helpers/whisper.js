@@ -38,6 +38,14 @@ const REPEATED_PHRASE_PATTERNS = Array.from({ length: 28 }, (_, i) =>
   wordRunPattern(30 - i, "{2,}")
 );
 
+// A run of digits can be the entire value of a code. Protect it in every
+// pass, including the phrase pass that sees nine zeros as three triples.
+const DIGIT =
+  /^(?:\p{Nd}+|zero|one|two|three|four|five|six|seven|eight|nine|nul|en|én|et|ét|to|tre|fire|fem|seks|syv|otte|ni)[.!?,;:…]*$/iu;
+function collapseRepeat(match, phrase) {
+  return phrase.split(/\s+/u).every((word) => DIGIT.test(word)) ? match : phrase;
+}
+
 /**
  * The reason the Transcribe page gives when speaker labels failed. One line:
  * some errors carry a tool's whole output after the first.
@@ -828,7 +836,10 @@ class WhisperManager {
     // Whisper-on-silence artifact (for example, "Yeah. Yeah. Yeah..."). Drop
     // the whole tail rather than preserving one invented word.
     cleaned = cleaned
-      .replace(/(?:^|\s)([\p{L}\p{N}'’]+)(?:[.!?,;:…]+)?(?:\s+\1(?:[.!?,;:…]+)?){4,}\s*$/iu, "")
+      .replace(
+        /(?:^|\s)([\p{L}\p{N}'’]+)(?:[.!?,;:…]+)?(?:\s+\1(?:[.!?,;:…]+)?){4,}\s*$/iu,
+        (match, word) => (DIGIT.test(word) ? match : "")
+      )
       .trim();
 
     // 1) Collapse long repeated phrases (3–30 word n-grams repeated 3+ times)
@@ -837,15 +848,15 @@ class WhisperManager {
     // decode boundaries. Collapse exact adjacent duplicates only when the phrase
     // is long enough that an intentional repeat is unlikely.
     for (const duplicatePassagePattern of DUPLICATE_PASSAGE_PATTERNS) {
-      cleaned = cleaned.replace(duplicatePassagePattern, "$1");
+      cleaned = cleaned.replace(duplicatePassagePattern, collapseRepeat);
     }
 
     for (const phrasePattern of REPEATED_PHRASE_PATTERNS) {
-      cleaned = cleaned.replace(phrasePattern, "$1");
+      cleaned = cleaned.replace(phrasePattern, collapseRepeat);
     }
 
     // 2) Collapse single-word stutters (5+ consecutive identical words)
-    cleaned = cleaned.replace(/\b(\w+)(?:\s+\1){4,}\b/gi, "$1");
+    cleaned = cleaned.replace(/\b(\w+)(?:\s+\1){4,}\b/gi, collapseRepeat);
 
     // 3) Re-normalize whitespace after replacements
     cleaned = normalizeTranscriptText(cleaned);

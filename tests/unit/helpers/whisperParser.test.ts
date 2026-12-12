@@ -154,6 +154,22 @@ describe("Whisper parsing utilities", () => {
       });
     });
 
+    it.each([
+      "The last five digits are 7 7 7 7 7.",
+      "7 7 7 7 7",
+      "The code is zero zero zero zero zero.",
+      "Koden er syv, syv, syv, syv, syv.",
+      "Use 0 0 0 0 0 0 0 0 0 0 and save.",
+      "Use 1 2 3 1 2 3 1 2 3.",
+    ])("preserves repeated digits in %s", (text) => {
+      expect(new WhisperManager().parseWhisperResult({ text })).toEqual({ success: true, text });
+    });
+
+    it("still removes a speech loop next to a number", () => {
+      const text = "Code 7 7 7 7 7. Yeah. Yeah. Yeah. Yeah. Yeah.";
+      expect(new WhisperManager().parseWhisperResult({ text }).text).toBe("Code 7 7 7 7 7.");
+    });
+
     it("removes a punctuated repeated-word hallucination from the transcript tail", () => {
       const manager = new WhisperManager();
 
