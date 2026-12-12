@@ -46,6 +46,31 @@ npm run download:whisper-cpp
 
 This puts the binary in `resources/bin/`.
 
+## Checking dictation accuracy
+
+The unit suite runs the bundled speech detector on local recordings and
+supplies known Whisper responses. It checks which words reach the user,
+including repeated numbers, quiet endings and short replies after a pause.
+
+```sh
+npm test
+```
+
+To decode the nine audio cases with a real engine, install the local Large
+model and the repository's Whisper server first. The suite uses recordings
+under `tests/fixtures/dictation`. It never uses the microphone or clipboard.
+
+```sh
+npm run test:accuracy:dictation
+```
+
+Set `PT_DICTATION_MODEL` to test another downloaded model. The default engine
+is the bundled server. On Windows, `PT_DICTATION_CUDA_DIR` can point to an
+isolated copy of the CUDA engine directory. The server may update runtime
+DLLs in that directory. The tests compare words and ignore punctuation and
+case. The separate English and Danish accuracy benchmark measures word error
+rates over a larger set of recordings.
+
 ## Troubleshooting
 
 ### The engine does not start

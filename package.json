@@ -46,6 +46,7 @@
     "test:coverage": "vitest run --coverage",
     "test:legacy": "node tests/setup-validation.test.js",
     "test:accuracy": "node scripts/check-accuracy-regression.js",
+    "test:accuracy:dictation": "cross-env PT_TEST_WHISPER_DICTATION=1 vitest run tests/unit/helpers/dictationAccuracy.test.ts tests/unit/helpers/dictationTail.test.ts tests/unit/helpers/whisperParser.test.ts tests/unit/helpers/audioManagerNoiseBeforeCleanup.test.ts tests/unit/utils/nonSpeechArtifact.test.ts",
     "test:accuracy:baseline": "node scripts/check-accuracy-regression.js --update-baseline",
     "benchmark:accuracy": "node scripts/benchmark-transcription-accuracy.js",
     "test:e2e": "playwright test",
