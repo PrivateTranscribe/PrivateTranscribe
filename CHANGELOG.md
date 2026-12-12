@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.28.1 - 2026-12-12
+
+### Changed
+
+- Your text is pasted sooner once it is ready. From the moment the app starts the paste until the text is in the field, the time went from about 194 ms to about 131 ms in Notepad, and from about 175 ms to about 132 ms in a browser text box, as a median of ten pastes each. The app saves a dictation to History in one disk write, hands the program that pastes for it the text directly, where that program used to read the clipboard back, and no longer waits two fixed pauses before pressing Ctrl+V. It still waits until no other program holds the clipboard.
+
+### Fixed
+
+- PrivateTranscribe starts when its history file is damaged. Before, it stopped at "PrivateTranscribe Startup Error" on every launch. The damaged file is kept next to a new one, and the Control Panel says where it is and what started fresh. History, Correction Memory, Action Engine actions and the stats and streak start empty, and the dictionary is kept.
+
 ## 0.28.0 - 2026-12-11
 
 ### Added
