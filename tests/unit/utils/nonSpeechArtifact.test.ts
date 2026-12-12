@@ -5,6 +5,27 @@ import { CREDITS } from "./subtitleCreditLines";
 const check = (text: string, durationSeconds = 8) =>
   classifyNonSpeechArtifact(text, { durationSeconds });
 
+describe("speech duration in local dictations", () => {
+  test.each(["Tak.", "Thank you.", "Okay."])("checks actual speech for %s", (text) => {
+    const classify = (durationSeconds: number, detectedSpeechSeconds: number | null) =>
+      classifyNonSpeechArtifact(text, { durationSeconds, detectedSpeechSeconds }).isArtifact;
+    expect(classify(3.8, 0)).toBe(true);
+    expect(classify(5.4, 0.55)).toBe(false);
+    expect(classify(6, 5)).toBe(true);
+    expect(classify(1.5, null)).toBe(false);
+    expect(classify(5.4, NaN)).toBe(true);
+  });
+  test("a missed detection cannot suppress arbitrary text", () => {
+    expect(
+      classifyNonSpeechArtifact("Tak for hjælpen.", { detectedSpeechSeconds: 0 }).isArtifact
+    ).toBe(false);
+  });
+  test("recognises the subtitle line generated from amplified breath", () => {
+    expect(check("Undertekster av Nicolai Winther", 3.8).reason).toBe("subtitle-credit");
+    expect(check("Undertekster av Anne Jensen", 3.8).isArtifact).toBe(false);
+  });
+});
+
 describe("classifyNonSpeechArtifact, rules that need no corroboration", () => {
   // [Music] and [BANG] were both produced by this repo's own pipeline on
   // non-speech audio, and reach the paste today.

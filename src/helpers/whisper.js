@@ -659,6 +659,9 @@ class WhisperManager {
       computeMode,
       inferenceDurationMs,
       stageTimings,
+      ...(Number.isFinite(result?.detectedSpeechSeconds)
+        ? { detectedSpeechSeconds: result.detectedSpeechSeconds }
+        : {}),
       ...(detectedLanguage ? { detectedLanguage } : {}),
       ...(languageDetection ? { languageDetection } : {}),
     };

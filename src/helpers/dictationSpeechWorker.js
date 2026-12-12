@@ -51,6 +51,8 @@ function prepare(workerData) {
       pcm: output,
       mode: result.mode,
       regions: result.regions,
+      // Count only detected speech, before padding and joining the regions.
+      speechSamples: regions.reduce((total, { start, end }) => total + end - start, 0),
       speechEndSample: result.speechEndSample,
     };
   } catch (error) {

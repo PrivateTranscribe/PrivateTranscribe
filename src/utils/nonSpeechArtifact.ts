@@ -19,7 +19,7 @@
  * A credit is dropped only when it names who Whisper's training subtitles
  * name, because a person can say "Subtitles by Friday would be great." A
  * short stock phrase IS something a person might say, so that needs the
- * recording's length to corroborate it.
+ * speech detector or, when unavailable, the recording's length to corroborate it.
  */
 
 import creditData from "../config/subtitleCredits.json";
@@ -109,7 +109,7 @@ const isKnownCreditRun = (sentence: string) => {
  *
  * Dropping one costs a user who really did dictate exactly these words, so the
  * list stays short, is only ever applied to a transcript that is nothing else,
- * and only when the recording was too long to plausibly contain only them.
+ * and only when the timing makes that phrase unlikely.
  * Danish sits alongside English because dictation here is not English-only.
  */
 const STOCK_PHRASES = new Set([
@@ -138,10 +138,8 @@ const STOCK_PHRASES = new Set([
 ]);
 
 /**
- * A recording longer than this that produced nothing but a stock phrase was
- * not a person saying that phrase. Someone dictating "thank you" is done in
- * about a second; the rest is silence whisper filled in. Four seconds leaves
- * generous room for a slow start and a late hotkey release.
+ * Allow four seconds of speech for a short phrase. Pauses before and after
+ * the words do not count when a local detector measured speech.
  */
 export const STOCK_PHRASE_MIN_DURATION_SECONDS = 4;
 
@@ -165,7 +163,13 @@ const NOT_AN_ARTIFACT: NonSpeechArtifactCheck = { isArtifact: false, reason: nul
 
 export function classifyNonSpeechArtifact(
   text: string | null | undefined,
-  { durationSeconds }: { durationSeconds?: number | null } = {}
+  {
+    durationSeconds,
+    detectedSpeechSeconds,
+  }: {
+    durationSeconds?: number | null;
+    detectedSpeechSeconds?: number | null;
+  } = {}
 ): NonSpeechArtifactCheck {
   const trimmed = (text ?? "").trim();
   if (!trimmed) return NOT_AN_ARTIFACT;
@@ -189,12 +193,20 @@ export function classifyNonSpeechArtifact(
     return { isArtifact: true, reason: "subtitle-credit" };
   }
 
-  if (
-    STOCK_PHRASES.has(normalized) &&
-    typeof durationSeconds === "number" &&
-    durationSeconds >= STOCK_PHRASE_MIN_DURATION_SECONDS
-  ) {
-    return { isArtifact: true, reason: "stock-phrase" };
+  if (STOCK_PHRASES.has(normalized)) {
+    // Zero is a completed detection with no speech. A missing measurement
+    // (cloud provider or failed detector) retains the recording-length rule.
+    const measured =
+      typeof detectedSpeechSeconds === "number" &&
+      Number.isFinite(detectedSpeechSeconds) &&
+      detectedSpeechSeconds >= 0;
+    const seconds = measured ? detectedSpeechSeconds : durationSeconds;
+    if (
+      (measured && seconds === 0) ||
+      (typeof seconds === "number" && seconds >= STOCK_PHRASE_MIN_DURATION_SECONDS)
+    ) {
+      return { isArtifact: true, reason: "stock-phrase" };
+    }
   }
 
   return NOT_AN_ARTIFACT;

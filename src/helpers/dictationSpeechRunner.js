@@ -241,6 +241,9 @@ function prepareReply(message) {
       pcm: Buffer.from(message.pcm),
       mode: message.mode,
       regions: message.regions,
+      ...(Number.isInteger(message.speechSamples) && message.speechSamples >= 0
+        ? { detectedSpeechSeconds: message.speechSamples / 16000 }
+        : {}),
       ...(Number.isInteger(message.speechEndSample)
         ? { speechEndSample: message.speechEndSample }
         : {}),

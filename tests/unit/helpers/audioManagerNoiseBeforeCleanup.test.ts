@@ -88,6 +88,38 @@ describe("AudioManager non-speech filter before AI cleanup", () => {
 
   const blob = () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" });
 
+  for (const [engine, method] of [
+    ["whisper", "transcribeLocalWhisper"],
+    ["parakeet", "transcribeLocalParakeet"],
+  ] as const) {
+    it(`keeps a spoken thank-you after a pause on ${engine}, even without rewriting`, async () => {
+      useEngine(engine);
+      (window as any).electronAPI[method].mockResolvedValue({
+        success: true,
+        text: "Thank you.",
+        detectedSpeechSeconds: 0.55,
+      });
+      const { manager, cleanup, delivered } = makeManager();
+      cleanup.mockResolvedValue("Thank you.");
+      await manager.processAudio(blob(), { durationSeconds: 5.38 });
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(delivered).toEqual(["Thank you."]);
+    });
+
+    it(`drops a short breath before cleanup on ${engine}`, async () => {
+      useEngine(engine);
+      (window as any).electronAPI[method].mockResolvedValue({
+        success: true,
+        text: "Thank you.",
+        detectedSpeechSeconds: 0,
+      });
+      const { manager, cleanup, delivered } = makeManager();
+      await manager.processAudio(blob(), { durationSeconds: 3.8 });
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(delivered).toEqual([]);
+    });
+  }
+
   it.each(["whisper", "parakeet", "cloud"] as const)(
     "sends no cleanup request for a %s dictation the filter drops",
     async (engine) => {

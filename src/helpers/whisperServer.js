@@ -1598,9 +1598,11 @@ class WhisperServerManager {
       // Where the speech detector heard the dictation end, in the audio that
       // is sent. Text Whisper places after it was not spoken.
       let speechEndSeconds = null;
+      let detectedSpeechSeconds;
       finalBuffer = await this._convertToWav(audioBuffer, inputFileName, {
-        onSpeechPrepared: ({ speechEndSample }) => {
+        onSpeechPrepared: ({ speechEndSample, detectedSpeechSeconds: seconds }) => {
           speechEndSeconds = Number.isInteger(speechEndSample) ? speechEndSample / 16000 : null;
+          detectedSpeechSeconds = seconds;
         },
         // whisper.cpp stereo diarization needs two channels; tdrz/tinydiarize stays mono.
         channels: fileMode && diarize ? 2 : 1,
@@ -1877,18 +1879,19 @@ class WhisperServerManager {
       // Report the language back only when we were the ones who worked it out.
       // A caller that supplied an explicit language already knows it, and
       // echoing it would let a stale value look like a fresh detection.
-      const withDetectedLanguage = (payload) =>
-        explicitLanguage || !lockedLanguage
-          ? payload
-          : { ...payload, detectedLanguage: lockedLanguage };
+      const withDetection = (payload) => ({
+        ...payload,
+        ...(!explicitLanguage && lockedLanguage ? { detectedLanguage: lockedLanguage } : {}),
+        ...(Number.isFinite(detectedSpeechSeconds) ? { detectedSpeechSeconds } : {}),
+      });
 
-      if (results.length === 1) return withDetectedLanguage(results[0]);
+      if (results.length === 1) return withDetection(results[0]);
 
       if (fileMode && results.some((result) => Array.isArray(result?.segments))) {
-        return withDetectedLanguage(mergeVerboseJsonResults(results));
+        return withDetection(mergeVerboseJsonResults(results));
       }
 
-      return withDetectedLanguage({
+      return withDetection({
         text: results
           .map((result) => (typeof result?.text === "string" ? result.text.trim() : ""))
           .filter(Boolean)
@@ -2292,8 +2295,8 @@ class WhisperServerManager {
               { signal: options.signal }
             );
             throwIfCancelled(options.signal);
+            if (prepared.available) options.onSpeechPrepared?.(prepared);
             if (prepared.available && prepared.mode !== "unchanged") {
-              options.onSpeechPrepared?.({ speechEndSample: prepared.speechEndSample });
               await fs.promises.writeFile(tempSpeechWavPath, createPcm16WavBuffer(prepared.pcm));
               preparedPath = tempSpeechWavPath;
               if (stageTimings) stageTimings.speechMode = prepared.mode;
@@ -2342,6 +2345,7 @@ class WhisperServerManager {
         } catch (error) {
           if (isCancelledError(error)) throw error;
           preparedPath = tempWavPath;
+          options.onSpeechPrepared?.({});
           skipTrim = false;
           debugLogger.warn("Speech preparation failed; preserving original audio", {
             error: error.message,

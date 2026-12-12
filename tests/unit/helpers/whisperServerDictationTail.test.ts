@@ -39,6 +39,22 @@ const verbose = (segments: Array<[number, string]>) => ({
 });
 
 describe("whisper-server dictation tail", () => {
+  it.each([0, 0.55])(
+    "reports %s s of actual speech separately from the end time",
+    async (detectedSpeechSeconds) => {
+      const manager = buildManager([{ durationSeconds: 5.4, offsetSeconds: 0 }], null);
+      manager._convertToWav.mockImplementation(
+        async (_audio: Buffer, _name: string, options: any) => {
+          options.onSpeechPrepared({ detectedSpeechSeconds });
+          return createPcm16WavBuffer(Buffer.alloc(SR * 2));
+        }
+      );
+      manager._postInference = vi.fn().mockResolvedValue({ text: "Tak." });
+      const result = await manager.transcribe(Buffer.from("audio"), { language: "da" });
+      expect(result.detectedSpeechSeconds).toBe(detectedSpeechSeconds);
+    }
+  );
+
   it("drops a credit segment that starts after the detected speech end", async () => {
     const manager = buildManager([{ durationSeconds: 6, offsetSeconds: 0 }], 4.2 * SR);
     manager._postInference = vi.fn().mockResolvedValue(

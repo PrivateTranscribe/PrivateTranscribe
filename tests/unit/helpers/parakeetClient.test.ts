@@ -118,11 +118,18 @@ describe("ParakeetClient.transcribe", () => {
         ? loadReply(message)
         : { ok: true, result: { text: texts.get(message.args.samples) } }
     );
-    vi.spyOn(client, "_prepareAudio").mockResolvedValue(prepared(chunks));
+    vi.spyOn(client, "_prepareAudio").mockResolvedValue({
+      ...prepared(chunks),
+      detectedSpeechSeconds: 1.5,
+    });
 
     const result = await client.transcribe(Buffer.from("audio"), { model: MODEL });
 
-    expect(result).toMatchObject({ success: true, text: "Hello there. General Kenobi." });
+    expect(result).toMatchObject({
+      success: true,
+      text: "Hello there. General Kenobi.",
+      detectedSpeechSeconds: 1.5,
+    });
     expect(hosts).toHaveLength(1);
     expect(hosts[0].ops()).toEqual(["load", "decode", "decode", "decode"]);
     expect(hosts[0].messages[0].args).toMatchObject({ modelDir });

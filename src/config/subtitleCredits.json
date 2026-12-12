@@ -1,7 +1,7 @@
 {
   "description": "Subtitle credits Whisper invents over silence, as regular expression sources with the u flag, matched against lowercased text. Read by src/utils/subtitleCredit.js in the main process and src/utils/nonSpeechArtifact.ts in the renderer. Sources: real Danish dictations, https://github.com/openai/whisper/discussions/928 and the Bag of Hallucinations lists (MIT), https://github.com/DSP-AGH/ICASSP2025_Whisper_Hallucination",
   "creditOpenings": [
-    "^(?:danske\\s+)?(?:under)?tekst(?:er|ning)\\s+(?:af|ved)\\s+",
+    "^(?:danske\\s+)?(?:under)?tekst(?:er|ning)\\s+(?:af|av|ved)\\s+",
     "^(?:danske\\s+)?(?:under)?tekst(?:er|ning)\\s*:\\s*",
     "^danske\\s+tekster\\s*:?\\s*",
     "^(?:norsk\\s+)?tekst(?:et|ing)\\s+(?:av|ved)\\s+",

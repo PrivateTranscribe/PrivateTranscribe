@@ -743,7 +743,10 @@ class AudioManager {
   // before it joins the transcript.
   readLongSessionChunkText(item, transcription) {
     const text = String(transcription?.result?.text || "").trim();
-    const artifact = classifyNonSpeechArtifact(text, { durationSeconds: item.durationMs / 1000 });
+    const artifact = classifyNonSpeechArtifact(text, {
+      durationSeconds: item.durationMs / 1000,
+      detectedSpeechSeconds: transcription?.result?.detectedSpeechSeconds,
+    });
     if (!artifact.isArtifact) {
       return text;
     }
@@ -2561,6 +2564,7 @@ class AudioManager {
       // - so it is caught here, on the text, for every provider at once.
       const artifact = classifyNonSpeechArtifact(result?.text, {
         durationSeconds: metadata.durationSeconds,
+        detectedSpeechSeconds: result?.detectedSpeechSeconds,
       });
       if (artifact.isArtifact) {
         logger.info(
@@ -2996,6 +3000,7 @@ class AudioManager {
             success: true,
             text: result.text,
             source: "local",
+            detectedSpeechSeconds: result.detectedSpeechSeconds,
             timings,
             computeMode: result.computeMode,
             ...(result.detectedLanguage ? { detectedLanguage: result.detectedLanguage } : {}),
@@ -3003,7 +3008,10 @@ class AudioManager {
         }
 
         const reasoningStart = performance.now();
-        const text = await this.processTranscription(result.text, "local", metadata);
+        const text = await this.processTranscription(result.text, "local", {
+          ...metadata,
+          detectedSpeechSeconds: result.detectedSpeechSeconds,
+        });
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
         if (text !== null && text !== undefined) {
@@ -3011,6 +3019,7 @@ class AudioManager {
             success: true,
             text: text || result.text,
             source: "local",
+            detectedSpeechSeconds: result.detectedSpeechSeconds,
             timings,
             computeMode: result.computeMode,
           };
@@ -3148,13 +3157,17 @@ class AudioManager {
         success: true,
         text: result.text,
         source: "local-parakeet",
+        detectedSpeechSeconds: result.detectedSpeechSeconds,
         timings,
         computeMode: "cpu",
       };
     }
 
     const reasoningStart = performance.now();
-    const text = await this.processTranscription(result.text, "local-parakeet", metadata);
+    const text = await this.processTranscription(result.text, "local-parakeet", {
+      ...metadata,
+      detectedSpeechSeconds: result.detectedSpeechSeconds,
+    });
     timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
     if (text === null || text === undefined) {
@@ -3164,6 +3177,7 @@ class AudioManager {
       success: true,
       text: text || result.text,
       source: "local-parakeet",
+      detectedSpeechSeconds: result.detectedSpeechSeconds,
       timings,
       computeMode: "cpu",
     };
@@ -3664,6 +3678,7 @@ class AudioManager {
     if (source !== "long-session") {
       const artifact = classifyNonSpeechArtifact(rawInputText, {
         durationSeconds: metadata?.durationSeconds,
+        detectedSpeechSeconds: metadata?.detectedSpeechSeconds,
       });
       if (artifact.isArtifact) {
         logger.logReasoning("REASONING_SKIPPED", {
@@ -4376,17 +4391,22 @@ class AudioManager {
                 success: true,
                 text: result.text,
                 source: "local-fallback",
+                detectedSpeechSeconds: result.detectedSpeechSeconds,
                 timings,
                 computeMode: result.computeMode,
               };
             }
 
-            const text = await this.processTranscription(result.text, "local-fallback", metadata);
+            const text = await this.processTranscription(result.text, "local-fallback", {
+              ...metadata,
+              detectedSpeechSeconds: result.detectedSpeechSeconds,
+            });
             if (text) {
               return {
                 success: true,
                 text,
                 source: "local-fallback",
+                detectedSpeechSeconds: result.detectedSpeechSeconds,
                 timings,
                 computeMode: result.computeMode,
               };
