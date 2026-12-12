@@ -251,6 +251,7 @@ function stripTrailingCredit(text) {
 }
 
 module.exports = {
+  splitLastSentence,
   stripTrailingCredit,
   isCreditSentence,
   isKnownCreditLine,

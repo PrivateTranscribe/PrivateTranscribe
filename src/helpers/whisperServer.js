@@ -1836,6 +1836,7 @@ class WhisperServerManager {
           const cleaned = cleanDictationTail(result, {
             speechEndSeconds: endsDictation(index) ? speechEndSeconds : null,
             offsetSeconds: chunk.offsetSeconds || 0,
+            durationSeconds: chunk.durationSeconds,
           });
           if (cleaned.dropped) {
             debugLogger.info("Removed text Whisper wrote after the speech ended", {

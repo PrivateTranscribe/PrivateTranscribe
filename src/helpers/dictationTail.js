@@ -1,6 +1,7 @@
 "use strict";
 
 const {
+  splitLastSentence,
   stripTrailingCredit,
   isCreditText,
   isKnownCreditText,
@@ -17,8 +18,66 @@ const {
  */
 const UNLISTED_CREDIT_MARGIN_SECONDS = 0.3;
 
+// A breath can become an entire new sentence, sometimes across several
+// 60-character segments. Require both a late start and too little actual
+// audio for even eight words per second. A few quiet words always stay.
+const MIN_TAIL_WORDS = 8;
+const MAX_WORDS_PER_SECOND = 8;
+const SPEECH_END_TOLERANCE_SECONDS = 0.5;
+
+function findImplausibleEnding(text, segments, speechEnd, duration) {
+  if (!segments?.length || !Number.isFinite(speechEnd) || speechEnd <= 0) return null;
+  if (!Number.isFinite(duration) || duration <= 0) return null;
+  const split = splitLastSentence(text);
+  if (!split || !/[\p{L}\p{N}]/u.test(split.before) || !/^\p{Lu}/u.test(split.last)) return null;
+  const count = split.last.split(/\s+/u).filter((word) => /\p{L}/u.test(word)).length;
+  if (count < MIN_TAIL_WORDS) return null;
+
+  // Only trust offsets when the engine's text matches its timestamped lines.
+  const lines = segments.map((segment) => segment?.text).join("\n");
+  if (lines.trimEnd() !== text.trimEnd()) return null;
+  let position = split.before.length;
+  for (const [index, segment] of segments.entries()) {
+    if (typeof segment?.text !== "string") return null;
+    if (position >= segment.text.length) {
+      position -= segment.text.length + 1;
+      continue;
+    }
+
+    const prefix = segment.text.slice(0, position).trimEnd();
+    let start = segment.start;
+    const kept = segments.slice(0, index);
+    if (prefix) {
+      // whisper.cpp's "words" can be subwords or punctuation. Locate the
+      // sentence exactly, without guessing its time from a character ratio.
+      const words = segment.words;
+      if (!Array.isArray(words) || words.map((w) => w?.word).join("") !== segment.text) return null;
+      let cut = 0;
+      let length = 0;
+      while (length < prefix.length && cut < words.length) {
+        if (typeof words[cut]?.word !== "string") return null;
+        length += words[cut++].word.length;
+      }
+      if (length !== prefix.length || !Number.isFinite(words[cut - 1].end)) return null;
+      start = words[cut]?.start;
+      kept.push({
+        ...segment,
+        text: prefix,
+        end: words[cut - 1].end,
+        words: words.slice(0, cut),
+        ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens.slice(0, cut) } : {}),
+      });
+    }
+    if (!Number.isFinite(start) || start < 0 || start < speechEnd - SPEECH_END_TOLERANCE_SECONDS)
+      return null;
+    if (count <= (duration - start) * MAX_WORDS_PER_SECOND) return null;
+    return { segments: kept, text: split.before.trimEnd(), removedText: split.last };
+  }
+  return null;
+}
+
 /**
- * Remove a subtitle credit Whisper wrote after a dictation's speech had ended.
+ * Remove subtitle credits and implausibly fast endings from dictation.
  *
  * Over the silence at the end of a dictation Whisper sometimes writes a line
  * nobody said, such as "Danske tekster af Nicolai Winther". Neither the
@@ -30,7 +89,7 @@ const UNLISTED_CREDIT_MARGIN_SECONDS = 0.3;
  *   On the bundled engine a quiet "Okay." the detector missed came as its own
  *   segment starting after that point, so timing alone would delete speech.
  *
- * Two passes:
+ * The credit checks run first:
  * 1. Drop final segments that read as a credit and were placed after the
  *    speech end. A known credit line goes when it starts at or after the
  *    speech end. Any other credit-shaped segment must start at least
@@ -53,7 +112,10 @@ const UNLISTED_CREDIT_MARGIN_SECONDS = 0.3;
  * `result` is one whisper-server response. Its `text` keeps whisper.cpp's
  * line breaks between segments; the caller normalises white space later.
  */
-function cleanDictationTail(result, { speechEndSeconds = null, offsetSeconds = 0 } = {}) {
+function cleanDictationTail(
+  result,
+  { speechEndSeconds = null, offsetSeconds = 0, durationSeconds = null } = {}
+) {
   if (!result || typeof result.text !== "string")
     return { result, dropped: null, removedText: null };
 
@@ -92,10 +154,16 @@ function cleanDictationTail(result, { speechEndSeconds = null, offsetSeconds = 0
     text = stripped;
   }
 
-  if (!droppedSegments && !creditRemoved) return { result, dropped: null, removedText: null };
+  const ending = findImplausibleEnding(
+    text,
+    segments,
+    Number.isFinite(speechEndSeconds) ? speechEndSeconds - offsetSeconds : null,
+    durationSeconds
+  );
+  if (!droppedSegments && !creditRemoved && !ending)
+    return { result, dropped: null, removedText: null };
 
-  // What was cut, for a debug log line: the stripped credit, then the
-  // dropped segments, in the order Whisper wrote them.
+  // Keep the removed words in transcript order for the debug log.
   const droppedText = droppedSegments
     ? result.segments
         .slice(segments.length)
@@ -103,7 +171,14 @@ function cleanDictationTail(result, { speechEndSeconds = null, offsetSeconds = 0
         .join(" ")
     : "";
   const strippedText = creditRemoved ? unstripped.slice(stripped.length) : "";
-  const removedText = `${strippedText} ${droppedText}`.replace(/\s+/gu, " ").trim();
+  const removedText = `${ending?.removedText || ""} ${strippedText} ${droppedText}`
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (ending) {
+    droppedSegments += segments.length - ending.segments.length;
+    segments = ending.segments;
+    text = ending.text;
+  }
 
   return {
     result: { ...result, text, ...(segments ? { segments } : {}) },

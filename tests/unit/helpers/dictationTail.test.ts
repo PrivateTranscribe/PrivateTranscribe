@@ -9,6 +9,97 @@ const response = (segments: Array<[number, number, string]>) => ({
 });
 
 describe("cleanDictationTail", () => {
+  describe("a long final sentence over a breath", () => {
+    const head = " The new page looks very good and nice.";
+    const intro = " Hi, I'm Claudette, and I'm going to be talking about";
+    const rest = " the application of the Google Cloud.";
+    const timing = { speechEndSeconds: 7, durationSeconds: 7.5 };
+    const wrapped = response([
+      [0, 6.85, head],
+      [6.85, 7.3, intro],
+      [7.3, 7.5, rest],
+    ]);
+
+    test("cuts the entire sentence across Whisper's line wrap, keeping the real ending", () => {
+      const { result, removedText } = cleanDictationTail(wrapped, timing);
+      expect(result.text.trim()).toBe(head.trim());
+      expect(result.segments).toEqual(wrapped.segments.slice(0, 1));
+      expect(removedText).toBe((intro + rest).trim());
+    });
+
+    test("uses word times when the introduction shares a segment with speech", () => {
+      const mixed = response([
+        [0, 7.3, " That is all." + intro],
+        [7.3, 7.5, rest],
+      ]);
+      const words = [
+        { word: " That is all", start: 0, end: 6.7 },
+        { word: ".", start: 6.7, end: 6.85 },
+        { word: " Hi", start: 6.85, end: 7 },
+        { word: intro.slice(3), start: 7, end: 7.3 },
+      ];
+      Object.assign(mixed.segments[0], { words });
+      const { result } = cleanDictationTail(mixed, timing);
+      expect(result.text.trim()).toBe("That is all.");
+      expect(result.segments).toHaveLength(1);
+      expect(result.segments[0]).toMatchObject({
+        text: " That is all.",
+        words: words.slice(0, 2),
+      });
+    });
+
+    test("keeps the same introduction with time to say it", () => {
+      const spoken = response([
+        [0, 7, head],
+        [7, 10, intro],
+        [10, 12, rest],
+      ]);
+      expect(
+        cleanDictationTail(spoken, { speechEndSeconds: 12, durationSeconds: 12.5 }).result
+      ).toBe(spoken);
+      expect(cleanDictationTail(spoken, { ...timing, durationSeconds: 12.5 }).result).toBe(spoken);
+    });
+
+    test("uses the last piece's clock and keeps a sentence that starts earlier in speech", () => {
+      expect(
+        cleanDictationTail(wrapped, {
+          ...timing,
+          speechEndSeconds: 97,
+          offsetSeconds: 90,
+        }).result.text.trim()
+      ).toBe(head.trim());
+      const earlier = response([
+        [0, 6, head],
+        [6, 7.5, intro + rest],
+      ]);
+      expect(cleanDictationTail(earlier, timing).result).toBe(earlier);
+    });
+
+    test("requires a sentence boundary, speech detection and usable timing", () => {
+      for (const options of [
+        { durationSeconds: 7.5 },
+        { speechEndSeconds: 7 },
+        { ...timing, durationSeconds: 0 },
+      ]) {
+        expect(cleanDictationTail(wrapped, options).result).toBe(wrapped);
+      }
+      for (const answer of [
+        response([[0, 7.5, head + intro + rest]]),
+        response([
+          [0, 7, " The recording says"],
+          [7, 7.5, intro + rest],
+        ]),
+        response([
+          [0, 7, head],
+          [7, 7.5, " Okay, send it."],
+        ]),
+        response([[7, 7.5, intro + rest]]),
+      ]) {
+        expect(cleanDictationTail(answer, timing).result).toBe(answer);
+      }
+    });
+  });
+
   test("drops a credit segment that starts over the silence after the speech end", () => {
     const { result, dropped, removedText } = cleanDictationTail(
       response([

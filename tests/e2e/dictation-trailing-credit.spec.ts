@@ -164,6 +164,12 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
         [0, ` ${SPOKEN}`],
         [speechEnd + 0.1, " Transcribed by Sarah Jensen."],
       ],
+      // An unrelated introduction over the last breath, wrapped across two segments.
+      (speechEnd) => [
+        [0, ` ${SPOKEN}`],
+        [speechEnd, " Hello, my name is Alex and today we are going to"],
+        [speechEnd + 0.2, " talk about the history of the steam engine."],
+      ],
     ];
     const DROPPED_ANSWERS = new Set([7, 8, 9, 10, 11]);
     let answerIndex = 0;
@@ -217,6 +223,11 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
         }
         historyCount += 1;
         const text = await nextHistoryText(controlPanel, historyCount);
+        if (answerIndex === 13) {
+          await expect
+            .poll(async () => (await readPastes(electronApp))[pastesBefore]?.text)
+            .toBe(SPOKEN);
+        }
         results.push({ answer: answerIndex, text });
       }
       const posts = engine.requests.filter((request) => request.method === "POST");
@@ -259,6 +270,7 @@ test.describe("subtitle credit after a dictation, engine answer played by a stan
       expect(results[answer]).toMatchObject({ answer, historyCount: 8, newPastes: 0 });
     }
     expect(results[12]).toMatchObject({ text: `${SPOKEN} Transcribed by Sarah Jensen.` });
+    expect(results[13]).toMatchObject({ text: SPOKEN });
   });
 });
 
