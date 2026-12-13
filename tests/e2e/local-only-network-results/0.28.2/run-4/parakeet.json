@@ -1,0 +1,109 @@
+{
+  "kind": "parakeet",
+  "verdict": "pass",
+  "ranAt": "2026-12-13T20:03:24.497Z",
+  "appVersion": "0.28.2",
+  "commit": "bbe6cf5a",
+  "build": "source checkout",
+  "os": "Microsoft Windows 11 Home, build 26300",
+  "conditions": {
+    "microphone": "none: Chromium's fake capture device plays tests/fixtures/dictation/banana.wav",
+    "profile": "throwaway user-data folder from the e2e fixture",
+    "analytics": "denied before launch",
+    "apiKeys": "all blank",
+    "updater": "off: a build from source never checks for updates; an installed copy checks updates.privatetranscribe.com",
+    "aiCleanup": "off"
+  },
+  "watchingBeforeLaunch": true,
+  "engine": "NVIDIA Parakeet (sherpa-onnx), on the CPU",
+  "model": "parakeet-tdt-0.6b-v3",
+  "transcript": "I put the banana in my backpack yesterday. I put the banana in my back.",
+  "engineEvidence": "app log: transcribe-local-parakeet called, Parakeet transcription complete, no Whisper retry",
+  "dictation": {
+    "durationMs": 8467,
+    "samples": 300,
+    "gapMs": {
+      "median": 27,
+      "p95": 31,
+      "max": 211
+    },
+    "external": [],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:65357",
+      "electron.exe TCP 127.0.0.1:65359",
+      "node.exe TCP 127.0.0.1:65356",
+      "node.exe TCP 127.0.0.1:65358"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 1,
+      "electron.exe": 10,
+      "powershell.exe": 1,
+      "conhost.exe": 2,
+      "ffmpeg.exe": 1
+    },
+    "processTables": 121,
+    "appStartedAtMs": -16452
+  },
+  "session": {
+    "durationMs": 25157,
+    "samples": 914,
+    "gapMs": {
+      "median": 26,
+      "p95": 32,
+      "max": 211
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "SYN_SENT",
+        "pids": [80304],
+        "samples": 1,
+        "firstAtMs": 1118,
+        "lastAtMs": 1118
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [80304],
+        "samples": 156,
+        "firstAtMs": 1156,
+        "lastAtMs": 5291
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "FIN_WAIT_1",
+        "pids": [80304],
+        "samples": 1,
+        "firstAtMs": 5316,
+        "lastAtMs": 5316
+      }
+    ],
+    "unattributedExternal": 1,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:65357",
+      "electron.exe TCP 127.0.0.1:65359",
+      "node.exe TCP 127.0.0.1:65356",
+      "node.exe TCP 127.0.0.1:65358"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 2,
+      "electron.exe": 10,
+      "powershell.exe": 4,
+      "conhost.exe": 5,
+      "ffmpeg.exe": 1
+    },
+    "processTables": 121,
+    "appStartedAtMs": 18
+  }
+}

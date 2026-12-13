@@ -1,0 +1,97 @@
+{
+  "kind": "whisper",
+  "verdict": "pass",
+  "ranAt": "2026-12-13T20:01:56.183Z",
+  "appVersion": "0.28.2",
+  "commit": "bbe6cf5a",
+  "build": "source checkout",
+  "os": "Microsoft Windows 11 Home, build 26300",
+  "conditions": {
+    "microphone": "none: Chromium's fake capture device plays tests/fixtures/dictation/banana.wav",
+    "profile": "throwaway user-data folder from the e2e fixture",
+    "analytics": "denied before launch",
+    "apiKeys": "all blank",
+    "updater": "off: a build from source never checks for updates; an installed copy checks updates.privatetranscribe.com",
+    "aiCleanup": "off"
+  },
+  "watchingBeforeLaunch": true,
+  "engine": "Whisper (whisper.cpp), on the CPU",
+  "model": "base",
+  "transcript": "I put the banana in my backpack yesterday. I put the banana in my backpack.",
+  "engineEvidence": "app log: transcribe-local-whisper called; Parakeet never called",
+  "dictation": {
+    "durationMs": 8464,
+    "samples": 297,
+    "gapMs": {
+      "median": 28,
+      "p95": 32,
+      "max": 41
+    },
+    "external": [],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:62629",
+      "electron.exe TCP 127.0.0.1:62631",
+      "electron.exe TCP 127.0.0.1:8178",
+      "node.exe TCP 127.0.0.1:62628",
+      "node.exe TCP 127.0.0.1:62630",
+      "whisper-server-win32-x64.exe TCP 127.0.0.1:61320",
+      "whisper-server-win32-x64.exe TCP 127.0.0.1:64174"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 1,
+      "electron.exe": 9,
+      "powershell.exe": 1,
+      "conhost.exe": 2,
+      "whisper-server-win32-x64.exe": 1
+    },
+    "processTables": 116,
+    "appStartedAtMs": -16445
+  },
+  "session": {
+    "durationMs": 25160,
+    "samples": 876,
+    "gapMs": {
+      "median": 28,
+      "p95": 33,
+      "max": 261
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [36360],
+        "samples": 147,
+        "firstAtMs": 1137,
+        "lastAtMs": 5303
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:62629",
+      "electron.exe TCP 127.0.0.1:62631",
+      "electron.exe TCP 127.0.0.1:8178",
+      "node.exe TCP 127.0.0.1:62628",
+      "node.exe TCP 127.0.0.1:62630",
+      "whisper-server-win32-x64.exe TCP 127.0.0.1:61320",
+      "whisper-server-win32-x64.exe TCP 127.0.0.1:64174"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 3,
+      "electron.exe": 9,
+      "powershell.exe": 4,
+      "conhost.exe": 6,
+      "csc.exe": 1,
+      "nvidia-smi.exe": 1,
+      "whisper-server-win32-x64.exe": 1
+    },
+    "processTables": 116,
+    "appStartedAtMs": 24
+  }
+}
