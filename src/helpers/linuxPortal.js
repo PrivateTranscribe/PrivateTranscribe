@@ -115,13 +115,27 @@ async function portalRequest(
   });
 }
 
+// What registerAppId found, so a caller or probe can log it.
+const APP_ID_REGISTRATION = Object.freeze({
+  REGISTERED: "registered",
+  NOT_NEEDED: "not-needed",
+  FAILED: "failed",
+});
+
+// D-Bus errors that mean the portal predates the Registry interface.
+const NO_REGISTRY_ERRORS = new Set([
+  "org.freedesktop.DBus.Error.UnknownInterface",
+  "org.freedesktop.DBus.Error.UnknownMethod",
+]);
+
 /**
  * Tells the portal our app id. Flatpak already names the app, so it skips.
- * Portals before 1.21 (Ubuntu 24.04 has 1.18) have no Registry and need no id,
- * so a failure here is logged and never stops the caller.
+ * Portals before 1.21 (Ubuntu 24.04 has 1.18) have no Registry and need no id.
+ * Any other failure is logged as a warning and returned, never thrown: the
+ * portal call that follows says whether the missing id mattered.
  */
 async function registerAppId(bus, callTimeoutMs, logger) {
-  if (process.env.FLATPAK_ID) return;
+  if (process.env.FLATPAK_ID) return APP_ID_REGISTRATION.NOT_NEEDED;
   try {
     await callWithTimeout("Register", callTimeoutMs, (callback) =>
       bus.invoke(
@@ -136,13 +150,17 @@ async function registerAppId(bus, callTimeoutMs, logger) {
         callback
       )
     );
+    return APP_ID_REGISTRATION.REGISTERED;
   } catch (err) {
-    logger?.log("[Portal] App id not registered, carrying on:", err.message);
+    if (NO_REGISTRY_ERRORS.has(err?.name)) return APP_ID_REGISTRATION.NOT_NEEDED;
+    logger?.warn?.("[Portal] Registering the app id failed:", err?.name, err?.message);
+    return APP_ID_REGISTRATION.FAILED;
   }
 }
 
 module.exports = {
   APP_ID,
+  APP_ID_REGISTRATION,
   PORTAL_PATH,
   PORTAL_SERVICE,
   SESSION_INTERFACE,

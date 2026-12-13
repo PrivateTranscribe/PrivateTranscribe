@@ -115,10 +115,29 @@ describe("connecting", () => {
     const bus = createBus();
     const invoke = bus.invoke;
     bus.invoke = (message, callback) => {
-      if (message.member === "Register") callback(new Error("No such interface"));
+      if (message.member === "Register")
+        callback({
+          name: "org.freedesktop.DBus.Error.UnknownInterface",
+          message: "No such interface",
+        });
       else invoke.call(bus, message, callback);
     };
-    expect(await portalOn(bus).init()).toBe(true);
+    const portal = portalOn(bus);
+    expect(await portal.init()).toBe(true);
+    expect(portal.appIdRegistration).toBe("not-needed");
+  });
+
+  it("warns, and still tries, when registering the app id fails for another reason", async () => {
+    const bus = createBus();
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Register")
+        callback({ name: "org.freedesktop.portal.Error.Failed", message: "No desktop file" });
+      else invoke.call(bus, message, callback);
+    };
+    const portal = portalOn(bus);
+    expect(await portal.init()).toBe(true);
+    expect(portal.appIdRegistration).toBe("failed");
   });
 
   it("reports the portal missing when the D-Bus library will not load", async () => {
