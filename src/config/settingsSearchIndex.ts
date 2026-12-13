@@ -28,6 +28,13 @@ export interface SettingsSearchEntry {
   section?: SettingsSearchSection;
   /** Words a searcher might use that the label and group do not contain. */
   keywords?: string[];
+  /** Only these platforms show the row; search leaves it out elsewhere. */
+  platforms?: string[];
+}
+
+/** Whether an entry's row exists on this platform. */
+export function isOnPlatform(entry: SettingsSearchEntry, platform: string): boolean {
+  return !entry.platforms || entry.platforms.includes(platform);
 }
 
 export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
@@ -367,6 +374,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     group: "Read Aloud",
     page: "read-aloud",
     keywords: ["ducking", "volume", "music", "tts"],
+    platforms: ["win32"],
   },
   {
     label: "Read Aloud hotkey",
