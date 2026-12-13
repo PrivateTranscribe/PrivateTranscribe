@@ -13,6 +13,8 @@ interface UpdateStatus {
   automaticUpdatesAvailable?: boolean;
   manualInstallRequired?: boolean;
   manualInstallUrl?: string;
+  /** Linux only: true when the system's package manager updates the app. */
+  systemUpdates?: boolean;
   message?: string;
 }
 

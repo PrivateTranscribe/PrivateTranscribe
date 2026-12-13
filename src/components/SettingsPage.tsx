@@ -2178,6 +2178,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const isUpdateAvailable =
     !updateStatus.isDevelopment && (updateStatus.updateAvailable || updateStatus.updateDownloaded);
+  // Linux reports systemUpdates: Software Updater, not this panel, updates it.
+  const linuxUpdates = typeof updateStatus.systemUpdates === "boolean";
 
   const permissionsHook = usePermissions(showAlertDialog, { checkPasteToolsOnMount: false });
   const { checkPasteToolsAvailability } = permissionsHook;
@@ -2849,13 +2851,15 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                     description={
                       !officialBuild
                         ? "Updates are off in copies built from source. Official builds are at privatetranscribe.com."
-                        : updateStatus.isDevelopment
-                          ? "Running in development mode"
-                          : updateStatus.manualInstallRequired
-                            ? "This unpacked copy needs the official installer"
-                            : isUpdateAvailable
-                              ? "A newer version is available"
-                              : "You're on the latest version"
+                        : linuxUpdates
+                          ? updateStatus.message
+                          : updateStatus.isDevelopment
+                            ? "Running in development mode"
+                            : updateStatus.manualInstallRequired
+                              ? "This unpacked copy needs the official installer"
+                              : isUpdateAvailable
+                                ? "A newer version is available"
+                                : "You're on the latest version"
                     }
                   >
                     <div className="flex items-center gap-2.5">
@@ -2864,7 +2868,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                       </span>
                       {updateStatus.isDevelopment ? (
                         <Badge variant="warning">Dev</Badge>
-                      ) : !officialBuild ? null : updateStatus.manualInstallRequired ? (
+                      ) : !officialBuild ? null : linuxUpdates ? (
+                        <Badge variant="outline">
+                          {updateStatus.systemUpdates ? "System" : "Manual"}
+                        </Badge>
+                      ) : updateStatus.manualInstallRequired ? (
                         <Badge variant="warning">Installer</Badge>
                       ) : isUpdateAvailable ? (
                         <Badge variant="success">Update</Badge>
@@ -2875,7 +2883,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                   </SettingsRow>
                 </SettingsPanelRow>
 
-                {officialBuild && (
+                {officialBuild && !linuxUpdates && (
                   <SettingsPanelRow>
                     <div className="space-y-2.5">
                       {updateStatus.manualInstallRequired ? (
