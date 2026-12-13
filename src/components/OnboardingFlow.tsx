@@ -46,6 +46,7 @@ import SpokenLanguagesSelector, { describeSpokenLanguages } from "./ui/SpokenLan
 import { getLanguageLabel } from "../utils/languages";
 import { isWeakForNonEnglish, resolveRatingLanguage } from "../utils/modelAccuracy";
 import { buildMicrophoneConstraints } from "../utils/audioDeviceUtils";
+import { canLeaveMicrophoneStep } from "../utils/microphoneSetup";
 import {
   describeSlowCpuModel,
   isHeavyOnCpu,
@@ -255,7 +256,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     selectWhisper,
   ]);
 
-  const permissionsHook = usePermissions(showAlertDialog);
+  // Setup is where the microphone is checked, so a saved Allow is tried again
+  // here rather than trusted as "Granted".
+  const permissionsHook = usePermissions(showAlertDialog, { verifyMicOnMount: true });
   useClipboard(showAlertDialog); // Initialize clipboard hook for permission checks
 
   const beginStatusCheck = useCallback(() => {
@@ -1141,6 +1144,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       case 3: // Permissions
         const platform = permissionsHook.pasteToolsInfo?.platform;
         const isMacOS = platform === "darwin";
+        const micStatus = permissionsHook.micStatus;
+        const micTriedAndFailed =
+          micStatus === "no-device" || micStatus === "blocked" || micStatus === "failed";
 
         return (
           <div className="space-y-5">
@@ -1163,7 +1169,10 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 description="PrivateTranscribe keeps the microphone off until you press Allow."
                 granted={permissionsHook.micPermissionGranted}
                 onRequest={permissionsHook.requestMicPermission}
-                buttonText="Allow"
+                buttonText={micTriedAndFailed ? "Try again" : "Allow"}
+                pendingLabel={
+                  micTriedAndFailed && permissionsHook.micAccessAllowed ? "Allowed" : undefined
+                }
               />
               {!isMacOS && (
                 <p
@@ -1194,7 +1203,11 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               <MicPermissionWarning
                 error={permissionsHook.micPermissionError}
                 onOpenSoundSettings={permissionsHook.openSoundInputSettings}
-                onOpenPrivacySettings={permissionsHook.openMicPrivacySettings}
+                // A missing device is plugged in, not unblocked: Privacy
+                // settings cannot help with it.
+                onOpenPrivacySettings={
+                  micStatus === "no-device" ? undefined : permissionsHook.openMicPrivacySettings
+                }
               />
             )}
 
@@ -1431,7 +1444,12 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         }
       case 3: {
         // Permissions
-        if (!permissionsHook.micPermissionGranted) {
+        if (
+          !canLeaveMicrophoneStep({
+            consentRecorded: permissionsHook.micAccessAllowed,
+            status: permissionsHook.micStatus,
+          })
+        ) {
           return false;
         }
         const currentPlatform = permissionsHook.pasteToolsInfo?.platform;

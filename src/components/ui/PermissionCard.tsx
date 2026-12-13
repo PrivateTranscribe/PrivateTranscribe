@@ -11,6 +11,11 @@ interface PermissionCardProps {
   onRequest: () => void;
   buttonText?: string;
   onOpenSettings?: () => void;
+  /**
+   * A muted state beside the title while not granted, e.g. "Allowed" when the
+   * user said yes but no microphone opened.
+   */
+  pendingLabel?: string;
 }
 
 export default function PermissionCard({
@@ -21,6 +26,7 @@ export default function PermissionCard({
   onRequest,
   buttonText = "Grant Access",
   onOpenSettings,
+  pendingLabel,
 }: PermissionCardProps) {
   return (
     <div
@@ -54,6 +60,11 @@ export default function PermissionCard({
             {granted && (
               <SectionLabel as="span" className="text-success/70">
                 Granted
+              </SectionLabel>
+            )}
+            {!granted && pendingLabel && (
+              <SectionLabel as="span" className="text-muted-foreground">
+                {pendingLabel}
               </SectionLabel>
             )}
           </div>
