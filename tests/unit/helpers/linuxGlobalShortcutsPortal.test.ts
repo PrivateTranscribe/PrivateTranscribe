@@ -206,6 +206,25 @@ describe("binding the key", () => {
     expect(phases).toEqual(["down", "up"]);
   });
 
+  it("reports a held key as one down and one up, though GNOME repeats Activated", async () => {
+    const bus = createBus();
+    const portal = portalOn(bus);
+    respondWith(bus, portal, {
+      CreateSession: [0, sessionReply(SESSION)],
+      BindShortcuts: [0, shortcutsReply("dictation", "Ctrl+Space")],
+    });
+    const phases: string[] = [];
+    await portal.registerKeybinding("CTRL+space", (_e: unknown, phase: string) =>
+      phases.push(phase)
+    );
+    for (let tick = 0; tick < 35; tick += 1) {
+      bus.signals.emit(shortcutSignal(bus, "Activated"), [SESSION, "dictation"]);
+    }
+    bus.signals.emit(shortcutSignal(bus, "Deactivated"), [SESSION, "dictation"]);
+    bus.signals.emit(shortcutSignal(bus, "Activated"), [SESSION, "dictation"]);
+    expect(phases).toEqual(["down", "up", "down"]);
+  });
+
   it("keeps the trigger GNOME bound, which can differ from the one asked for", async () => {
     const bus = createBus();
     const portal = portalOn(bus);

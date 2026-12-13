@@ -264,6 +264,7 @@ class LinuxGlobalShortcutsPortal {
     if (!this.sessionHandle && !this.callback) return;
     this.logger.warn(`[GlobalShortcutsPortal] Shortcut lost: ${reason}`);
     this.generation += 1;
+    this.keyDown = false;
     this._removeShortcutListeners();
     this.sessionHandle = null;
     this.callback = null;
@@ -277,13 +278,19 @@ class LinuxGlobalShortcutsPortal {
     const deactivationSignal = bus.mangle(PORTAL_PATH, GLOBAL_SHORTCUTS_INTERFACE, "Deactivated");
     const sessionHandle = this.sessionHandle;
     const closedSignal = bus.mangle(sessionHandle, SESSION_INTERFACE, "Closed");
+    // GNOME 50 sends Activated again every key-repeat tick while the key is
+    // held (about 35 for a 1.5 s hold on the test VM), then one Deactivated.
+    // Only the first press is a key-down, or tap mode would toggle on each.
+    this.keyDown = false;
     this.activationListener = ([handle, shortcutId]) => {
-      if (handle === this.sessionHandle && shortcutId === this.shortcutId) {
+      if (handle === this.sessionHandle && shortcutId === this.shortcutId && !this.keyDown) {
+        this.keyDown = true;
         this.callback?.(undefined, "down");
       }
     };
     this.deactivationListener = ([handle, shortcutId]) => {
       if (handle === this.sessionHandle && shortcutId === this.shortcutId) {
+        this.keyDown = false;
         this.callback?.(undefined, "up");
       }
     };
