@@ -336,7 +336,7 @@ describe("app data reset wiring", () => {
     const handler = source.slice(start, source.indexOf("ipcMain.handle(", start + 1));
 
     expect(handler).toContain("requestAppReset({");
-    expect(handler).toContain("app.relaunch();");
+    expect(handler).toContain("app.relaunch(");
     // before-quit is what stops the servers and closes the windows.
     expect(handler).toContain("app.quit();");
     expect(handler).not.toContain("app.exit(");

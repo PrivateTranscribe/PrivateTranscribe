@@ -115,6 +115,7 @@ describe("AudioManager recorder lifecycle", () => {
       evidence: null,
       dispatched: false,
       clipboardPreserved: false,
+      fallbackReason: null,
     });
     expect(onError).not.toHaveBeenCalled();
   });
@@ -139,6 +140,7 @@ describe("AudioManager recorder lifecycle", () => {
       evidence: "none",
       dispatched: true,
       clipboardPreserved: false,
+      fallbackReason: null,
     });
   });
 
