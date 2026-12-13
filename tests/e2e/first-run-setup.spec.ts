@@ -568,8 +568,10 @@ test.describe("Microphone before Allow", () => {
 
     await controlPanel.evaluate(() => localStorage.setItem("onboardingCurrentStep", "3"));
     await controlPanel.reload();
-    await expect(controlPanel.getByTestId("onboarding-mic-windows-note")).toContainText(
-      "Windows does not ask desktop apps"
+    await expect(controlPanel.getByTestId("onboarding-mic-note")).toContainText(
+      process.platform === "linux"
+        ? "Linux does not ask desktop apps"
+        : "Windows does not ask desktop apps"
     );
     await expect(controlPanel.getByRole("button", { name: "Test microphone" })).toBeDisabled();
     await expect(next(controlPanel)).toBeDisabled();

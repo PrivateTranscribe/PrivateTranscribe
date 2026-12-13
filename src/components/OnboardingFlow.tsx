@@ -54,6 +54,7 @@ import {
   pickSetupWhisperModel,
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
+import { canHoldToTalk } from "../utils/holdToTalk";
 import type { HardwareDetectionResult } from "../types/electron";
 
 /** What setup keeps from the hardware check, so a resumed setup still knows it. */
@@ -1177,11 +1178,20 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               {!isMacOS && (
                 <p
                   className="px-1 text-xs text-muted-foreground leading-relaxed"
-                  data-testid="onboarding-mic-windows-note"
+                  data-testid="onboarding-mic-note"
                 >
-                  Windows does not ask desktop apps before they use the microphone, so
-                  PrivateTranscribe asks here instead. While the microphone is in use, Windows shows
-                  a microphone icon in the taskbar.
+                  {platform === "linux" ? (
+                    <>
+                      Linux does not ask desktop apps before they use the microphone, so
+                      PrivateTranscribe asks here instead.
+                    </>
+                  ) : (
+                    <>
+                      Windows does not ask desktop apps before they use the microphone, so
+                      PrivateTranscribe asks here instead. While the microphone is in use, Windows
+                      shows a microphone icon in the taskbar.
+                    </>
+                  )}
                 </p>
               )}
 
@@ -1280,7 +1290,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               </div>
 
               {/* Mode section - inline with hotkey */}
-              {!isUsingGnomeHotkeys && (
+              {!isUsingGnomeHotkeys && canHoldToTalk() && (
                 <div className="p-4 flex items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <SectionLabel as="span">Style</SectionLabel>

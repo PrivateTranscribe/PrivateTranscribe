@@ -1,4 +1,5 @@
 import defaultReadAloudPlaybackHotkeys from "../config/readAloudPlaybackHotkeys.json";
+import { canHoldToTalk } from "../utils/holdToTalk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 import { READ_ALOUD_SPEED_KEY, normalizeReadAloudSpeed } from "../utils/readAloudSpeed";
@@ -1247,7 +1248,7 @@ export function useSettings() {
     setTheme,
     historyLimit,
     setHistoryLimit,
-    activationMode,
+    activationMode: canHoldToTalk() ? activationMode : "tap",
     setActivationMode,
     preferBuiltInMic,
     selectedMicDeviceId,
