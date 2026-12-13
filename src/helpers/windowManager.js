@@ -483,6 +483,10 @@ class WindowManager {
       ...position,
     });
 
+    // Clicking the overlay gives it focus when we press the call's mute key.
+    // Electron's default menu would treat Ctrl+M as Minimize and Ctrl+W as Close.
+    if (process.platform === "win32") this.mainWindow.removeMenu();
+
     this._guardWindowNavigation(this.mainWindow, "dictation overlay");
 
     // Main window (dictation overlay) should never appear in dock/taskbar
