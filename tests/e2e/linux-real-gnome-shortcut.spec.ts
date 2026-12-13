@@ -1,14 +1,22 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { installAppRequire } from "./fixtures/app-drive";
+import type { ElectronApplication } from "@playwright/test";
 import { test, expect } from "./fixtures/electron-app";
 
 /**
- * The dictation key on GNOME Wayland without the GlobalShortcuts portal, as on
- * Ubuntu 24.04 (#195). GNOME lets no app grab a key there, so the app adds a
- * GNOME custom shortcut that runs dbus-send, and a D-Bus service in the app
- * toggles dictation.
+ * App keys on GNOME Wayland (#195). GNOME lets no app grab a key there.
+ *
+ * - Tap mode, and every GNOME without the GlobalShortcuts portal (Ubuntu
+ *   24.04): the app adds a GNOME custom shortcut that runs dbus-send, and a
+ *   D-Bus service in the app toggles dictation.
+ * - Hold mode, where the portal exists (Ubuntu 26.04): the portal reports the
+ *   key going down and up. GNOME asks once per key before it gives the app a
+ *   held key, so approve "Start and stop dictation" on the VM before the
+ *   first run, and again after deleting the app's shortcuts in Settings.
+ * - Read Aloud's key is a custom shortcut too, since under XWayland Electron's
+ *   own shortcuts fire only while the app's window has focus.
  *
  * It needs a logged-in GNOME Wayland session and real key events, so it runs
  * on the Linux test VM, where `keys.py` presses keys through /dev/uinput.
@@ -36,6 +44,47 @@ const gsettings = (key: string) =>
   execFileSync("gsettings", ["get", BINDING_PATH, key], { encoding: "utf8" }).trim();
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const customKeybindings = () =>
+  execFileSync(
+    "gsettings",
+    ["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"],
+    { encoding: "utf8" }
+  ).trim();
+
+type Sent = { channel: string; at: number };
+
+/** Note each message the main process sends a window, with its time. */
+async function recordSends(app: ElectronApplication): Promise<() => Promise<Sent[]>> {
+  await app.evaluate(({ BrowserWindow, app: electronApp }) => {
+    const g = globalThis as unknown as { __ptSent?: Array<{ channel: string; at: number }> };
+    g.__ptSent = [];
+    const watch = (win: Electron.BrowserWindow) => {
+      const contents = win.webContents;
+      const original = contents.send.bind(contents);
+      contents.send = (channel: string, ...args: unknown[]) => {
+        g.__ptSent!.push({ channel, at: Date.now() });
+        return original(channel, ...args);
+      };
+    };
+    BrowserWindow.getAllWindows().forEach(watch);
+    electronApp.on("browser-window-created", (_event, win) => watch(win));
+  });
+  return () =>
+    app.evaluate(() => (globalThis as unknown as { __ptSent?: Sent[] }).__ptSent ?? []) as Promise<
+      Sent[]
+    >;
+}
+
+async function allowMicrophone(app: ElectronApplication) {
+  await installAppRequire(app);
+  await app.evaluate(() => {
+    const g = globalThis as unknown as {
+      __ptE2eRequire: (p: string) => { allow(s: string): void };
+    };
+    g.__ptE2eRequire("src/helpers/microphoneAccess.js").allow("e2e");
+  });
+}
 
 test("a tap of the dictation key reaches the app through GNOME's custom shortcut", async ({
   electronApp: app,
@@ -82,4 +131,77 @@ test("a tap of the dictation key reaches the app through GNOME's custom shortcut
   const [first] = await toggleTimes();
   // keys.py waits a second for the new input device before it presses.
   console.log(`key to toggle: ${first - firstTap - 1_000} ms after the press`);
+});
+
+test("a held dictation key records while held, through GNOME's shortcuts portal", async ({
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  await controlPanel.evaluate(() => localStorage.setItem("activationMode", "push"));
+  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+
+  // The portal answers within a second once GNOME has approved the key.
+  await expect
+    .poll(
+      async () =>
+        (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold,
+      { timeout: 30_000 }
+    )
+    .toEqual({ available: true, active: true });
+  // GNOME gives a key to a custom shortcut before the portal, so it is gone.
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends()).filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel));
+
+  pressKeys("hold", "1.5", "ctrl+space");
+  await expect
+    .poll(async () => (await dictation()).map((m) => m.channel), { timeout: 5_000 })
+    .toEqual(["start-dictation", "stop-dictation"]);
+  const [start, stop] = await dictation();
+  // GNOME repeats Activated about every 30 ms while the key is down; one hold
+  // is still one recording, and it ends when the key comes up.
+  console.log(`held for ${stop.at - start.at} ms between start and stop`);
+  expect(stop.at - start.at).toBeGreaterThan(1_000);
+});
+
+test.describe("the Read Aloud key", () => {
+  test.use({ seedKokoroModel: true });
+
+  let selectionOwner: ChildProcess | null = null;
+  test.afterEach(() => {
+    selectionOwner?.kill();
+    selectionOwner = null;
+  });
+
+  test("reads the selected text through a GNOME custom shortcut", async ({
+    controlPanel,
+    relaunchElectronApp,
+  }) => {
+    const SELECTED = "Read this line, selected on GNOME Wayland.";
+    await controlPanel.evaluate(() => {
+      localStorage.setItem("readAloudEnabled", "true");
+      localStorage.setItem("readAloudHotkey", "Ctrl+Alt+R");
+    });
+    const { electronApp: app } = await relaunchElectronApp();
+
+    await expect
+      .poll(customKeybindings, { timeout: 30_000 })
+      .toContain("/PrivateTranscribe-key-ctrl-alt-r/");
+    const sends = await recordSends(app);
+
+    // wl-copy owns the primary selection, as an editor does once the user
+    // selects a line.
+    selectionOwner = spawn("wl-copy", ["--primary", "--foreground", SELECTED], {
+      stdio: "ignore",
+    });
+    await pause(500);
+
+    pressKeys("tap", "ctrl+alt+r");
+    await expect
+      .poll(async () => (await sends()).map((m) => m.channel), { timeout: 15_000 })
+      .toContain("readaloud-speak");
+  });
 });
