@@ -927,262 +927,275 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `@floating-ui/dom@1.8.0`: `MIT`, <https://github.com/floating-ui/floating-ui>, licence text 3
 - `@floating-ui/react-dom@2.1.9`: `MIT`, <https://github.com/floating-ui/floating-ui>, licence text 3
 - `@floating-ui/utils@0.2.12`: `MIT`, <https://github.com/floating-ui/floating-ui>, licence text 3
-- `@huggingface/jinja@0.5.9`: `MIT`, <https://github.com/huggingface/huggingface.js>, licence text 4
-- `@huggingface/transformers@3.8.1`: `Apache-2.0`, <https://github.com/huggingface/transformers.js>, licence text 5
-- `@img/colour@1.1.0`: `MIT`, <https://github.com/lovell/colour>, licence text 6
-- `@img/sharp-wasm32@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later AND MIT`, <https://github.com/lovell/sharp>, licence text 7
-- `@img/sharp-win32-x64@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later`, <https://github.com/lovell/sharp>, licence text 7, contains libvips (see above)
-- `@isaacs/fs-minipass@4.0.1`: `ISC`, <https://github.com/npm/fs-minipass>, licence text 8
-- `@protobufjs/aspromise@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/base64@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/codegen@2.0.5`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/eventemitter@1.1.1`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/fetch@1.1.1`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/float@1.0.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/path@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/pool@1.1.0`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 9
-- `@protobufjs/utf8@1.1.2`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 9
-- `@radix-ui/number@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/primitive@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-arrow@1.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-collection@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-compose-refs@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-context@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dialog@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-direction@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dismissable-layer@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-dropdown-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-focus-guards@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-focus-scope@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-id@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-label@2.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-popper@1.4.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-portal@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-presence@1.1.11`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-primitive@2.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-progress@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-roving-focus@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-select@2.4.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-slot@1.5.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-tabs@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-callback-ref@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-controllable-state@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-effect-event@0.0.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-is-hydrated@0.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-layout-effect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-rect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-use-size@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/react-visually-hidden@1.2.13`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@radix-ui/rect@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 10
-- `@types/debug@4.1.12`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/estree@1.0.8`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/estree-jsx@1.0.5`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/hast@3.0.4`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/mdast@4.0.4`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/ms@2.1.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/node@10.17.60`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/node@22.19.7`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/react@19.3.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/react-dom@19.3.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/unist@2.0.11`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@types/unist@3.0.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 11
-- `@ungap/structured-clone@1.3.0`: `ISC`, <https://github.com/ungap/structured-clone>, licence text 12
+- `@homebridge/dbus-native@0.7.9`: `MIT`, <https://github.com/homebridge/dbus-native>, licence text 4
+- `@huggingface/jinja@0.5.9`: `MIT`, <https://github.com/huggingface/huggingface.js>, licence text 5
+- `@huggingface/transformers@3.8.1`: `Apache-2.0`, <https://github.com/huggingface/transformers.js>, licence text 6
+- `@img/colour@1.1.0`: `MIT`, <https://github.com/lovell/colour>, licence text 7
+- `@img/sharp-wasm32@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later AND MIT`, <https://github.com/lovell/sharp>, licence text 8
+- `@img/sharp-win32-x64@0.35.6`: `Apache-2.0 AND LGPL-3.0-or-later`, <https://github.com/lovell/sharp>, licence text 8, contains libvips (see above)
+- `@isaacs/fs-minipass@4.0.1`: `ISC`, <https://github.com/npm/fs-minipass>, licence text 9
+- `@protobufjs/aspromise@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/base64@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/codegen@2.0.5`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/eventemitter@1.1.1`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/fetch@1.1.1`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/float@1.0.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/path@1.1.2`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/pool@1.1.0`: `BSD-3-Clause`, <https://github.com/dcodeIO/protobuf.js>, licence text 10
+- `@protobufjs/utf8@1.1.2`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 10
+- `@radix-ui/number@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/primitive@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-arrow@1.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-collection@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-compose-refs@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-context@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-dialog@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-direction@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-dismissable-layer@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-dropdown-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-focus-guards@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-focus-scope@1.3.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-id@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-label@2.1.17`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-menu@2.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-popper@1.4.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-portal@1.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-presence@1.1.11`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-primitive@2.2.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-progress@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-roving-focus@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-select@2.4.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-slot@1.5.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-tabs@1.2.1`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-callback-ref@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-controllable-state@1.3.0`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-effect-event@0.0.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-is-hydrated@0.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-layout-effect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-rect@1.1.4`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-use-size@1.1.5`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/react-visually-hidden@1.2.13`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@radix-ui/rect@1.1.3`: `MIT`, <https://github.com/radix-ui/primitives>, licence text 11
+- `@types/debug@4.1.12`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/estree@1.0.8`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/estree-jsx@1.0.5`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/hast@3.0.4`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/mdast@4.0.4`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/ms@2.1.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/node@10.17.60`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/node@22.19.7`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/react@19.3.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/react-dom@19.3.0`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/unist@2.0.11`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@types/unist@3.0.3`: `MIT`, <https://github.com/DefinitelyTyped/DefinitelyTyped>, licence text 12
+- `@ungap/structured-clone@1.3.0`: `ISC`, <https://github.com/ungap/structured-clone>, licence text 13
 - `agent-base@6.0.2`: `MIT`, by Nathan Rajlich, <https://github.com/TooTallNate/node-agent-base>, no licence file in the package
-- `argparse@2.0.1`: `Python-2.0`, <https://github.com/nodeca/argparse>, licence text 13
-- `aria-hidden@1.2.6`: `MIT`, <https://github.com/theKashey/aria-hidden>, licence text 14
-- `asynckit@0.4.0`: `MIT`, <https://github.com/alexindigo/asynckit>, licence text 15
-- `bail@2.0.2`: `MIT`, <https://github.com/wooorm/bail>, licence text 16
-- `better-sqlite3@13.2.0`: `MIT`, <https://github.com/WiseLibs/better-sqlite3>, licence text 17, contains SQLite (see above)
-- `bluebird@3.7.2`: `MIT`, <https://github.com/petkaantonov/bluebird>, licence text 18
-- `boolean@3.2.0`: `MIT`, <https://github.com/thenativeweb/boolean>, licence text 19
-- `buffer-from@1.1.2`: `MIT`, <https://github.com/LinusU/buffer-from>, licence text 20
-- `builder-util-runtime@9.7.0`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 21
-- `call-bind-apply-helpers@1.0.2`: `MIT`, <https://github.com/ljharb/call-bind-apply-helpers>, licence text 22
-- `caseless@0.12.0`: `Apache-2.0`, <https://github.com/mikeal/caseless>, licence text 23
-- `ccount@2.0.1`: `MIT`, <https://github.com/wooorm/ccount>, licence text 16
-- `character-entities@2.0.2`: `MIT`, <https://github.com/wooorm/character-entities>, licence text 16
-- `character-entities-html4@2.1.0`: `MIT`, <https://github.com/wooorm/character-entities-html4>, licence text 16
-- `character-entities-legacy@3.0.0`: `MIT`, <https://github.com/wooorm/character-entities-legacy>, licence text 16
-- `character-reference-invalid@2.0.1`: `MIT`, <https://github.com/wooorm/character-reference-invalid>, licence text 16
-- `chownr@3.0.0`: `BlueOak-1.0.0`, <https://github.com/isaacs/chownr>, licence text 24
-- `class-variance-authority@0.7.1`: `Apache-2.0`, <https://github.com/joe-bell/cva>, licence text 25
-- `clsx@2.1.1`: `MIT`, <https://github.com/lukeed/clsx>, licence text 26
-- `combined-stream@1.0.8`: `MIT`, <https://github.com/felixge/node-combined-stream>, licence text 27
-- `comma-separated-tokens@2.0.3`: `MIT`, <https://github.com/wooorm/comma-separated-tokens>, licence text 28
-- `concat-stream@2.0.0`: `MIT`, <http://github.com/maxogden/concat-stream>, licence text 29
-- `core-util-is@1.0.2`: `MIT`, <https://github.com/isaacs/core-util-is>, licence text 30
-- `csstype@3.2.3`: `MIT`, <https://github.com/frenic/csstype>, licence text 31
-- `debug@4.4.3`: `MIT`, <https://github.com/debug-js/debug>, licence text 32
-- `decode-named-character-reference@1.3.0`: `MIT`, <https://github.com/wooorm/decode-named-character-reference>, licence text 33
-- `define-data-property@1.1.4`: `MIT`, <https://github.com/ljharb/define-data-property>, licence text 34
-- `define-properties@1.2.1`: `MIT`, <https://github.com/ljharb/define-properties>, licence text 35
-- `delayed-stream@1.0.0`: `MIT`, <https://github.com/felixge/node-delayed-stream>, licence text 27
-- `dequal@2.0.3`: `MIT`, <https://github.com/lukeed/dequal>, licence text 36
-- `detect-libc@2.1.2`: `Apache-2.0`, <https://github.com/lovell/detect-libc>, licence text 37
-- `detect-node@2.1.0`: `MIT`, <https://github.com/iliakan/detect-node>, licence text 38
-- `detect-node-es@1.1.0`: `MIT`, <https://github.com/thekashey/detect-node>, licence text 38
-- `devlop@1.1.0`: `MIT`, <https://github.com/wooorm/devlop>, licence text 39
-- `dotenv@18.0.10`: `BSD-2-Clause`, <https://github.com/motdotla/dotenv>, licence text 40
-- `dunder-proto@1.0.1`: `MIT`, <https://github.com/es-shims/dunder-proto>, licence text 41
-- `duplexer2@0.1.4`: `BSD-3-Clause`, <https://github.com/deoxxa/duplexer2>, licence text 42
-- `electron-updater@6.8.11`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 21
-- `env-paths@2.2.1`: `MIT`, <https://github.com/sindresorhus/env-paths>, licence text 43
-- `es-define-property@1.0.1`: `MIT`, <https://github.com/ljharb/es-define-property>, licence text 22
-- `es-errors@1.3.0`: `MIT`, <https://github.com/ljharb/es-errors>, licence text 22
-- `es-object-atoms@1.1.1`: `MIT`, <https://github.com/ljharb/es-object-atoms>, licence text 22
-- `es-set-tostringtag@2.1.0`: `MIT`, <https://github.com/es-shims/es-set-tostringtag>, licence text 44
-- `es6-error@4.1.1`: `MIT`, <https://github.com/bjyoungblood/es6-error>, licence text 45
-- `escape-string-regexp@4.0.0`: `MIT`, <https://github.com/sindresorhus/escape-string-regexp>, licence text 46
-- `estree-util-is-identifier-name@3.0.0`: `MIT`, <https://github.com/syntax-tree/estree-util-is-identifier-name>, licence text 47
-- `extend@3.0.2`: `MIT`, <https://github.com/justmoon/node-extend>, licence text 48
-- `ffmpeg-static@5.3.0`: `GPL-3.0-or-later`, <https://github.com/eugeneware/ffmpeg-static>, licence text 49, contains FFmpeg (see above)
-- `flatbuffers@25.9.23`: `Apache-2.0`, <https://github.com/google/flatbuffers>, licence text 5
-- `form-data@4.0.6`: `MIT`, <https://github.com/form-data/form-data>, licence text 50
-- `fs-extra@10.1.0`: `MIT`, <https://github.com/jprichardson/node-fs-extra>, licence text 51
-- `fs-extra@11.3.1`: `MIT`, <https://github.com/jprichardson/node-fs-extra>, licence text 52
-- `function-bind@1.1.2`: `MIT`, <https://github.com/Raynos/function-bind>, licence text 53
-- `get-intrinsic@1.3.0`: `MIT`, <https://github.com/ljharb/get-intrinsic>, licence text 54
-- `get-nonce@1.0.1`: `MIT`, <https://github.com/theKashey/get-nonce>, licence text 55
-- `get-proto@1.0.1`: `MIT`, <https://github.com/ljharb/get-proto>, licence text 56
-- `global-agent@3.0.0`: `BSD-3-Clause`, <https://github.com/gajus/global-agent>, licence text 57
-- `globalthis@1.0.4`: `MIT`, <https://github.com/ljharb/System.global>, licence text 58
-- `gopd@1.2.0`: `MIT`, <https://github.com/ljharb/gopd>, licence text 59
-- `graceful-fs@4.2.11`: `ISC`, <https://github.com/isaacs/node-graceful-fs>, licence text 60
+- `argparse@2.0.1`: `Python-2.0`, <https://github.com/nodeca/argparse>, licence text 14
+- `aria-hidden@1.2.6`: `MIT`, <https://github.com/theKashey/aria-hidden>, licence text 15
+- `asynckit@0.4.0`: `MIT`, <https://github.com/alexindigo/asynckit>, licence text 16
+- `bail@2.0.2`: `MIT`, <https://github.com/wooorm/bail>, licence text 17
+- `better-sqlite3@13.2.0`: `MIT`, <https://github.com/WiseLibs/better-sqlite3>, licence text 18, contains SQLite (see above)
+- `bluebird@3.7.2`: `MIT`, <https://github.com/petkaantonov/bluebird>, licence text 19
+- `boolean@3.2.0`: `MIT`, <https://github.com/thenativeweb/boolean>, licence text 20
+- `buffer-from@1.1.2`: `MIT`, <https://github.com/LinusU/buffer-from>, licence text 21
+- `builder-util-runtime@9.7.0`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 22
+- `call-bind-apply-helpers@1.0.2`: `MIT`, <https://github.com/ljharb/call-bind-apply-helpers>, licence text 23
+- `caseless@0.12.0`: `Apache-2.0`, <https://github.com/mikeal/caseless>, licence text 24
+- `ccount@2.0.1`: `MIT`, <https://github.com/wooorm/ccount>, licence text 17
+- `character-entities@2.0.2`: `MIT`, <https://github.com/wooorm/character-entities>, licence text 17
+- `character-entities-html4@2.1.0`: `MIT`, <https://github.com/wooorm/character-entities-html4>, licence text 17
+- `character-entities-legacy@3.0.0`: `MIT`, <https://github.com/wooorm/character-entities-legacy>, licence text 17
+- `character-reference-invalid@2.0.1`: `MIT`, <https://github.com/wooorm/character-reference-invalid>, licence text 17
+- `chownr@3.0.0`: `BlueOak-1.0.0`, <https://github.com/isaacs/chownr>, licence text 25
+- `class-variance-authority@0.7.1`: `Apache-2.0`, <https://github.com/joe-bell/cva>, licence text 26
+- `clsx@2.1.1`: `MIT`, <https://github.com/lukeed/clsx>, licence text 27
+- `combined-stream@1.0.8`: `MIT`, <https://github.com/felixge/node-combined-stream>, licence text 28
+- `comma-separated-tokens@2.0.3`: `MIT`, <https://github.com/wooorm/comma-separated-tokens>, licence text 29
+- `concat-stream@2.0.0`: `MIT`, <http://github.com/maxogden/concat-stream>, licence text 30
+- `core-util-is@1.0.2`: `MIT`, <https://github.com/isaacs/core-util-is>, licence text 31
+- `csstype@3.2.3`: `MIT`, <https://github.com/frenic/csstype>, licence text 32
+- `debug@4.4.3`: `MIT`, <https://github.com/debug-js/debug>, licence text 33
+- `decode-named-character-reference@1.3.0`: `MIT`, <https://github.com/wooorm/decode-named-character-reference>, licence text 34
+- `define-data-property@1.1.4`: `MIT`, <https://github.com/ljharb/define-data-property>, licence text 35
+- `define-properties@1.2.1`: `MIT`, <https://github.com/ljharb/define-properties>, licence text 36
+- `delayed-stream@1.0.0`: `MIT`, <https://github.com/felixge/node-delayed-stream>, licence text 28
+- `dequal@2.0.3`: `MIT`, <https://github.com/lukeed/dequal>, licence text 37
+- `detect-libc@2.1.2`: `Apache-2.0`, <https://github.com/lovell/detect-libc>, licence text 38
+- `detect-node@2.1.0`: `MIT`, <https://github.com/iliakan/detect-node>, licence text 39
+- `detect-node-es@1.1.0`: `MIT`, <https://github.com/thekashey/detect-node>, licence text 39
+- `devlop@1.1.0`: `MIT`, <https://github.com/wooorm/devlop>, licence text 40
+- `dotenv@18.0.10`: `BSD-2-Clause`, <https://github.com/motdotla/dotenv>, licence text 41
+- `dunder-proto@1.0.1`: `MIT`, <https://github.com/es-shims/dunder-proto>, licence text 42
+- `duplexer@0.1.2`: `MIT`, <https://github.com/Raynos/duplexer>, licence text 43
+- `duplexer2@0.1.4`: `BSD-3-Clause`, <https://github.com/deoxxa/duplexer2>, licence text 44
+- `electron-updater@6.8.11`: `MIT`, <https://github.com/electron-userland/electron-builder>, licence text 22
+- `env-paths@2.2.1`: `MIT`, <https://github.com/sindresorhus/env-paths>, licence text 45
+- `es-define-property@1.0.1`: `MIT`, <https://github.com/ljharb/es-define-property>, licence text 23
+- `es-errors@1.3.0`: `MIT`, <https://github.com/ljharb/es-errors>, licence text 23
+- `es-object-atoms@1.1.1`: `MIT`, <https://github.com/ljharb/es-object-atoms>, licence text 23
+- `es-set-tostringtag@2.1.0`: `MIT`, <https://github.com/es-shims/es-set-tostringtag>, licence text 46
+- `es6-error@4.1.1`: `MIT`, <https://github.com/bjyoungblood/es6-error>, licence text 47
+- `escape-string-regexp@4.0.0`: `MIT`, <https://github.com/sindresorhus/escape-string-regexp>, licence text 48
+- `estree-util-is-identifier-name@3.0.0`: `MIT`, <https://github.com/syntax-tree/estree-util-is-identifier-name>, licence text 49
+- `event-stream@4.0.1`: `MIT`, <https://github.com/dominictarr/event-stream>, licence text 50
+- `extend@3.0.2`: `MIT`, <https://github.com/justmoon/node-extend>, licence text 51
+- `ffmpeg-static@5.3.0`: `GPL-3.0-or-later`, <https://github.com/eugeneware/ffmpeg-static>, licence text 52, contains FFmpeg (see above)
+- `flatbuffers@25.9.23`: `Apache-2.0`, <https://github.com/google/flatbuffers>, licence text 6
+- `form-data@4.0.6`: `MIT`, <https://github.com/form-data/form-data>, licence text 53
+- `from@0.1.7`: `MIT`, <https://github.com/dominictarr/from>, licence text 54
+- `fs-extra@10.1.0`: `MIT`, <https://github.com/jprichardson/node-fs-extra>, licence text 55
+- `fs-extra@11.3.1`: `MIT`, <https://github.com/jprichardson/node-fs-extra>, licence text 56
+- `function-bind@1.1.2`: `MIT`, <https://github.com/Raynos/function-bind>, licence text 57
+- `get-intrinsic@1.3.0`: `MIT`, <https://github.com/ljharb/get-intrinsic>, licence text 58
+- `get-nonce@1.0.1`: `MIT`, <https://github.com/theKashey/get-nonce>, licence text 59
+- `get-proto@1.0.1`: `MIT`, <https://github.com/ljharb/get-proto>, licence text 60
+- `global-agent@3.0.0`: `BSD-3-Clause`, <https://github.com/gajus/global-agent>, licence text 61
+- `globalthis@1.0.4`: `MIT`, <https://github.com/ljharb/System.global>, licence text 62
+- `gopd@1.2.0`: `MIT`, <https://github.com/ljharb/gopd>, licence text 63
+- `graceful-fs@4.2.11`: `ISC`, <https://github.com/isaacs/node-graceful-fs>, licence text 64
 - `guid-typescript@1.0.9`: `ISC`, by nicolas, <https://github.com/NicolasDeveloper/guid-typescript>, no licence file in the package
-- `has-property-descriptors@1.0.2`: `MIT`, <https://github.com/inspect-js/has-property-descriptors>, licence text 61
-- `has-symbols@1.1.0`: `MIT`, <https://github.com/inspect-js/has-symbols>, licence text 62
-- `has-tostringtag@1.0.2`: `MIT`, <https://github.com/inspect-js/has-tostringtag>, licence text 63
-- `hasown@2.0.4`: `MIT`, <https://github.com/inspect-js/hasOwn>, licence text 64
-- `hast-util-to-jsx-runtime@2.3.6`: `MIT`, <https://github.com/syntax-tree/hast-util-to-jsx-runtime>, licence text 33
-- `hast-util-whitespace@3.0.0`: `MIT`, <https://github.com/syntax-tree/hast-util-whitespace>, licence text 28
-- `html-url-attributes@3.0.1`: `MIT`, <https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes>, licence text 65
-- `http-response-object@3.0.2`: `MIT`, <https://github.com/ForbesLindesay/http-response-object>, licence text 66
+- `has-property-descriptors@1.0.2`: `MIT`, <https://github.com/inspect-js/has-property-descriptors>, licence text 65
+- `has-symbols@1.1.0`: `MIT`, <https://github.com/inspect-js/has-symbols>, licence text 66
+- `has-tostringtag@1.0.2`: `MIT`, <https://github.com/inspect-js/has-tostringtag>, licence text 67
+- `hasown@2.0.4`: `MIT`, <https://github.com/inspect-js/hasOwn>, licence text 68
+- `hast-util-to-jsx-runtime@2.3.6`: `MIT`, <https://github.com/syntax-tree/hast-util-to-jsx-runtime>, licence text 34
+- `hast-util-whitespace@3.0.0`: `MIT`, <https://github.com/syntax-tree/hast-util-whitespace>, licence text 29
+- `hexy@0.4.0`: `MIT`, <https://github.com/a2800276/hexy.js>, licence text 69
+- `html-url-attributes@3.0.1`: `MIT`, <https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes>, licence text 70
+- `http-response-object@3.0.2`: `MIT`, <https://github.com/ForbesLindesay/http-response-object>, licence text 71
 - `https-proxy-agent@5.0.1`: `MIT`, by Nathan Rajlich, <https://github.com/TooTallNate/node-https-proxy-agent>, no licence file in the package
-- `inherits@2.0.4`: `ISC`, <https://github.com/isaacs/inherits>, licence text 67
-- `inline-style-parser@0.2.7`: `MIT`, <https://github.com/remarkablemark/inline-style-parser>, licence text 68
-- `is-alphabetical@2.0.1`: `MIT`, <https://github.com/wooorm/is-alphabetical>, licence text 28
-- `is-alphanumerical@2.0.1`: `MIT`, <https://github.com/wooorm/is-alphanumerical>, licence text 28
-- `is-decimal@2.0.1`: `MIT`, <https://github.com/wooorm/is-decimal>, licence text 28
-- `is-hexadecimal@2.0.1`: `MIT`, <https://github.com/wooorm/is-hexadecimal>, licence text 28
-- `is-plain-obj@4.1.0`: `MIT`, <https://github.com/sindresorhus/is-plain-obj>, licence text 46
+- `inherits@2.0.4`: `ISC`, <https://github.com/isaacs/inherits>, licence text 72
+- `inline-style-parser@0.2.7`: `MIT`, <https://github.com/remarkablemark/inline-style-parser>, licence text 73
+- `is-alphabetical@2.0.1`: `MIT`, <https://github.com/wooorm/is-alphabetical>, licence text 29
+- `is-alphanumerical@2.0.1`: `MIT`, <https://github.com/wooorm/is-alphanumerical>, licence text 29
+- `is-decimal@2.0.1`: `MIT`, <https://github.com/wooorm/is-decimal>, licence text 29
+- `is-hexadecimal@2.0.1`: `MIT`, <https://github.com/wooorm/is-hexadecimal>, licence text 29
+- `is-plain-obj@4.1.0`: `MIT`, <https://github.com/sindresorhus/is-plain-obj>, licence text 48
 - `isarray@1.0.0`: `MIT`, by Julian Gruber, <https://github.com/juliangruber/isarray>, no licence file in the package
-- `js-yaml@4.3.2`: `MIT`, <https://github.com/nodeca/js-yaml>, licence text 69
-- `json-stringify-safe@5.0.1`: `ISC`, <https://github.com/isaacs/json-stringify-safe>, licence text 8
-- `jsonfile@6.2.0`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 70
-- `jsonfile@6.2.1`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 70
-- `kokoro-js@1.2.1`: `Apache-2.0`, <https://github.com/hexgrad/kokoro>, licence text 71
+- `js-yaml@4.3.2`: `MIT`, <https://github.com/nodeca/js-yaml>, licence text 74
+- `json-stringify-safe@5.0.1`: `ISC`, <https://github.com/isaacs/json-stringify-safe>, licence text 9
+- `jsonfile@6.2.0`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 75
+- `jsonfile@6.2.1`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 75
+- `kokoro-js@1.2.1`: `Apache-2.0`, <https://github.com/hexgrad/kokoro>, licence text 76
 - `lazy-val@1.0.5`: `MIT`, by Vladimir Krivosheev, <https://github.com/develar/lazy-val>, no licence file in the package
-- `lodash.escaperegexp@4.1.2`: `MIT`, <https://github.com/lodash/lodash>, licence text 72
-- `lodash.isequal@4.5.0`: `MIT`, <https://github.com/lodash/lodash>, licence text 73
-- `long@5.3.2`: `Apache-2.0`, <https://github.com/dcodeIO/long.js>, licence text 5
-- `longest-streak@3.1.0`: `MIT`, <https://github.com/wooorm/longest-streak>, licence text 74
-- `lucide-react@1.87.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 75
-- `matcher@3.0.0`: `MIT`, <https://github.com/sindresorhus/matcher>, licence text 46
-- `math-intrinsics@1.1.0`: `MIT`, <https://github.com/es-shims/math-intrinsics>, licence text 41
-- `mdast-util-from-markdown@2.0.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-from-markdown>, licence text 33
-- `mdast-util-mdx-expression@2.0.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdx-expression>, licence text 47
-- `mdast-util-mdx-jsx@3.2.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdx-jsx>, licence text 47
-- `mdast-util-mdxjs-esm@2.0.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdxjs-esm>, licence text 47
-- `mdast-util-phrasing@4.1.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-phrasing>, licence text 76
-- `mdast-util-to-hast@13.2.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-hast>, licence text 28
-- `mdast-util-to-markdown@2.1.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-markdown>, licence text 33
-- `mdast-util-to-string@4.0.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-string>, licence text 16
-- `micromark@4.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark>, licence text 33
-- `micromark-core-commonmark@2.0.3`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark>, licence text 33
-- `micromark-factory-destination@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination>, licence text 33
-- `micromark-factory-label@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label>, licence text 33
-- `micromark-factory-space@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space>, licence text 33
-- `micromark-factory-title@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title>, licence text 33
-- `micromark-factory-whitespace@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace>, licence text 33
-- `micromark-util-character@2.1.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-character>, licence text 33
-- `micromark-util-chunked@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked>, licence text 33
-- `micromark-util-classify-character@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character>, licence text 33
-- `micromark-util-combine-extensions@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions>, licence text 33
-- `micromark-util-decode-numeric-character-reference@2.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference>, licence text 33
-- `micromark-util-decode-string@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string>, licence text 33
-- `micromark-util-encode@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode>, licence text 33
-- `micromark-util-html-tag-name@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name>, licence text 33
-- `micromark-util-normalize-identifier@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier>, licence text 33
-- `micromark-util-resolve-all@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all>, licence text 33
-- `micromark-util-sanitize-uri@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri>, licence text 33
-- `micromark-util-subtokenize@2.1.0`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize>, licence text 33
-- `micromark-util-symbol@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol>, licence text 33
-- `micromark-util-types@2.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-types>, licence text 33
-- `mime-db@1.52.0`: `MIT`, <https://github.com/jshttp/mime-db>, licence text 77
-- `mime-types@2.1.35`: `MIT`, <https://github.com/jshttp/mime-types>, licence text 78
-- `minipass@7.1.2`: `ISC`, <https://github.com/isaacs/minipass>, licence text 79
-- `minizlib@3.1.0`: `MIT`, <https://github.com/isaacs/minizlib>, licence text 80
-- `ms@2.1.3`: `MIT`, <https://github.com/vercel/ms>, licence text 81
-- `node-addon-api@8.9.2`: `MIT`, <https://github.com/nodejs/node-addon-api>, licence text 82
-- `node-int64@0.4.0`: `MIT`, <https://github.com/broofa/node-int64>, licence text 83
-- `object-keys@1.1.1`: `MIT`, <https://github.com/ljharb/object-keys>, licence text 84
+- `lodash.escaperegexp@4.1.2`: `MIT`, <https://github.com/lodash/lodash>, licence text 77
+- `lodash.isequal@4.5.0`: `MIT`, <https://github.com/lodash/lodash>, licence text 78
+- `long@5.3.2`: `Apache-2.0`, <https://github.com/dcodeIO/long.js>, licence text 6
+- `longest-streak@3.1.0`: `MIT`, <https://github.com/wooorm/longest-streak>, licence text 79
+- `lucide-react@1.87.0`: `ISC`, <https://github.com/lucide-icons/lucide>, licence text 80
+- `map-stream@0.0.7`: `MIT`, <https://github.com/dominictarr/map-stream>, licence text 50
+- `matcher@3.0.0`: `MIT`, <https://github.com/sindresorhus/matcher>, licence text 48
+- `math-intrinsics@1.1.0`: `MIT`, <https://github.com/es-shims/math-intrinsics>, licence text 42
+- `mdast-util-from-markdown@2.0.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-from-markdown>, licence text 34
+- `mdast-util-mdx-expression@2.0.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdx-expression>, licence text 49
+- `mdast-util-mdx-jsx@3.2.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdx-jsx>, licence text 49
+- `mdast-util-mdxjs-esm@2.0.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-mdxjs-esm>, licence text 49
+- `mdast-util-phrasing@4.1.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-phrasing>, licence text 81
+- `mdast-util-to-hast@13.2.1`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-hast>, licence text 29
+- `mdast-util-to-markdown@2.1.2`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-markdown>, licence text 34
+- `mdast-util-to-string@4.0.0`: `MIT`, <https://github.com/syntax-tree/mdast-util-to-string>, licence text 17
+- `micromark@4.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark>, licence text 34
+- `micromark-core-commonmark@2.0.3`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark>, licence text 34
+- `micromark-factory-destination@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination>, licence text 34
+- `micromark-factory-label@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label>, licence text 34
+- `micromark-factory-space@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space>, licence text 34
+- `micromark-factory-title@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title>, licence text 34
+- `micromark-factory-whitespace@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace>, licence text 34
+- `micromark-util-character@2.1.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-character>, licence text 34
+- `micromark-util-chunked@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked>, licence text 34
+- `micromark-util-classify-character@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character>, licence text 34
+- `micromark-util-combine-extensions@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions>, licence text 34
+- `micromark-util-decode-numeric-character-reference@2.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference>, licence text 34
+- `micromark-util-decode-string@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string>, licence text 34
+- `micromark-util-encode@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode>, licence text 34
+- `micromark-util-html-tag-name@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name>, licence text 34
+- `micromark-util-normalize-identifier@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier>, licence text 34
+- `micromark-util-resolve-all@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all>, licence text 34
+- `micromark-util-sanitize-uri@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri>, licence text 34
+- `micromark-util-subtokenize@2.1.0`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize>, licence text 34
+- `micromark-util-symbol@2.0.1`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol>, licence text 34
+- `micromark-util-types@2.0.2`: `MIT`, <https://github.com/micromark/micromark/tree/main/packages/micromark-util-types>, licence text 34
+- `mime-db@1.52.0`: `MIT`, <https://github.com/jshttp/mime-db>, licence text 82
+- `mime-types@2.1.35`: `MIT`, <https://github.com/jshttp/mime-types>, licence text 83
+- `minimist@1.2.8`: `MIT`, <https://github.com/minimistjs/minimist>, licence text 4
+- `minipass@7.1.2`: `ISC`, <https://github.com/isaacs/minipass>, licence text 84
+- `minizlib@3.1.0`: `MIT`, <https://github.com/isaacs/minizlib>, licence text 85
+- `ms@2.1.3`: `MIT`, <https://github.com/vercel/ms>, licence text 86
+- `node-addon-api@8.9.2`: `MIT`, <https://github.com/nodejs/node-addon-api>, licence text 87
+- `node-int64@0.4.0`: `MIT`, <https://github.com/broofa/node-int64>, licence text 88
+- `object-keys@1.1.1`: `MIT`, <https://github.com/ljharb/object-keys>, licence text 89
 - `onnxruntime-common@1.21.0`: `MIT`, by fs-eire, <https://github.com/Microsoft/onnxruntime>, no licence file in the package
 - `onnxruntime-common@1.22.0-dev.20250409-89f8206ba4`: `MIT`, by fs-eire, <https://github.com/Microsoft/onnxruntime>, no licence file in the package
 - `onnxruntime-node@1.21.0`: `MIT`, by fs-eire, <https://github.com/Microsoft/onnxruntime>, no licence file in the package, contains Microsoft Visual C++ runtime, ONNX Runtime, DirectML (see above)
 - `onnxruntime-web@1.22.0-dev.20250409-89f8206ba4`: `MIT`, by fs-eire, <https://github.com/Microsoft/onnxruntime>, no licence file in the package, contains ONNX Runtime (see above)
-- `parse-cache-control@1.0.1`: `BSD`, <https://github.com/roryf/parse-cache-control>, licence text 85
-- `parse-entities@4.0.2`: `MIT`, <https://github.com/wooorm/parse-entities>, licence text 86
-- `phonemizer@1.2.1`: `Apache-2.0`, <https://github.com/xenova/phonemizer.js>, licence text 71, contains eSpeak NG (see above)
-- `platform@1.3.6`: `MIT`, <https://github.com/bestiejs/platform.js>, licence text 87
-- `process-nextick-args@2.0.1`: `MIT`, <https://github.com/calvinmetcalf/process-nextick-args>, licence text 88
-- `progress@2.0.3`: `MIT`, <https://github.com/visionmedia/node-progress>, licence text 89
-- `property-information@7.1.0`: `MIT`, <https://github.com/wooorm/property-information>, licence text 86
-- `protobufjs@7.6.6`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 90
-- `react@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
-- `react-dom@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 91
-- `react-markdown@10.1.0`: `MIT`, <https://github.com/remarkjs/react-markdown>, licence text 92
-- `react-remove-scroll@2.7.2`: `MIT`, <https://github.com/theKashey/react-remove-scroll>, licence text 14
+- `parse-cache-control@1.0.1`: `BSD`, <https://github.com/roryf/parse-cache-control>, licence text 90
+- `parse-entities@4.0.2`: `MIT`, <https://github.com/wooorm/parse-entities>, licence text 91
+- `pause-stream@0.0.11`: `no licence declared`, <https://github.com/dominictarr/pause-stream>, licence text 92
+- `phonemizer@1.2.1`: `Apache-2.0`, <https://github.com/xenova/phonemizer.js>, licence text 76, contains eSpeak NG (see above)
+- `platform@1.3.6`: `MIT`, <https://github.com/bestiejs/platform.js>, licence text 93
+- `process-nextick-args@2.0.1`: `MIT`, <https://github.com/calvinmetcalf/process-nextick-args>, licence text 94
+- `progress@2.0.3`: `MIT`, <https://github.com/visionmedia/node-progress>, licence text 95
+- `property-information@7.1.0`: `MIT`, <https://github.com/wooorm/property-information>, licence text 91
+- `protobufjs@7.6.6`: `BSD-3-Clause`, <https://github.com/protobufjs/protobuf.js>, licence text 96
+- `react@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 97
+- `react-dom@19.3.1`: `MIT`, <https://github.com/react/react>, licence text 97
+- `react-markdown@10.1.0`: `MIT`, <https://github.com/remarkjs/react-markdown>, licence text 98
+- `react-remove-scroll@2.7.2`: `MIT`, <https://github.com/theKashey/react-remove-scroll>, licence text 15
 - `react-remove-scroll-bar@2.3.8`: `MIT`, by Anton Korzunov, <https://github.com/theKashey/react-remove-scroll-bar>, no licence file in the package
-- `react-style-singleton@2.2.3`: `MIT`, <https://github.com/theKashey/react-style-singleton>, licence text 14
-- `readable-stream@2.3.8`: `MIT`, <https://github.com/nodejs/readable-stream>, licence text 93
-- `readable-stream@3.6.2`: `MIT`, <https://github.com/nodejs/readable-stream>, licence text 93
-- `remark-parse@11.0.0`: `MIT`, <https://github.com/remarkjs/remark/tree/main/packages/remark-parse>, licence text 94
-- `remark-rehype@11.1.2`: `MIT`, <https://github.com/remarkjs/remark-rehype>, licence text 33
-- `roarr@2.15.4`: `BSD-3-Clause`, <https://github.com/gajus/roarr>, licence text 57
-- `safe-buffer@5.1.2`: `MIT`, <https://github.com/feross/safe-buffer>, licence text 95
-- `safe-buffer@5.2.1`: `MIT`, <https://github.com/feross/safe-buffer>, licence text 95
-- `sax@1.4.4`: `BlueOak-1.0.0`, <https://github.com/isaacs/sax-js>, licence text 96
-- `scheduler@0.28.0`: `MIT`, <https://github.com/react/react>, licence text 91
-- `semver@7.7.3`: `ISC`, <https://github.com/npm/node-semver>, licence text 8
-- `semver@7.8.6`: `ISC`, <https://github.com/npm/node-semver>, licence text 8
-- `semver-compare@1.0.0`: `MIT`, <https://github.com/substack/semver-compare>, licence text 97
-- `serialize-error@7.0.1`: `MIT`, <https://github.com/sindresorhus/serialize-error>, licence text 46
-- `sharp@0.35.6`: `Apache-2.0`, <https://github.com/lovell/sharp>, licence text 7
+- `react-style-singleton@2.2.3`: `MIT`, <https://github.com/theKashey/react-style-singleton>, licence text 15
+- `readable-stream@2.3.8`: `MIT`, <https://github.com/nodejs/readable-stream>, licence text 99
+- `readable-stream@3.6.2`: `MIT`, <https://github.com/nodejs/readable-stream>, licence text 99
+- `remark-parse@11.0.0`: `MIT`, <https://github.com/remarkjs/remark/tree/main/packages/remark-parse>, licence text 100
+- `remark-rehype@11.1.2`: `MIT`, <https://github.com/remarkjs/remark-rehype>, licence text 34
+- `roarr@2.15.4`: `BSD-3-Clause`, <https://github.com/gajus/roarr>, licence text 61
+- `safe-buffer@5.1.2`: `MIT`, <https://github.com/feross/safe-buffer>, licence text 101
+- `safe-buffer@5.2.1`: `MIT`, <https://github.com/feross/safe-buffer>, licence text 101
+- `sax@1.4.4`: `BlueOak-1.0.0`, <https://github.com/isaacs/sax-js>, licence text 102
+- `scheduler@0.28.0`: `MIT`, <https://github.com/react/react>, licence text 97
+- `semver@7.7.3`: `ISC`, <https://github.com/npm/node-semver>, licence text 9
+- `semver@7.8.6`: `ISC`, <https://github.com/npm/node-semver>, licence text 9
+- `semver-compare@1.0.0`: `MIT`, <https://github.com/substack/semver-compare>, licence text 4
+- `serialize-error@7.0.1`: `MIT`, <https://github.com/sindresorhus/serialize-error>, licence text 48
+- `sharp@0.35.6`: `Apache-2.0`, <https://github.com/lovell/sharp>, licence text 8
 - `sherpa-onnx-node@1.13.8`: `Apache-2.0`, by The next-gen Kaldi team, <https://github.com/csukuangfj/sherpa-onnx>, no licence file in the package, contains sherpa-onnx (see above)
 - `sherpa-onnx-win-x64@1.13.8`: `Apache-2.0`, by The next-gen Kaldi team, <https://github.com/csukuangfj/sherpa-onnx>, no licence file in the package, contains JSON for Modern C++ (nlohmann/json), sherpa-onnx, kaldi-native-fbank, kaldi-decoder, OpenFst, simple-sentencepiece, piper-phonemize, fastcluster (hclust-cpp), eSpeak NG, ONNX Runtime (see above)
-- `space-separated-tokens@2.0.2`: `MIT`, <https://github.com/wooorm/space-separated-tokens>, licence text 28
-- `sprintf-js@1.1.3`: `BSD-3-Clause`, <https://github.com/alexei/sprintf.js>, licence text 98
-- `string_decoder@1.1.1`: `MIT`, <https://github.com/nodejs/string_decoder>, licence text 93
-- `string_decoder@1.3.0`: `MIT`, <https://github.com/nodejs/string_decoder>, licence text 93
-- `stringify-entities@4.0.4`: `MIT`, <https://github.com/wooorm/stringify-entities>, licence text 74
-- `style-to-js@1.1.21`: `MIT`, <https://github.com/remarkablemark/style-to-js>, licence text 99
-- `style-to-object@1.0.14`: `MIT`, <https://github.com/remarkablemark/style-to-object>, licence text 100
-- `tailwind-merge@3.7.3`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 101
-- `tar@7.5.24`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 96
-- `tiny-typed-emitter@2.1.0`: `MIT`, <https://github.com/binier/tiny-typed-emitter>, licence text 102
-- `tinyld@1.3.4`: `MIT`, <https://github.com/komodojp/tinyld>, licence text 103
-- `trim-lines@3.0.1`: `MIT`, <https://github.com/wooorm/trim-lines>, licence text 74
-- `trough@2.2.0`: `MIT`, <https://github.com/wooorm/trough>, licence text 104
-- `tslib@2.8.1`: `0BSD`, <https://github.com/Microsoft/tslib>, licence text 105
-- `type-fest@0.13.1`: `(MIT OR CC0-1.0)`, <https://github.com/sindresorhus/type-fest>, licence text 106
-- `typedarray@0.0.6`: `MIT`, <https://github.com/substack/typedarray>, licence text 107
-- `undici-types@6.21.0`: `MIT`, <https://github.com/nodejs/undici>, licence text 108
-- `unified@11.0.5`: `MIT`, <https://github.com/unifiedjs/unified>, licence text 109
-- `unist-util-is@6.0.1`: `MIT`, <https://github.com/syntax-tree/unist-util-is>, licence text 110
-- `unist-util-position@5.0.0`: `MIT`, <https://github.com/syntax-tree/unist-util-position>, licence text 16
-- `unist-util-stringify-position@4.0.0`: `MIT`, <https://github.com/syntax-tree/unist-util-stringify-position>, licence text 28
-- `unist-util-visit@5.1.0`: `MIT`, <https://github.com/syntax-tree/unist-util-visit>, licence text 16
-- `unist-util-visit-parents@6.0.2`: `MIT`, <https://github.com/syntax-tree/unist-util-visit-parents>, licence text 28
-- `universalify@2.0.1`: `MIT`, <https://github.com/RyanZim/universalify>, licence text 111
-- `unzipper@0.12.5`: `MIT`, <https://github.com/ZJONSSON/node-unzipper>, licence text 112
-- `use-callback-ref@1.3.3`: `MIT`, <https://github.com/theKashey/use-callback-ref/>, licence text 14
-- `use-sidecar@1.1.3`: `MIT`, <https://github.com/theKashey/use-sidecar>, licence text 14
-- `util-deprecate@1.0.2`: `MIT`, <https://github.com/TooTallNate/util-deprecate>, licence text 113
-- `vfile@6.0.3`: `MIT`, <https://github.com/vfile/vfile>, licence text 109
-- `vfile-message@4.0.3`: `MIT`, <https://github.com/vfile/vfile-message>, licence text 33
-- `yallist@5.0.0`: `BlueOak-1.0.0`, <https://github.com/isaacs/yallist>, licence text 24
-- `zwitch@2.0.4`: `MIT`, <https://github.com/wooorm/zwitch>, licence text 28
+- `space-separated-tokens@2.0.2`: `MIT`, <https://github.com/wooorm/space-separated-tokens>, licence text 29
+- `split@1.0.1`: `MIT`, <https://github.com/dominictarr/split>, licence text 103
+- `sprintf-js@1.1.3`: `BSD-3-Clause`, <https://github.com/alexei/sprintf.js>, licence text 104
+- `stream-combiner@0.2.2`: `MIT`, <https://github.com/dominictarr/stream-combiner>, licence text 105
+- `string_decoder@1.1.1`: `MIT`, <https://github.com/nodejs/string_decoder>, licence text 99
+- `string_decoder@1.3.0`: `MIT`, <https://github.com/nodejs/string_decoder>, licence text 99
+- `stringify-entities@4.0.4`: `MIT`, <https://github.com/wooorm/stringify-entities>, licence text 79
+- `style-to-js@1.1.21`: `MIT`, <https://github.com/remarkablemark/style-to-js>, licence text 106
+- `style-to-object@1.0.14`: `MIT`, <https://github.com/remarkablemark/style-to-object>, licence text 107
+- `tailwind-merge@3.7.3`: `MIT`, <https://github.com/dcastil/tailwind-merge>, licence text 108
+- `tar@7.5.24`: `BlueOak-1.0.0`, <https://github.com/isaacs/node-tar>, licence text 102
+- `through@2.3.8`: `MIT`, <https://github.com/dominictarr/through>, licence text 54
+- `tiny-typed-emitter@2.1.0`: `MIT`, <https://github.com/binier/tiny-typed-emitter>, licence text 109
+- `tinyld@1.3.4`: `MIT`, <https://github.com/komodojp/tinyld>, licence text 110
+- `trim-lines@3.0.1`: `MIT`, <https://github.com/wooorm/trim-lines>, licence text 79
+- `trough@2.2.0`: `MIT`, <https://github.com/wooorm/trough>, licence text 111
+- `tslib@2.8.1`: `0BSD`, <https://github.com/Microsoft/tslib>, licence text 112
+- `type-fest@0.13.1`: `(MIT OR CC0-1.0)`, <https://github.com/sindresorhus/type-fest>, licence text 113
+- `typedarray@0.0.6`: `MIT`, <https://github.com/substack/typedarray>, licence text 114
+- `undici-types@6.21.0`: `MIT`, <https://github.com/nodejs/undici>, licence text 115
+- `unified@11.0.5`: `MIT`, <https://github.com/unifiedjs/unified>, licence text 116
+- `unist-util-is@6.0.1`: `MIT`, <https://github.com/syntax-tree/unist-util-is>, licence text 117
+- `unist-util-position@5.0.0`: `MIT`, <https://github.com/syntax-tree/unist-util-position>, licence text 17
+- `unist-util-stringify-position@4.0.0`: `MIT`, <https://github.com/syntax-tree/unist-util-stringify-position>, licence text 29
+- `unist-util-visit@5.1.0`: `MIT`, <https://github.com/syntax-tree/unist-util-visit>, licence text 17
+- `unist-util-visit-parents@6.0.2`: `MIT`, <https://github.com/syntax-tree/unist-util-visit-parents>, licence text 29
+- `universalify@2.0.1`: `MIT`, <https://github.com/RyanZim/universalify>, licence text 118
+- `unzipper@0.12.5`: `MIT`, <https://github.com/ZJONSSON/node-unzipper>, licence text 119
+- `use-callback-ref@1.3.3`: `MIT`, <https://github.com/theKashey/use-callback-ref/>, licence text 15
+- `use-sidecar@1.1.3`: `MIT`, <https://github.com/theKashey/use-sidecar>, licence text 15
+- `util-deprecate@1.0.2`: `MIT`, <https://github.com/TooTallNate/util-deprecate>, licence text 120
+- `vfile@6.0.3`: `MIT`, <https://github.com/vfile/vfile>, licence text 116
+- `vfile-message@4.0.3`: `MIT`, <https://github.com/vfile/vfile-message>, licence text 34
+- `xml2js@0.6.2`: `MIT`, <https://github.com/Leonidas-from-XIV/node-xml2js>, licence text 121
+- `xmlbuilder@11.0.1`: `MIT`, <https://github.com/oozcitak/xmlbuilder-js>, licence text 122
+- `yallist@5.0.0`: `BlueOak-1.0.0`, <https://github.com/isaacs/yallist>, licence text 25
+- `zwitch@2.0.4`: `MIT`, <https://github.com/wooorm/zwitch>, licence text 29
 
 ### Licence texts of npm packages
 
@@ -1269,6 +1282,31 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### Licence text 4
 
+Used by `@homebridge/dbus-native@0.7.9`, `minimist@1.2.8`, `semver-compare@1.0.0`.
+
+```text
+This software is released under the MIT license:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 5
+
 Used by `@huggingface/jinja@0.5.9`.
 
 ```text
@@ -1295,13 +1333,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 5
+#### Licence text 6
 
 Used by `@huggingface/transformers@3.8.1`, `flatbuffers@25.9.23`, `long@5.3.2`.
 
 The same as Apache License 2.0, under "Full licence texts".
 
-#### Licence text 6
+#### Licence text 7
 
 Used by `@img/colour@1.1.0`.
 
@@ -1390,7 +1428,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 7
+#### Licence text 8
 
 Used by `@img/sharp-wasm32@0.35.6`, `@img/sharp-win32-x64@0.35.6`, `sharp@0.35.6`.
 
@@ -1588,7 +1626,7 @@ third-party archives.
    limitations under the License.
 ```
 
-#### Licence text 8
+#### Licence text 9
 
 Used by `@isaacs/fs-minipass@4.0.1`, `json-stringify-safe@5.0.1`, `semver@7.7.3`, `semver@7.8.6`.
 
@@ -1610,7 +1648,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 9
+#### Licence text 10
 
 Used by `@protobufjs/aspromise@1.1.2`, `@protobufjs/base64@1.1.2`, `@protobufjs/codegen@2.0.5`, `@protobufjs/eventemitter@1.1.1`, `@protobufjs/fetch@1.1.1`, `@protobufjs/float@1.0.2`, `@protobufjs/path@1.1.2`, `@protobufjs/pool@1.1.0`, `@protobufjs/utf8@1.1.2`.
 
@@ -1643,7 +1681,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Licence text 10
+#### Licence text 11
 
 Used by `@radix-ui/number@1.1.3`, `@radix-ui/primitive@1.2.0`, `@radix-ui/react-arrow@1.1.17`, `@radix-ui/react-collection@1.2.0`, `@radix-ui/react-compose-refs@1.1.5`, `@radix-ui/react-context@1.3.0`, `@radix-ui/react-dialog@1.3.1`, `@radix-ui/react-direction@1.2.0`, `@radix-ui/react-dismissable-layer@1.2.1`, `@radix-ui/react-dropdown-menu@2.2.1`, `@radix-ui/react-focus-guards@1.2.0`, `@radix-ui/react-focus-scope@1.3.1`, `@radix-ui/react-id@1.1.4`, `@radix-ui/react-label@2.1.17`, `@radix-ui/react-menu@2.2.1`, `@radix-ui/react-popper@1.4.0`, `@radix-ui/react-portal@1.2.0`, `@radix-ui/react-presence@1.1.11`, `@radix-ui/react-primitive@2.2.0`, `@radix-ui/react-progress@1.2.1`, `@radix-ui/react-roving-focus@1.2.1`, `@radix-ui/react-select@2.4.1`, `@radix-ui/react-slot@1.5.0`, `@radix-ui/react-tabs@1.2.1`, `@radix-ui/react-use-callback-ref@1.1.5`, `@radix-ui/react-use-controllable-state@1.3.0`, `@radix-ui/react-use-effect-event@0.0.5`, `@radix-ui/react-use-is-hydrated@0.1.3`, `@radix-ui/react-use-layout-effect@1.1.4`, `@radix-ui/react-use-rect@1.1.4`, `@radix-ui/react-use-size@1.1.5`, `@radix-ui/react-visually-hidden@1.2.13`, `@radix-ui/rect@1.1.3`.
 
@@ -1671,7 +1709,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 11
+#### Licence text 12
 
 Used by `@types/debug@4.1.12`, `@types/estree@1.0.8`, `@types/estree-jsx@1.0.5`, `@types/hast@3.0.4`, `@types/mdast@4.0.4`, `@types/ms@2.1.0`, `@types/node@10.17.60`, `@types/node@22.19.7`, `@types/react@19.3.3`, `@types/react-dom@19.3.0`, `@types/unist@2.0.11`, `@types/unist@3.0.3`.
 
@@ -1699,7 +1737,7 @@ Used by `@types/debug@4.1.12`, `@types/estree@1.0.8`, `@types/estree-jsx@1.0.5`,
     SOFTWARE
 ```
 
-#### Licence text 12
+#### Licence text 13
 
 Used by `@ungap/structured-clone@1.3.0`.
 
@@ -1721,7 +1759,7 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 13
+#### Licence text 14
 
 Used by `argparse@2.0.1`.
 
@@ -1982,7 +2020,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 14
+#### Licence text 15
 
 Used by `aria-hidden@1.2.6`, `react-remove-scroll@2.7.2`, `react-style-singleton@2.2.3`, `use-callback-ref@1.3.3`, `use-sidecar@1.1.3`.
 
@@ -2010,7 +2048,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 15
+#### Licence text 16
 
 Used by `asynckit@0.4.0`.
 
@@ -2038,7 +2076,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 16
+#### Licence text 17
 
 Used by `bail@2.0.2`, `ccount@2.0.1`, `character-entities@2.0.2`, `character-entities-html4@2.1.0`, `character-entities-legacy@3.0.0`, `character-reference-invalid@2.0.1`, `mdast-util-to-string@4.0.0`, `unist-util-position@5.0.0`, `unist-util-visit@5.1.0`.
 
@@ -2067,7 +2105,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 17
+#### Licence text 18
 
 Used by `better-sqlite3@13.2.0`.
 
@@ -2095,7 +2133,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 18
+#### Licence text 19
 
 Used by `bluebird@3.7.2`.
 
@@ -2123,7 +2161,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 19
+#### Licence text 20
 
 Used by `boolean@3.2.0`.
 
@@ -2159,7 +2197,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 }
 ```
 
-#### Licence text 20
+#### Licence text 21
 
 Used by `buffer-from@1.1.2`.
 
@@ -2187,7 +2225,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 21
+#### Licence text 22
 
 Used by `builder-util-runtime@9.7.0`, `electron-updater@6.8.11`.
 
@@ -2215,7 +2253,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 22
+#### Licence text 23
 
 Used by `call-bind-apply-helpers@1.0.2`, `es-define-property@1.0.1`, `es-errors@1.3.0`, `es-object-atoms@1.1.1`.
 
@@ -2243,7 +2281,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 23
+#### Licence text 24
 
 Used by `caseless@0.12.0`.
 
@@ -2278,7 +2316,7 @@ If the Work includes a "NOTICE" text file as part of its distribution, then any 
 END OF TERMS AND CONDITIONS
 ```
 
-#### Licence text 24
+#### Licence text 25
 
 Used by `chownr@3.0.0`, `yallist@5.0.0`.
 
@@ -2348,7 +2386,7 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-#### Licence text 25
+#### Licence text 26
 
 Used by `class-variance-authority@0.7.1`.
 
@@ -2545,7 +2583,7 @@ Used by `class-variance-authority@0.7.1`.
    limitations under the License.
 ```
 
-#### Licence text 26
+#### Licence text 27
 
 Used by `clsx@2.1.1`.
 
@@ -2561,7 +2599,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 27
+#### Licence text 28
 
 Used by `combined-stream@1.0.8`, `delayed-stream@1.0.0`.
 
@@ -2587,7 +2625,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 28
+#### Licence text 29
 
 Used by `comma-separated-tokens@2.0.3`, `hast-util-whitespace@3.0.0`, `is-alphabetical@2.0.1`, `is-alphanumerical@2.0.1`, `is-decimal@2.0.1`, `is-hexadecimal@2.0.1`, `mdast-util-to-hast@13.2.1`, `space-separated-tokens@2.0.2`, `unist-util-stringify-position@4.0.0`, `unist-util-visit-parents@6.0.2`, `zwitch@2.0.4`.
 
@@ -2616,7 +2654,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 29
+#### Licence text 30
 
 Used by `concat-stream@2.0.0`.
 
@@ -2647,7 +2685,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 30
+#### Licence text 31
 
 Used by `core-util-is@1.0.2`.
 
@@ -2673,7 +2711,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-#### Licence text 31
+#### Licence text 32
 
 Used by `csstype@3.2.3`.
 
@@ -2699,7 +2737,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 32
+#### Licence text 33
 
 Used by `debug@4.4.3`.
 
@@ -2725,7 +2763,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 33
+#### Licence text 34
 
 Used by `decode-named-character-reference@1.3.0`, `hast-util-to-jsx-runtime@2.3.6`, `mdast-util-from-markdown@2.0.2`, `mdast-util-to-markdown@2.1.2`, `micromark@4.0.2`, `micromark-core-commonmark@2.0.3`, `micromark-factory-destination@2.0.1`, `micromark-factory-label@2.0.1`, `micromark-factory-space@2.0.1`, `micromark-factory-title@2.0.1`, `micromark-factory-whitespace@2.0.1`, `micromark-util-character@2.1.1`, `micromark-util-chunked@2.0.1`, `micromark-util-classify-character@2.0.1`, `micromark-util-combine-extensions@2.0.1`, `micromark-util-decode-numeric-character-reference@2.0.2`, `micromark-util-decode-string@2.0.1`, `micromark-util-encode@2.0.1`, `micromark-util-html-tag-name@2.0.1`, `micromark-util-normalize-identifier@2.0.1`, `micromark-util-resolve-all@2.0.1`, `micromark-util-sanitize-uri@2.0.1`, `micromark-util-subtokenize@2.1.0`, `micromark-util-symbol@2.0.1`, `micromark-util-types@2.0.2`, `remark-rehype@11.1.2`, `vfile-message@4.0.3`.
 
@@ -2754,7 +2792,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 34
+#### Licence text 35
 
 Used by `define-data-property@1.1.4`.
 
@@ -2782,7 +2820,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 35
+#### Licence text 36
 
 Used by `define-properties@1.2.1`.
 
@@ -2810,7 +2848,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 36
+#### Licence text 37
 
 Used by `dequal@2.0.3`.
 
@@ -2838,7 +2876,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 37
+#### Licence text 38
 
 Used by `detect-libc@2.1.2`.
 
@@ -3046,7 +3084,7 @@ Used by `detect-libc@2.1.2`.
    limitations under the License.
 ```
 
-#### Licence text 38
+#### Licence text 39
 
 Used by `detect-node@2.1.0`, `detect-node-es@1.1.0`.
 
@@ -3074,7 +3112,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 39
+#### Licence text 40
 
 Used by `devlop@1.1.0`.
 
@@ -3103,7 +3141,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 40
+#### Licence text 41
 
 Used by `dotenv@18.0.10`.
 
@@ -3133,7 +3171,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Licence text 41
+#### Licence text 42
 
 Used by `dunder-proto@1.0.1`, `math-intrinsics@1.1.0`.
 
@@ -3161,7 +3199,33 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 42
+#### Licence text 43
+
+Used by `duplexer@0.1.2`.
+
+```text
+Copyright (c) 2012 Raynos.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+#### Licence text 44
 
 Used by `duplexer2@0.1.4`.
 
@@ -3194,7 +3258,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Licence text 43
+#### Licence text 45
 
 Used by `env-paths@2.2.1`.
 
@@ -3210,7 +3274,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 44
+#### Licence text 46
 
 Used by `es-set-tostringtag@2.1.0`.
 
@@ -3238,7 +3302,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 45
+#### Licence text 47
 
 Used by `es6-error@4.1.1`.
 
@@ -3266,7 +3330,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 46
+#### Licence text 48
 
 Used by `escape-string-regexp@4.0.0`, `is-plain-obj@4.1.0`, `matcher@3.0.0`, `serialize-error@7.0.1`.
 
@@ -3282,7 +3346,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 47
+#### Licence text 49
 
 Used by `estree-util-is-identifier-name@3.0.0`, `mdast-util-mdx-expression@2.0.1`, `mdast-util-mdx-jsx@3.2.0`, `mdast-util-mdxjs-esm@2.0.1`.
 
@@ -3311,7 +3375,38 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 48
+#### Licence text 50
+
+Used by `event-stream@4.0.1`, `map-stream@0.0.7`.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2011 Dominic Tarr
+
+Permission is hereby granted, free of charge,
+to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to
+deal in the Software without restriction, including
+without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom
+the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 51
 
 Used by `extend@3.0.2`.
 
@@ -3340,13 +3435,13 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 49
+#### Licence text 52
 
 Used by `ffmpeg-static@5.3.0`.
 
 The same as GNU General Public License v3.0, under "Full licence texts".
 
-#### Licence text 50
+#### Licence text 53
 
 Used by `form-data@4.0.6`.
 
@@ -3372,7 +3467,58 @@ Copyright (c) 2012 Felix Geisendörfer (felix@debuggable.com) and contributors
  THE SOFTWARE.
 ```
 
-#### Licence text 51
+#### Licence text 54
+
+Used by `from@0.1.7`, `through@2.3.8`.
+
+```text
+--- LICENSE.APACHE2 ---
+
+Apache License, Version 2.0
+
+Copyright (c) 2011 Dominic Tarr
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+--- LICENSE.MIT ---
+
+The MIT License
+
+Copyright (c) 2011 Dominic Tarr
+
+Permission is hereby granted, free of charge,
+to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to
+deal in the Software without restriction, including
+without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom
+the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 55
 
 Used by `fs-extra@10.1.0`.
 
@@ -3394,7 +3540,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 52
+#### Licence text 56
 
 Used by `fs-extra@11.3.1`.
 
@@ -3416,7 +3562,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 53
+#### Licence text 57
 
 Used by `function-bind@1.1.2`.
 
@@ -3442,7 +3588,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 54
+#### Licence text 58
 
 Used by `get-intrinsic@1.3.0`.
 
@@ -3470,7 +3616,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 55
+#### Licence text 59
 
 Used by `get-nonce@1.0.1`.
 
@@ -3498,7 +3644,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 56
+#### Licence text 60
 
 Used by `get-proto@1.0.1`.
 
@@ -3526,7 +3672,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 57
+#### Licence text 61
 
 Used by `global-agent@3.0.0`, `roarr@2.15.4`.
 
@@ -3557,7 +3703,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Licence text 58
+#### Licence text 62
 
 Used by `globalthis@1.0.4`.
 
@@ -3585,7 +3731,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 59
+#### Licence text 63
 
 Used by `gopd@1.2.0`.
 
@@ -3613,7 +3759,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 60
+#### Licence text 64
 
 Used by `graceful-fs@4.2.11`.
 
@@ -3635,7 +3781,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 61
+#### Licence text 65
 
 Used by `has-property-descriptors@1.0.2`.
 
@@ -3663,7 +3809,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 62
+#### Licence text 66
 
 Used by `has-symbols@1.1.0`.
 
@@ -3691,7 +3837,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 63
+#### Licence text 67
 
 Used by `has-tostringtag@1.0.2`.
 
@@ -3719,7 +3865,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 64
+#### Licence text 68
 
 Used by `hasown@2.0.4`.
 
@@ -3747,7 +3893,37 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 65
+#### Licence text 69
+
+Used by `hexy@0.4.0`.
+
+```text
+Copyright 2010, 2011 Tim Becker
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 70
 
 Used by `html-url-attributes@3.0.1`.
 
@@ -3775,7 +3951,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 66
+#### Licence text 71
 
 Used by `http-response-object@3.0.2`.
 
@@ -3801,7 +3977,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 67
+#### Licence text 72
 
 Used by `inherits@2.0.4`.
 
@@ -3823,7 +3999,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 68
+#### Licence text 73
 
 Used by `inline-style-parser@0.2.7`.
 
@@ -3839,7 +4015,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 69
+#### Licence text 74
 
 Used by `js-yaml@4.3.2`.
 
@@ -3867,7 +4043,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 70
+#### Licence text 75
 
 Used by `jsonfile@6.2.0`, `jsonfile@6.2.1`.
 
@@ -3889,7 +4065,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 71
+#### Licence text 76
 
 Used by `kokoro-js@1.2.1`, `phonemizer@1.2.1`.
 
@@ -4097,7 +4273,7 @@ Used by `kokoro-js@1.2.1`, `phonemizer@1.2.1`.
    limitations under the License.
 ```
 
-#### Licence text 72
+#### Licence text 77
 
 Used by `lodash.escaperegexp@4.1.2`.
 
@@ -4151,7 +4327,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-#### Licence text 73
+#### Licence text 78
 
 Used by `lodash.isequal@4.5.0`.
 
@@ -4205,7 +4381,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-#### Licence text 74
+#### Licence text 79
 
 Used by `longest-streak@3.1.0`, `stringify-entities@4.0.4`, `trim-lines@3.0.1`.
 
@@ -4234,7 +4410,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 75
+#### Licence text 80
 
 Used by `lucide-react@1.87.0`.
 
@@ -4284,7 +4460,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 76
+#### Licence text 81
 
 Used by `mdast-util-phrasing@4.1.0`.
 
@@ -4314,7 +4490,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 77
+#### Licence text 82
 
 Used by `mime-db@1.52.0`.
 
@@ -4344,7 +4520,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 78
+#### Licence text 83
 
 Used by `mime-types@2.1.35`.
 
@@ -4374,7 +4550,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 79
+#### Licence text 84
 
 Used by `minipass@7.1.2`.
 
@@ -4396,7 +4572,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 80
+#### Licence text 85
 
 Used by `minizlib@3.1.0`.
 
@@ -4429,7 +4605,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 ```
 
-#### Licence text 81
+#### Licence text 86
 
 Used by `ms@2.1.3`.
 
@@ -4457,7 +4633,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 82
+#### Licence text 87
 
 Used by `node-addon-api@8.9.2`.
 
@@ -4473,7 +4649,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 83
+#### Licence text 88
 
 Used by `node-int64@0.4.0`.
 
@@ -4499,7 +4675,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 84
+#### Licence text 89
 
 Used by `object-keys@1.1.1`.
 
@@ -4527,7 +4703,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 85
+#### Licence text 90
 
 Used by `parse-cache-control@1.0.1`.
 
@@ -4560,7 +4736,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                   *   *   *
 ```
 
-#### Licence text 86
+#### Licence text 91
 
 Used by `parse-entities@4.0.2`, `property-information@7.1.0`.
 
@@ -4589,7 +4765,245 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 87
+#### Licence text 92
+
+Used by `pause-stream@0.0.11`.
+
+```text
+Dual Licensed MIT and Apache 2
+
+The MIT License
+
+Copyright (c) 2013 Dominic Tarr
+
+Permission is hereby granted, free of charge,
+to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to
+deal in the Software without restriction, including
+without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom
+the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+    -----------------------------------------------------------------------
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright (c) 2013 Dominic Tarr
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+```
+
+#### Licence text 93
 
 Used by `platform@1.3.6`.
 
@@ -4617,7 +5031,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 88
+#### Licence text 94
 
 Used by `process-nextick-args@2.0.1`.
 
@@ -4643,7 +5057,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.**
 ```
 
-#### Licence text 89
+#### Licence text 95
 
 Used by `progress@2.0.3`.
 
@@ -4672,7 +5086,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 90
+#### Licence text 96
 
 Used by `protobufjs@7.6.6`.
 
@@ -4718,7 +5132,7 @@ standalone and requires a support library to be linked with it. This
 support library is itself covered by the above license.
 ```
 
-#### Licence text 91
+#### Licence text 97
 
 Used by `react@19.3.1`, `react-dom@19.3.1`, `scheduler@0.28.0`.
 
@@ -4746,7 +5160,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 92
+#### Licence text 98
 
 Used by `react-markdown@10.1.0`.
 
@@ -4774,7 +5188,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 93
+#### Licence text 99
 
 Used by `readable-stream@2.3.8`, `readable-stream@3.6.2`, `string_decoder@1.1.1`, `string_decoder@1.3.0`.
 
@@ -4828,7 +5242,7 @@ IN THE SOFTWARE.
 """
 ```
 
-#### Licence text 94
+#### Licence text 100
 
 Used by `remark-parse@11.0.0`.
 
@@ -4856,7 +5270,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 95
+#### Licence text 101
 
 Used by `safe-buffer@5.1.2`, `safe-buffer@5.2.1`.
 
@@ -4884,7 +5298,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 96
+#### Licence text 102
 
 Used by `sax@1.4.4`, `tar@7.5.24`.
 
@@ -4946,32 +5360,36 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-#### Licence text 97
+#### Licence text 103
 
-Used by `semver-compare@1.0.0`.
+Used by `split@1.0.1`.
 
 ```text
-This software is released under the MIT license:
+Copyright (c) 2011 Dominic Tarr
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
+Permission is hereby granted, free of charge,
+to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to
+deal in the Software without restriction, including
+without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom
+the Software is furnished to do so,
 subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 98
+#### Licence text 104
 
 Used by `sprintf-js@1.1.3`.
 
@@ -5002,7 +5420,36 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Licence text 99
+#### Licence text 105
+
+Used by `stream-combiner@0.2.2`.
+
+```text
+Copyright (c) 2012 'Dominic Tarr'
+
+Permission is hereby granted, free of charge,
+to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to
+deal in the Software without restriction, including
+without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom
+the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 106
 
 Used by `style-to-js@1.1.21`.
 
@@ -5031,7 +5478,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 100
+#### Licence text 107
 
 Used by `style-to-object@1.0.14`.
 
@@ -5060,7 +5507,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 101
+#### Licence text 108
 
 Used by `tailwind-merge@3.7.3`.
 
@@ -5088,7 +5535,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 102
+#### Licence text 109
 
 Used by `tiny-typed-emitter@2.1.0`.
 
@@ -5116,7 +5563,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 103
+#### Licence text 110
 
 Used by `tinyld@1.3.4`.
 
@@ -5144,7 +5591,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 104
+#### Licence text 111
 
 Used by `trough@2.2.0`.
 
@@ -5172,7 +5619,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 105
+#### Licence text 112
 
 Used by `tslib@2.8.1`.
 
@@ -5191,7 +5638,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### Licence text 106
+#### Licence text 113
 
 Used by `type-fest@0.13.1`.
 
@@ -5207,7 +5654,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 107
+#### Licence text 114
 
 Used by `typedarray@0.0.6`.
 
@@ -5249,7 +5696,7 @@ Used by `typedarray@0.0.6`.
 //  * Allows typed_array.get/set() as alias for subscripts (typed_array[])
 ```
 
-#### Licence text 108
+#### Licence text 115
 
 Used by `undici-types@6.21.0`.
 
@@ -5277,7 +5724,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### Licence text 109
+#### Licence text 116
 
 Used by `unified@11.0.5`, `vfile@6.0.3`.
 
@@ -5305,7 +5752,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### Licence text 110
+#### Licence text 117
 
 Used by `unist-util-is@6.0.1`.
 
@@ -5334,7 +5781,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 111
+#### Licence text 118
 
 Used by `universalify@2.0.1`.
 
@@ -5361,7 +5808,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-#### Licence text 112
+#### Licence text 119
 
 Used by `unzipper@0.12.5`.
 
@@ -5393,7 +5840,7 @@ Commits in this fork are (c) Ziggy Jonsson (ziggy.jonsson.nyc@gmail.com)
 and fall under same licence structure as the original repo (MIT)
 ```
 
-#### Licence text 113
+#### Licence text 120
 
 Used by `util-deprecate@1.0.2`.
 
@@ -5422,6 +5869,60 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### Licence text 121
+
+Used by `xml2js@0.6.2`.
+
+```text
+Copyright 2010, 2011, 2012, 2013. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+```
+
+#### Licence text 122
+
+Used by `xmlbuilder@11.0.1`.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2013 Ozgur Ozcitak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ## Full licence texts
