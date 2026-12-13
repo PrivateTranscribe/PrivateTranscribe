@@ -646,6 +646,9 @@ class HotkeyManager {
           onKey: (phase) => this._handleGnomeHoldKey(phase),
         });
         this.gnomeManager.setWantsHold(this.activationMode !== "tap");
+        // GNOME's hold window waits until the saved setup state is read: a
+        // mode change can bind the key before registerGnomeHotkey runs.
+        this.gnomeManager.setHoldDeferred(true);
         this.gnomeManager.setPressHandler((keyId) => getGnomeShortcutRegistry().dispatch(keyId));
 
         // GNOME runs the custom shortcut once per press, so the press skips the
@@ -698,6 +701,11 @@ class HotkeyManager {
             const hotkey =
               savedHotkey && savedHotkey.trim() !== "" ? savedHotkey : DEFAULT_DICTATION_HOTKEY;
             const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
+            // GNOME's dialog waits until setup has said it is coming.
+            const onboarded = await mainWindow.webContents.executeJavaScript(
+              `localStorage.getItem("onboardingCompleted") === "true"`
+            );
+            this.gnomeManager.setHoldDeferred?.(!onboarded);
             // Read here rather than waiting for main.js, so a saved hold mode
             // binds through the portal on the first try.
             this.setActivationMode(
@@ -705,11 +713,6 @@ class HotkeyManager {
                 `localStorage.getItem("activationMode") || "tap"`
               )
             );
-            // GNOME's dialog waits until setup has said it is coming.
-            const onboarded = await mainWindow.webContents.executeJavaScript(
-              `localStorage.getItem("onboardingCompleted") === "true"`
-            );
-            this.gnomeManager.setHoldDeferred?.(!onboarded);
 
             if (!this.sessionHotkeyEnabled) {
               this.currentHotkey = hotkey;
