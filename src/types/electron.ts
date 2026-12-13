@@ -1192,6 +1192,7 @@ declare global {
         enabled: boolean
       ) => Promise<{ success: boolean; enabled?: boolean; error?: string }>;
       getAutoStartLaunchMode?: () => Promise<"tray" | "minimized" | "window">;
+      getAutoStartLaunchLimits?: () => Promise<{ minimizedOpensWindow: boolean }>;
       setAutoStartLaunchMode?: (mode: "tray" | "minimized" | "window") => Promise<{
         success: boolean;
         launchMode?: "tray" | "minimized" | "window";

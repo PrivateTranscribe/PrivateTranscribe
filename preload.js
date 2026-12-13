@@ -453,6 +453,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getAutoStartEnabled: () => ipcRenderer.invoke("get-auto-start-enabled"),
   setAutoStartEnabled: (enabled) => ipcRenderer.invoke("set-auto-start-enabled", enabled),
   getAutoStartLaunchMode: () => ipcRenderer.invoke("get-auto-start-launch-mode"),
+  getAutoStartLaunchLimits: () => ipcRenderer.invoke("get-auto-start-launch-limits"),
   setAutoStartLaunchMode: (mode) => ipcRenderer.invoke("set-auto-start-launch-mode", mode),
 
   // Hardware detection

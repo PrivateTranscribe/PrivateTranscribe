@@ -2226,15 +2226,14 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLaunchMode, setAutoStartLaunchMode] = useState<AutoStartLaunchMode>("tray");
+  // True on a Linux Wayland session, where a login start opens the panel instead of
+  // minimising it (#184).
+  const [minimizedOpensWindow, setMinimizedOpensWindow] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (platform === "linux") {
-      setAutoStartLoading(false);
-      return;
-    }
     const loadAutoStart = async () => {
       if (window.electronAPI?.getAutoStartEnabled) {
         try {
@@ -2244,6 +2243,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           ]);
           setAutoStartEnabled(enabled);
           setAutoStartLaunchMode(launchMode);
+          const limits = await window.electronAPI.getAutoStartLaunchLimits?.();
+          setMinimizedOpensWindow(Boolean(limits?.minimizedOpensWindow));
         } catch (error) {
           console.error("Failed to get auto-start status:", error);
         }
@@ -2451,64 +2452,67 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
             </div>
 
             {/* Startup */}
-            {platform !== "linux" && (
-              <div>
-                <SectionHeader
-                  title="Startup"
-                  description="Have dictation ready when you sign in"
-                />
-                <SettingsPanel>
+            <div>
+              <SectionHeader title="Startup" description="Have dictation ready when you sign in" />
+              <SettingsPanel>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label="Launch PrivateTranscribe when you start your computer"
+                    description="Your dictation hotkey is ready to go the moment you log in."
+                  >
+                    <Toggle
+                      checked={autoStartEnabled}
+                      onChange={(checked: boolean) => handleAutoStartChange(checked)}
+                      disabled={autoStartLoading}
+                    />
+                  </SettingsRow>
+                  {autoStartError && (
+                    <p className="text-[13px] text-destructive mt-2 leading-relaxed">
+                      {autoStartError}
+                    </p>
+                  )}
+                </SettingsPanelRow>
+
+                {autoStartEnabled && (
                   <SettingsPanelRow>
                     <SettingsRow
-                      label="Launch PrivateTranscribe when you start your computer"
-                      description="Your dictation hotkey is ready to go the moment you log in."
+                      label="At login, open as"
+                      description={
+                        autoStartLaunchMode === "tray"
+                          ? platform === "linux"
+                            ? `Starts quietly in the tray. On a desktop without tray icons it ${
+                                minimizedOpensWindow
+                                  ? "opens the control panel"
+                                  : "starts minimized"
+                              } instead.`
+                            : "Starts quietly in the tray."
+                          : autoStartLaunchMode === "minimized"
+                            ? minimizedOpensWindow
+                              ? "Opens the control panel on Wayland, where a minimized start is not reliable yet."
+                              : "Starts minimized in the taskbar."
+                            : "Opens the control panel."
+                      }
                     >
-                      <Toggle
-                        checked={autoStartEnabled}
-                        onChange={(checked: boolean) => handleAutoStartChange(checked)}
-                        disabled={autoStartLoading}
-                      />
-                    </SettingsRow>
-                    {autoStartError && (
-                      <p className="text-[13px] text-destructive mt-2 leading-relaxed">
-                        {autoStartError}
-                      </p>
-                    )}
-                  </SettingsPanelRow>
-
-                  {autoStartEnabled && (
-                    <SettingsPanelRow>
-                      <SettingsRow
-                        label="At login, open as"
-                        description={
-                          autoStartLaunchMode === "tray"
-                            ? "Starts quietly in the tray."
-                            : autoStartLaunchMode === "minimized"
-                              ? "Starts minimized in the taskbar."
-                              : "Opens the control panel."
+                      <Select
+                        value={autoStartLaunchMode}
+                        onValueChange={(value) =>
+                          handleAutoStartLaunchModeChange(value as AutoStartLaunchMode)
                         }
                       >
-                        <Select
-                          value={autoStartLaunchMode}
-                          onValueChange={(value) =>
-                            handleAutoStartLaunchModeChange(value as AutoStartLaunchMode)
-                          }
-                        >
-                          <SelectTrigger className="w-[180px]">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="tray">Tray only</SelectItem>
-                            <SelectItem value="minimized">Minimized</SelectItem>
-                            <SelectItem value="window">Open window</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </SettingsRow>
-                    </SettingsPanelRow>
-                  )}
-                </SettingsPanel>
-              </div>
-            )}
+                        <SelectTrigger className="w-[180px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="tray">Tray only</SelectItem>
+                          <SelectItem value="minimized">Minimized</SelectItem>
+                          <SelectItem value="window">Open window</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </SettingsRow>
+                  </SettingsPanelRow>
+                )}
+              </SettingsPanel>
+            </div>
             {/* Privacy & History */}
             <div>
               <SectionHeader

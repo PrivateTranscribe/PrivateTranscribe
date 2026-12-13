@@ -48,6 +48,8 @@ const INTERACTIVITY_REFRESH_COOLDOWN_MS = 3000;
 // showing the window regardless. Generous enough for a cold start on a slow
 // disk, short enough that a broken renderer is never an invisible app.
 const CONTROL_PANEL_PAINT_TIMEOUT_MS = 5000;
+// A Linux minimised start minimises once the panel has drawn on screen, or after this.
+const LINUX_MINIMISE_FALLBACK_MS = 3000;
 
 class WindowManager {
   constructor() {
@@ -1325,6 +1327,38 @@ class WindowManager {
         debugLogger.debug(
           "[Window] Control panel painted but startup mode is tray-only, keeping hidden"
         );
+      } else if (this._controlPanelStartMinimized && process.platform === "linux") {
+        // GNOME and other Linux window managers ignore minimize() on a window that was
+        // never mapped and later open it as a normal window (#184). Show it without
+        // focus first, and minimise it once it has drawn on screen: a window minimised
+        // before its first frame sometimes came back from the dock black for good on
+        // GNOME Wayland. Two animation frames mean a frame was presented, since GNOME
+        // Wayland runs them only for a visible window. Retry the minimise until the
+        // window reports it, since one sent too early is dropped.
+        const win = this.controlPanelWindow;
+        const retryDelaysMs = [100, 300, 600, 1000];
+        let minimiseStarted = false;
+        const minimiseOnScreen = () => {
+          if (win.isDestroyed() || win.isMinimized()) return;
+          win.minimize();
+          const next = retryDelaysMs.shift();
+          if (next !== undefined) setTimeout(minimiseOnScreen, next);
+        };
+        const startMinimising = () => {
+          if (minimiseStarted) return;
+          minimiseStarted = true;
+          minimiseOnScreen();
+        };
+        win.once("show", () => {
+          win.webContents
+            .executeJavaScript(
+              "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+              true
+            )
+            .then(startMinimising, startMinimising);
+          setTimeout(startMinimising, LINUX_MINIMISE_FALLBACK_MS);
+        });
+        win.showInactive();
       } else if (this._controlPanelStartMinimized) {
         // Show minimized to taskbar — gives Windows a taskbar entry without
         // stealing focus on startup (the overlay is now skipTaskbar:true so

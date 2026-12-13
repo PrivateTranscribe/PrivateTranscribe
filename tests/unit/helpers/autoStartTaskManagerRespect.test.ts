@@ -21,7 +21,11 @@ describe("auto-start respects the Windows Task Manager state", () => {
     const source = read("src", "helpers", "ipcHandlers.js");
 
     expect(source).toMatch(
-      /if \(wasEnabled && this\._canRegisterAutoStart\(\)\) \{\s*app\.setLoginItemSettings\(\s*this\._buildAutoStartSetOptions\(true, launchMode, true\)\s*\);/
+      /if \(wasEnabled && this\._canRegisterAutoStart\(\)\) \{\s*this\._writeLoginItem\(true, launchMode, true\);/
+    );
+    // Off Linux the writer is still Electron's login item, with the approval stated.
+    expect(source).toContain(
+      "app.setLoginItemSettings(this._buildAutoStartSetOptions(enabled, launchMode, startupApproved));"
     );
   });
 
