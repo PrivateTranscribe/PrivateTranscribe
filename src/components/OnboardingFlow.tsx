@@ -54,7 +54,7 @@ import {
   pickSetupWhisperModel,
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
-import { canHoldToTalk } from "../utils/holdToTalk";
+import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
 import type { HardwareDetectionResult } from "../types/electron";
 
 /** What setup keeps from the hardware check, so a resumed setup still knows it. */
@@ -202,6 +202,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const engineCardRef = useRef<HTMLDivElement | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
+  // Re-renders setup once main says whether GNOME can report a hold.
+  const [, setGnomeHoldKnown] = useState(false);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
@@ -297,6 +299,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
+        setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
+        setGnomeHoldKnown(Boolean(info?.gnomeHold?.available));
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");

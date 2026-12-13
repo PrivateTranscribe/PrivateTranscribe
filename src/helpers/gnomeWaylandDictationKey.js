@@ -1,0 +1,177 @@
+/**
+ * The dictation key on GNOME Wayland, in either of GNOME's two ways to bind it.
+ *
+ * - Tap mode uses a GNOME custom shortcut (gnomeShortcut.js). It needs no
+ *   approval and takes any key, but it only reports a press.
+ * - Hold modes use the GlobalShortcuts portal, which reports the key going
+ *   down and up. GNOME asks the user once per shortcut id.
+ *
+ * Measured on Ubuntu 26.04 (GNOME 50, portal version 1), and the reason for
+ * each step below:
+ * - A custom shortcut on the same key beats the portal, and removing it after
+ *   the portal bound does not hand the key over. So it goes first.
+ * - GNOME keeps the key it approved for a shortcut id and ignores a new
+ *   preferred trigger. The id therefore carries the key, so a changed key is a
+ *   new id that GNOME asks about with the new key.
+ * - The portal needs an installed privatetranscribe.desktop to know the app.
+ *   Without it, on a GNOME without the portal (Ubuntu 24.04), or when the user
+ *   declines, the key stays a tap-mode custom shortcut.
+ *
+ * Callers use the same methods as GnomeShortcutManager, which this replaces in
+ * HotkeyManager, so the capture-mode and session-toggle paths need no change.
+ */
+
+const debugLogger = require("./debugLogger");
+const GnomeShortcutManager = require("./gnomeShortcut");
+const LinuxGlobalShortcutsPortal = require("./linuxGlobalShortcutsPortal");
+const { APP_ID_REGISTRATION } = require("./linuxPortal");
+
+const { REGISTRATION } = LinuxGlobalShortcutsPortal;
+const PORTAL_MODIFIERS = { control: "CTRL", alt: "ALT", shift: "SHIFT", super: "LOGO" };
+
+/** "<Control><Shift>space" -> "CTRL+SHIFT+space", the portal's trigger form. */
+function toPortalTrigger(gnomeShortcut) {
+  const modifiers = [];
+  const key = String(gnomeShortcut || "").replace(/<(\w+)>/g, (_match, name) => {
+    const mapped = PORTAL_MODIFIERS[name.toLowerCase()];
+    if (mapped) modifiers.push(mapped);
+    return "";
+  });
+  return [...modifiers, key].join("+");
+}
+
+/** "<Control>space" -> "dictation-control-space". */
+function shortcutIdFor(gnomeShortcut) {
+  const slug = String(gnomeShortcut || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `dictation-${slug}` : "dictation";
+}
+
+class GnomeWaylandDictationKey {
+  /**
+   * @param {object} [options]
+   * @param {(phase: "down"|"up") => void} [options.onKey] the portal reported the key
+   * @param {GnomeShortcutManager} [options.tap] the custom-shortcut binder
+   * @param {(onLost: Function) => LinuxGlobalShortcutsPortal} [options.createPortal]
+   */
+  constructor({
+    onKey = null,
+    tap = new GnomeShortcutManager(),
+    createPortal = (onLost) => new LinuxGlobalShortcutsPortal({ logger: debugLogger, onLost }),
+    logger = debugLogger,
+  } = {}) {
+    this.onKey = onKey;
+    this.tap = tap;
+    this.createPortal = createPortal;
+    this.logger = logger;
+    this.portal = null;
+    this.wantsHold = false;
+    /** The portal can bind here: it exists and knows the app. */
+    this.holdAvailable = false;
+    /** The key is bound through the portal right now. */
+    this.holdActive = false;
+    this.shortcut = null;
+  }
+
+  get isRegistered() {
+    return this.holdActive || this.tap.isRegistered;
+  }
+
+  initDBusService(callback) {
+    return this.tap.initDBusService(callback);
+  }
+
+  setWantsHold(wantsHold) {
+    this.wantsHold = Boolean(wantsHold);
+  }
+
+  /** Connect to the portal once, so Settings can offer the hold modes. */
+  async probeHold() {
+    const portal = this._getPortal();
+    const available = await portal.init();
+    this.holdAvailable = available && portal.appIdRegistration !== APP_ID_REGISTRATION.FAILED;
+    return this.holdAvailable;
+  }
+
+  getHoldState() {
+    return { available: this.holdAvailable, active: this.holdActive };
+  }
+
+  registerKeybinding(shortcut) {
+    return this._bind(shortcut);
+  }
+
+  updateKeybinding(shortcut) {
+    return this._bind(shortcut);
+  }
+
+  async unregisterKeybinding() {
+    await this._releaseHold();
+    return this.tap.unregisterKeybinding();
+  }
+
+  close() {
+    this.holdActive = false;
+    this.portal?.close().catch(() => {});
+    this.portal = null;
+    this.tap.close();
+  }
+
+  async _bind(shortcut) {
+    this.shortcut = shortcut;
+    if (this.wantsHold) {
+      const outcome = await this._bindHold(shortcut);
+      // SUPERSEDED: a newer bind owns the key, and a tap shortcut here would
+      // toggle dictation beside it.
+      if (outcome === REGISTRATION.BOUND || outcome === REGISTRATION.SUPERSEDED) return true;
+      this.logger.log(
+        `[GnomeWaylandKey] Hold is not available (${outcome}), so the key toggles dictation`
+      );
+    } else {
+      await this._releaseHold();
+    }
+    return this.tap.isRegistered
+      ? this.tap.updateKeybinding(shortcut)
+      : this.tap.registerKeybinding(shortcut);
+  }
+
+  async _bindHold(shortcut) {
+    if (!GnomeShortcutManager.isValidShortcut(shortcut)) return "invalid";
+    if (!(await this.probeHold())) return "unavailable";
+
+    await this.tap.unregisterKeybinding();
+    const outcome = await this.portal.registerKeybinding(
+      toPortalTrigger(shortcut),
+      (_event, phase) => this.onKey?.(phase),
+      { shortcutId: shortcutIdFor(shortcut) }
+    );
+    this.holdActive = outcome === REGISTRATION.BOUND;
+    return outcome;
+  }
+
+  async _releaseHold() {
+    if (!this.portal) return;
+    this.holdActive = false;
+    await this.portal.unregisterKeybinding();
+  }
+
+  _getPortal() {
+    this.portal ??= this.createPortal((reason) => this._handlePortalLost(reason));
+    return this.portal;
+  }
+
+  // GNOME closed the session, for example when the user removed the shortcut
+  // in Settings. Fall back to tap, so the key keeps working.
+  _handlePortalLost(reason) {
+    if (!this.holdActive) return;
+    this.holdActive = false;
+    this.logger.warn(`[GnomeWaylandKey] Hold shortcut lost (${reason}), back to tap`);
+    if (this.shortcut) {
+      this.tap.registerKeybinding(this.shortcut).catch(() => {});
+    }
+  }
+}
+
+module.exports = { GnomeWaylandDictationKey, toPortalTrigger, shortcutIdFor };

@@ -1090,7 +1090,10 @@ declare global {
         enabled: boolean,
         newHotkey?: string | null
       ) => Promise<{ success: boolean }>;
-      getHotkeyModeInfo?: () => Promise<{ isUsingGnome: boolean }>;
+      getHotkeyModeInfo?: () => Promise<{
+        isUsingGnome: boolean;
+        gnomeHold?: { available: boolean; active: boolean };
+      }>;
 
       // Voice-call mute - holds a voice app's push-to-mute key while dictating
       voiceMuteStart?: (options: {

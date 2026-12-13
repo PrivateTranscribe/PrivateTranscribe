@@ -145,8 +145,11 @@ class LinuxGlobalShortcutsPortal {
    * (undefined, "up"). The first bind shows GNOME's dialog.
    *
    * @param {string} preferredTrigger portal form, such as "CTRL+space"
+   * @param {Function} callback
+   * @param {{shortcutId?: string}} [options] the id GNOME stores the approval
+   *   under. GNOME keeps the key it approved for an id, so a new key needs a new id.
    */
-  async registerKeybinding(preferredTrigger, callback) {
+  async registerKeybinding(preferredTrigger, callback, { shortcutId } = {}) {
     const unregistering = this.unregisterKeybinding();
     const generation = this.generation;
     await unregistering;
@@ -154,6 +157,7 @@ class LinuxGlobalShortcutsPortal {
     if (!(await this.init())) return REGISTRATION.FAILED;
     if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
     this.callback = callback;
+    if (shortcutId) this.shortcutId = shortcutId;
 
     try {
       const sessionToken = this._newToken();

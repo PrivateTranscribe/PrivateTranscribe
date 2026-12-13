@@ -82,7 +82,7 @@ import {
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
 import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
-import { canHoldToTalk } from "../utils/holdToTalk";
+import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
 
 /**
  * The Settings tabs, and nothing else.
@@ -2188,6 +2188,10 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
   const installTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
+  // GNOME on Wayland can report a hold, but has not approved the shortcut yet.
+  const [gnomeHoldWaiting, setGnomeHoldWaiting] = useState(false);
+  // Re-renders the page once main says whether GNOME can report a hold.
+  const [, setGnomeHoldKnown] = useState(false);
 
   const platform = useMemo(() => {
     if (typeof window !== "undefined" && window.electronAPI?.getPlatform) {
@@ -2325,12 +2329,23 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
         }
+        setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
+        setGnomeHoldKnown(Boolean(info?.gnomeHold?.available));
+        setGnomeHoldWaiting(Boolean(info?.gnomeHold?.available && !info.gnomeHold.active));
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
     };
     checkHotkeyMode();
-  }, [setActivationMode]);
+    // A mode change binds the key again, which takes a moment. GNOME's
+    // approval dialog takes the focus, so its answer is known when it returns.
+    const recheck = window.setTimeout(checkHotkeyMode, 1500);
+    window.addEventListener("focus", checkHotkeyMode);
+    return () => {
+      window.clearTimeout(recheck);
+      window.removeEventListener("focus", checkHotkeyMode);
+    };
+  }, [setActivationMode, activationMode]);
 
   useEffect(() => {
     if (updateError) {
@@ -3095,6 +3110,12 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                       Activation Mode
                     </p>
                     <ActivationModeSelector value={activationMode} onChange={setActivationMode} />
+                    {gnomeHoldWaiting && activationMode !== "tap" && (
+                      <p className="mt-2 text-[11px] text-muted-foreground/80">
+                        GNOME hasn't allowed the hold shortcut, so the key starts and stops
+                        dictation. Switch to Tap and back to get GNOME's prompt again.
+                      </p>
+                    )}
                   </SettingsPanelRow>
                 )}
               </SettingsPanel>
