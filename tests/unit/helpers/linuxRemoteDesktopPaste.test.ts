@@ -173,6 +173,18 @@ describe("pasting through the RemoteDesktop portal", () => {
     expect(bus.calls.at(-1)!.member).toBe("Close");
   });
 
+  it("keeps the permission through a D-Bus error that isn't GNOME's window", async () => {
+    const bus = createBus(granted());
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Start") return callback(new Error("Connection reset"));
+      return invoke.call(bus, message, callback);
+    };
+    const store = memoryStore("token-1");
+    expect(await pasterOn(bus, store).paste()).toBe(OUTCOME.FAILED);
+    expect(store.token).toBe("token-1");
+  });
+
   it("runs one session at a time, since each token restores once", async () => {
     const bus = createBus(granted("token-2"));
     const store = memoryStore("token-1");

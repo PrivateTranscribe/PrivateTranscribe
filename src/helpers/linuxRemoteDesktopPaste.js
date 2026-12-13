@@ -217,7 +217,7 @@ class LinuxRemoteDesktopPaste {
           startToken
         );
       } catch (err) {
-        if (!asking && err.portalResponse === undefined) {
+        if (!asking && err.timedOut) {
           // No answer in time: GNOME opened its window instead of restoring.
           // Closing the session below closes that window again.
           this.logger.log("[RemoteDesktopPaste] GNOME did not accept the saved permission");
