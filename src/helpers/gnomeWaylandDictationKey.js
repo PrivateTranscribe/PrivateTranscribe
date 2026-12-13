@@ -87,6 +87,30 @@ function createDeclinedStore({ file } = {}) {
     },
   };
 }
+/**
+ * Whether GNOME has already allowed this shortcut id for the app. GNOME 50.1
+ * keeps its answers in dconf under the app's id; a GNOME that keeps them
+ * elsewhere reads as "not yet", which costs only the slower first-bind path.
+ */
+const APPROVALS_KEY = "/org/gnome/settings-daemon/global-shortcuts/privatetranscribe/shortcuts";
+function readGnomeApproval(id) {
+  return new Promise((resolve) => {
+    require("child_process").execFile(
+      "dconf",
+      ["read", APPROVALS_KEY],
+      { timeout: 2000 },
+      (err, stdout) => resolve(!err && String(stdout).includes(`('${id}',`))
+    );
+  });
+}
+
+/**
+ * How long GNOME takes to let go of a removed custom shortcut's key. A portal
+ * bind sooner than that leaves the key with the custom shortcut, measured on
+ * GNOME 50.1.
+ */
+const RELEASE_WAIT_MS = 1000;
+
 const PORTAL_MODIFIERS = { control: "CTRL", alt: "ALT", shift: "SHIFT", super: "LOGO" };
 
 /** "<Control><Shift>space" -> "CTRL+SHIFT+space", the portal's trigger form. */
@@ -122,7 +146,11 @@ class GnomeWaylandDictationKey {
     createPortal = (onLost) => new LinuxGlobalShortcutsPortal({ logger: debugLogger, onLost }),
     declined = createDeclinedStore(),
     logger = debugLogger,
+    isApproved = readGnomeApproval,
+    releaseWaitMs = RELEASE_WAIT_MS,
   } = {}) {
+    this.isApproved = isApproved;
+    this.releaseWaitMs = releaseWaitMs;
     this.onKey = onKey;
     this.tap = tap;
     this.createPortal = createPortal;
@@ -256,23 +284,36 @@ class GnomeWaylandDictationKey {
     if (!GnomeShortcutManager.isValidShortcut(shortcut)) return "invalid";
     if (!(await this.probeHold())) return "unavailable";
 
-    // The key keeps working as Tap while GNOME's window waits for an answer,
-    // which can take as long as the user likes.
-    if (this.tap.isRegistered) await this.tap.updateKeybinding(shortcut);
-    else await this.tap.registerKeybinding(shortcut);
     const bind = () =>
       this.portal.registerKeybinding(
         toPortalTrigger(shortcut),
         (_event, phase) => this.onKey?.(phase),
         { shortcutId: shortcutIdFor(shortcut) }
       );
+
+    // GNOME 50.1 gives the key to a custom shortcut that holds it when the
+    // portal binds, and removing the custom shortcut later doesn't hand the
+    // key over. An id GNOME already allowed binds without a window, so the
+    // custom shortcut simply goes first.
+    if (await this.isApproved(shortcutIdFor(shortcut))) {
+      await this.tap.unregisterKeybinding();
+      const outcome = await bind();
+      this.holdActive = outcome === REGISTRATION.BOUND;
+      return outcome;
+    }
+
+    // A new id shows GNOME's window, which waits as long as the user likes.
+    // The key stays a Tap custom shortcut meanwhile. Once GNOME allows it,
+    // the custom shortcut goes, GNOME gets time to let go of the key, and the
+    // id is bound again, now without a window.
+    if (this.tap.isRegistered) await this.tap.updateKeybinding(shortcut);
+    else await this.tap.registerKeybinding(shortcut);
     let outcome = await bind();
     if (outcome === REGISTRATION.BOUND) {
-      // GNOME 50.1 gives the key to whichever shortcut held it when the portal
-      // bound, and removing the custom shortcut later doesn't hand it over.
-      // So drop the custom shortcut and bind again: GNOME has approved the id
-      // now, so the second bind shows no window and gets the key.
       await this.tap.unregisterKeybinding();
+      await new Promise((resolve) => setTimeout(resolve, this.releaseWaitMs));
+      // A newer bind for another key took over while this one waited.
+      if (this.shortcut !== shortcut) return REGISTRATION.SUPERSEDED;
       // A second bind that fails falls back to tap in _bind.
       outcome = await bind();
     }

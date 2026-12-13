@@ -71,7 +71,12 @@ function fakeDeclined(ids: string[] = []) {
   };
 }
 
-function keyWith(portalOptions = {}, phases: string[] = [], declined = fakeDeclined()) {
+function keyWith(
+  portalOptions = {},
+  phases: string[] = [],
+  declined = fakeDeclined(),
+  approved: string[] = []
+) {
   const steps: string[] = [];
   const tap = fakeTap(steps);
   let onLost: (reason: string) => void = () => {};
@@ -80,6 +85,8 @@ function keyWith(portalOptions = {}, phases: string[] = [], declined = fakeDecli
     tap,
     declined,
     logger: silent,
+    isApproved: async (id: string) => approved.includes(id),
+    releaseWaitMs: 0,
     onKey: (phase: string) => phases.push(phase),
     createPortal: (lost: (reason: string) => void) => {
       onLost = lost;
@@ -232,7 +239,12 @@ describe("GnomeWaylandDictationKey", () => {
     key.setWantsHold(true);
     await Promise.all([key.registerKeybinding("<Control>space"), key.askAgain()]);
     // One request that shows the window, and the second bind once it's allowed.
-    expect(steps.filter((step) => step.startsWith("portal:bind"))).toHaveLength(2);
+    expect(steps).toEqual([
+      "tap:register <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
+      "tap:unregister",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
   });
 
   it("holds GNOME's dialog back until setup has explained it", async () => {
@@ -252,6 +264,34 @@ describe("GnomeWaylandDictationKey", () => {
       "portal:bind CTRL+space as dictation-control-space",
     ]);
     expect(key.getHoldState()).toMatchObject({ active: true, deferred: false });
+  });
+
+  it("binds an id GNOME already allowed once, without the custom shortcut", async () => {
+    const { key, steps } = keyWith({}, [], fakeDeclined(), ["dictation-control-space"]);
+    await key.registerKeybinding("<Control>space");
+    key.setWantsHold(true);
+    expect(await key.updateKeybinding("<Control>space")).toBe(true);
+    expect(steps).toEqual([
+      "tap:register <Control>space",
+      "tap:unregister",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
+    expect(key.getHoldState()).toMatchObject({ active: true });
+  });
+
+  it("drops the second bind when the key changed while GNOME let go of the old one", async () => {
+    const { key, steps } = keyWith();
+    key.setWantsHold(true);
+    const tap = (key as unknown as { tap: { unregisterKeybinding: () => Promise<boolean> } }).tap;
+    const unregister = tap.unregisterKeybinding.bind(tap);
+    tap.unregisterKeybinding = async () => {
+      (key as unknown as { shortcut: string }).shortcut = "<Control><Alt>j";
+      return unregister();
+    };
+    await key.registerKeybinding("<Control>space");
+    expect(
+      steps.filter((step) => step === "portal:bind CTRL+space as dictation-control-space")
+    ).toHaveLength(1);
   });
 
   it("leaves the custom shortcut to a newer bind that took over", async () => {
