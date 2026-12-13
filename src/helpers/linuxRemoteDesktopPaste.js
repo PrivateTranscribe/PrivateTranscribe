@@ -6,8 +6,22 @@
 // The flow follows OpenWhispr's resources/linux-fast-paste.c at commit
 // 670edcd694dda32031ff0cc8749d41564d1d1f36 (MIT, Copyright (c) 2024 OpenWhispr
 // Team; notice in THIRD_PARTY_NOTICES.md), in JavaScript instead of a native
-// helper. One session per paste: GNOME shows a "remote control" indicator for
+// helper.
+// One session per paste: GNOME shows a "remote control" indicator for
 // as long as a session stays open.
+//
+// Measured on Ubuntu 26.04 (GNOME Shell 50.1, xdg-desktop-portal 1.21.1,
+// xdg-desktop-portal-gnome 50.0) in December 2026:
+// - GNOME's "Remote Desktop" window opens with "Allow Remote Interaction"
+//   switched off, and Share stays grey until it is on.
+// - The restore token is GNOME's only memory of the answer. Without one it
+//   asks again, and a token it no longer accepts also opens the window.
+// - Closing the session while the window is open closes the window, with no
+//   crash (unlike the GlobalShortcuts window, see linuxGlobalShortcutsPortal).
+// - Cancel answers 2, like GNOME's other portal windows.
+// So a paste never opens the window: without an accepted token it reports
+// NEEDS_PERMISSION, and only requestPermission(), from a button the user
+// pressed after reading what GNOME will ask, may open it.
 const {
   PORTAL_PATH,
   PORTAL_SERVICE,
@@ -38,15 +52,21 @@ const CHORDS = Object.freeze({
   "shift+insert": ["Shift_L", "Insert"],
 });
 const DBUS_CALL_TIMEOUT_MS = 2500;
-// With a token the portal answers at once. Without one GNOME shows its
-// dialog, which waits on the user.
+// With an accepted token the portal answers within about 100 ms. No answer
+// by then means GNOME opened its window: it did not accept the token.
 const REQUEST_TIMEOUT_WITH_TOKEN_MS = 2500;
-const REQUEST_TIMEOUT_FIRST_TIME_MS = 60000;
+// How long the window may wait on the user when they asked for it.
+const REQUEST_TIMEOUT_ASKING_MS = 5 * 60 * 1000;
+const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
 // Lets the compositor see a modifier before the key that needs it.
 const KEY_GAP_MS = 20;
 
 const OUTCOME = Object.freeze({
   PASTED: "pasted",
+  /** No token GNOME accepts: the user has to allow pasting first. */
+  NEEDS_PERMISSION: "needs-permission",
+  /** requestPermission() got the keyboard; nothing was pressed. */
+  ALLOWED: "allowed",
   DECLINED: "declined",
   UNAVAILABLE: "unavailable",
   FAILED: "failed",
@@ -76,7 +96,11 @@ class LinuxRemoteDesktopPaste {
     logger = silentLogger(),
     callTimeoutMs = DBUS_CALL_TIMEOUT_MS,
     keyGapMs = KEY_GAP_MS,
+    restoreTimeoutMs = REQUEST_TIMEOUT_WITH_TOKEN_MS,
+    askTimeoutMs = REQUEST_TIMEOUT_ASKING_MS,
   }) {
+    this.restoreTimeoutMs = restoreTimeoutMs;
+    this.askTimeoutMs = askTimeoutMs;
     this.tokenStore = tokenStore;
     this.loadDbus = loadDbus;
     this.logger = logger;
@@ -91,14 +115,35 @@ class LinuxRemoteDesktopPaste {
 
   /**
    * Press `chord` in the focused window. The text must already be on the
-   * clipboard. Never throws; the outcome says what happened.
+   * clipboard. Never opens GNOME's window and never throws; the outcome says
+   * what happened.
    *
    * @param {"ctrl+v" | "ctrl+shift+v" | "shift+insert"} [chord]
    */
-  async paste(chord = "ctrl+v") {
+  paste(chord = "ctrl+v") {
     const keys = CHORDS[chord];
     if (!keys) throw new Error(`Unknown paste chord "${chord}"`);
+    if (!this.hasPermission()) return Promise.resolve(OUTCOME.NEEDS_PERMISSION);
+    return this._serial(() => this._session({ keys, asking: false }));
+  }
 
+  /**
+   * Ask GNOME for the keyboard, which opens its "Remote Desktop" window.
+   * Call it only from a button the user pressed after reading what GNOME
+   * will ask. Resolves ALLOWED, DECLINED, FAILED or UNAVAILABLE.
+   */
+  requestPermission() {
+    return this._serial(() => this._session({ keys: null, asking: true }));
+  }
+
+  // A restore token is good for one session, so sessions never overlap.
+  _serial(run) {
+    const next = (this._queue || Promise.resolve()).then(run, run);
+    this._queue = next.catch(() => {});
+    return next;
+  }
+
+  async _session({ keys, asking }) {
     let bus;
     try {
       bus = this.loadDbus().sessionBus();
@@ -111,16 +156,15 @@ class LinuxRemoteDesktopPaste {
     }
 
     let sessionHandle = null;
+    const restoreToken = asking ? null : this.tokenStore.read();
+    if (!asking && !restoreToken) return OUTCOME.NEEDS_PERMISSION;
     try {
       await callWithTimeout("GetId", this.callTimeoutMs, (callback) =>
         bus.invokeDbus({ member: "GetId" }, callback)
       );
       this.appIdRegistration = await registerAppId(bus, this.callTimeoutMs, this.logger);
 
-      const restoreToken = this.tokenStore.read();
-      const requestTimeoutMs = restoreToken
-        ? REQUEST_TIMEOUT_WITH_TOKEN_MS
-        : REQUEST_TIMEOUT_FIRST_TIME_MS;
+      const requestTimeoutMs = asking ? this.askTimeoutMs : this.restoreTimeoutMs;
       const request = (member, signature, body, token) =>
         portalRequest(bus, {
           iface: REMOTE_DESKTOP_INTERFACE,
@@ -164,12 +208,24 @@ class LinuxRemoteDesktopPaste {
       );
 
       const startToken = newToken();
-      const started = await request(
-        "Start",
-        "osa{sv}",
-        [sessionHandle, "", vardict([["handle_token", "s", startToken]])],
-        startToken
-      );
+      let started;
+      try {
+        started = await request(
+          "Start",
+          "osa{sv}",
+          [sessionHandle, "", vardict([["handle_token", "s", startToken]])],
+          startToken
+        );
+      } catch (err) {
+        if (!asking && err.portalResponse === undefined) {
+          // No answer in time: GNOME opened its window instead of restoring.
+          // Closing the session below closes that window again.
+          this.logger.log("[RemoteDesktopPaste] GNOME did not accept the saved permission");
+          this.tokenStore.write(null);
+          return OUTCOME.NEEDS_PERMISSION;
+        }
+        throw err;
+      }
       const results = readDict(started);
       // A token is good for one restore; keep the new one for the next paste.
       const nextToken = results.get("restore_token");
@@ -179,11 +235,15 @@ class LinuxRemoteDesktopPaste {
         throw new Error("The portal granted no keyboard");
       }
 
+      if (!keys) return OUTCOME.ALLOWED;
       await this._pressChord(bus, sessionHandle, keys);
       return OUTCOME.PASTED;
     } catch (err) {
-      this.logger.log("[RemoteDesktopPaste] Paste failed:", err.message);
-      if (err.portalResponse === USER_CANCELLED_RESPONSE) {
+      this.logger.log("[RemoteDesktopPaste] Session failed:", err.message);
+      if (
+        err.portalResponse === USER_CANCELLED_RESPONSE ||
+        err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE
+      ) {
         this.tokenStore.write(null);
         return OUTCOME.DECLINED;
       }

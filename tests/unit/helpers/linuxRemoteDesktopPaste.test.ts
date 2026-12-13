@@ -69,11 +69,13 @@ function memoryStore(initial: string | null) {
   return store;
 }
 
-function pasterOn(bus: ReturnType<typeof createBus>, store = memoryStore(null)) {
+// A paste needs a token GNOME accepts; requestPermission() gets the first one.
+function pasterOn(bus: ReturnType<typeof createBus>, store = memoryStore("token-1")) {
   return new RemoteDesktopPaste({
     tokenStore: store,
     loadDbus: () => ({ sessionBus: () => bus }),
     keyGapMs: 0,
+    restoreTimeoutMs: 50,
   });
 }
 
@@ -107,10 +109,11 @@ describe("pasting through the RemoteDesktop portal", () => {
     ]);
   });
 
-  it("asks for a keyboard that stays allowed, and keeps the new token", async () => {
+  it("asks for a keyboard that stays allowed when the user asks, and keeps the token", async () => {
     const bus = createBus(granted("token-2"));
     const store = memoryStore(null);
-    await pasterOn(bus, store).paste();
+    expect(await pasterOn(bus, store).requestPermission()).toBe(OUTCOME.ALLOWED);
+    expect(keyEvents(bus)).toEqual([]);
     const select = bus.calls.find(({ member }) => member === "SelectDevices")!;
     const options = Object.fromEntries(select.body![1].map(([k, v]: [string, any]) => [k, v[1]]));
     expect(options.types).toBe(1);
@@ -146,6 +149,57 @@ describe("pasting through the RemoteDesktop portal", () => {
     expect(keyEvents(bus)).toEqual([]);
   });
 
+  it("reads GNOME's Cancel, which answers 2, as a no", async () => {
+    const bus = createBus({ ...granted(), Start: [2, []] });
+    const store = memoryStore(null);
+    expect(await pasterOn(bus, store).requestPermission()).toBe(OUTCOME.DECLINED);
+    expect(store.token).toBeNull();
+  });
+
+  it("never opens GNOME's window from a paste: no token means no portal call", async () => {
+    const bus = createBus(granted());
+    expect(await pasterOn(bus, memoryStore(null)).paste()).toBe(OUTCOME.NEEDS_PERMISSION);
+    expect(bus.calls).toEqual([]);
+  });
+
+  it("drops a token GNOME no longer accepts, and closes the window it opened", async () => {
+    // GNOME answers a rejected token with its window, so Start never answers.
+    const { Start: _start, ...noStart } = granted();
+    const bus = createBus(noStart);
+    const store = memoryStore("revoked");
+    expect(await pasterOn(bus, store).paste()).toBe(OUTCOME.NEEDS_PERMISSION);
+    expect(store.token).toBeNull();
+    expect(keyEvents(bus)).toEqual([]);
+    expect(bus.calls.at(-1)!.member).toBe("Close");
+  });
+
+  it("runs one session at a time, since each token restores once", async () => {
+    const bus = createBus(granted("token-2"));
+    const store = memoryStore("token-1");
+    const paster = pasterOn(bus, store);
+    let open = 0;
+    let most = 0;
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "CreateSession") most = Math.max(most, ++open);
+      if (message.member === "Close") open--;
+      return invoke.call(bus, message, callback);
+    };
+    await Promise.all([paster.paste(), paster.paste(), paster.paste()]);
+    expect(most).toBe(1);
+  });
+
+  it("presses Shift+Insert, which pastes in GTK apps, browsers and terminals", async () => {
+    const bus = createBus(granted());
+    await pasterOn(bus).paste("shift+insert");
+    expect(keyEvents(bus)).toEqual([
+      [KEYSYM.Shift_L, 1],
+      [KEYSYM.Insert, 1],
+      [KEYSYM.Insert, 0],
+      [KEYSYM.Shift_L, 0],
+    ]);
+  });
+
   it("fails without pressing keys when the portal grants no keyboard", async () => {
     const bus = createBus({
       ...granted(),
@@ -171,7 +225,7 @@ describe("pasting through the RemoteDesktop portal", () => {
 
   it("reports the portal unavailable when there is no session bus", async () => {
     const paster = new RemoteDesktopPaste({
-      tokenStore: memoryStore(null),
+      tokenStore: memoryStore("token-1"),
       loadDbus: () => ({
         sessionBus: () => {
           throw new Error("DBUS_SESSION_BUS_ADDRESS not set");
