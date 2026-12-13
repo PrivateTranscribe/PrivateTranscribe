@@ -662,8 +662,17 @@ class HotkeyManager {
       }
     }
 
-    if (process.platform === "linux") {
-      globalShortcut.unregisterAll();
+    // Drop only the dictation key this manager held before, if the window was
+    // recreated. unregisterAll() here also took the Read Aloud and playback
+    // keys, which register earlier at startup, and nothing put them back (#193).
+    if (process.platform === "linux" && this.currentHotkey && this.currentHotkey !== "GLOBE") {
+      try {
+        globalShortcut.unregister(this.currentHotkey);
+      } catch (err) {
+        debugLogger.warn(
+          `[HotkeyManager] Unregister failed for "${this.currentHotkey}": ${err.message}`
+        );
+      }
     }
 
     // The caller hands over a window that has finished loading, so its

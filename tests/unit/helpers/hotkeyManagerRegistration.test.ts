@@ -458,7 +458,9 @@ describe("restoring the hotkey at start", () => {
     await expect(manager.loadSavedHotkeyOrDefault(win, () => {})).resolves.toBeUndefined();
   });
 
-  it("clears old X11 shortcuts before it restores the key", async () => {
+  // Read Aloud and its playback keys register before the dictation key does.
+  // Clearing every shortcut here dropped them on Linux for the whole session.
+  it("clears only its own old X11 key before it restores the key", async () => {
     setPlatform("linux");
     vi.stubEnv("XDG_SESSION_TYPE", "x11");
     vi.stubEnv("WAYLAND_DISPLAY", "");
@@ -467,8 +469,12 @@ describe("restoring the hotkey at start", () => {
 
     const restore = vi.spyOn(manager, "loadSavedHotkeyOrDefault").mockResolvedValue(undefined);
     await manager.initializeHotkey(fakeWindow(), () => {});
-    expect(globalShortcut.unregisterAll).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenCalledTimes(1);
+
+    manager.currentHotkey = "Control+Space";
+    await manager.initializeHotkey(fakeWindow(), () => {});
+    expect(globalShortcut.unregisterAll).not.toHaveBeenCalled();
+    expect(globalShortcut.unregister).toHaveBeenLastCalledWith("Control+Space");
   });
 
   // The window it is handed has loaded, and the Windows key listener starts on

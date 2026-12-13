@@ -161,10 +161,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install Xvfb
+      # xclip owns the primary selection in readaloud-linux-selection.spec.ts.
+      - name: Install Xvfb and xclip
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb xclip
 
       - name: E2E tests
         env:

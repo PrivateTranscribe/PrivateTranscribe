@@ -21,6 +21,10 @@
  * Text, HTML, RTF, images and copied files are saved before the sentinel
  * overwrites them and restored together afterwards, including when copying or
  * polling fails.
+ *
+ * Linux needs none of this. Selecting text there already puts it in the
+ * primary selection, which any app can read, so the read sends no keys and
+ * leaves the clipboard alone (#193).
  */
 
 const { spawn } = require("child_process");
@@ -40,7 +44,10 @@ const WORKER_FILENAME = "readaloud-copy-worker.ps1";
 
 class SelectionCapture {
   constructor() {
+    /** Whether the Windows copy worker can run here. */
     this.isSupported = process.platform === "win32";
+    /** Linux reads the primary selection instead of copying. */
+    this.readsPrimarySelection = process.platform === "linux";
     this.worker = null;
     this.workerReady = false;
     this.pending = [];
@@ -294,6 +301,7 @@ class SelectionCapture {
   }
 
   async _captureSelection() {
+    if (this.readsPrimarySelection) return this._readPrimarySelection();
     if (!this.isSupported) {
       return {
         text: "",
@@ -353,6 +361,35 @@ class SelectionCapture {
       return { text: previous, source: "clipboard", waitedMs, elapsedMs, detail };
     }
     return { text: "", source: "none", waitedMs, elapsedMs, detail };
+  }
+
+  /**
+   * Linux: the text the user selected last, wherever it is.
+   *
+   * The primary selection outlives the highlight in some apps, so a press after
+   * the user clicked elsewhere can read the text selected before. That is the
+   * Linux convention middle-click paste follows too.
+   */
+  async _readPrimarySelection() {
+    const started = Date.now();
+    let text = "";
+    let detail = "OK primary selection";
+    try {
+      const selection = clipboard.selection;
+      if (!selection) {
+        detail = "ERR no primary selection on this desktop";
+      } else {
+        text = (await selection.readText()) || "";
+      }
+    } catch (error) {
+      detail = `ERR ${error?.message || "primary selection read failed"}`;
+    }
+    const elapsedMs = Date.now() - started;
+    debugLogger.debug("[SelectionCapture] Primary selection read", { elapsedMs, detail });
+    if (text.trim()) {
+      return { text, source: "selection", waitedMs: null, elapsedMs, detail };
+    }
+    return { text: "", source: "none", waitedMs: null, elapsedMs, detail };
   }
 }
 
