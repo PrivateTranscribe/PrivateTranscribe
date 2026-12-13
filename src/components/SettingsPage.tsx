@@ -82,6 +82,7 @@ import {
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
 import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
+import { canHoldToTalk } from "../utils/holdToTalk";
 
 /**
  * The Settings tabs, and nothing else.
@@ -3080,7 +3081,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                   />
                 </SettingsPanelRow>
 
-                {!isUsingGnomeHotkeys && (
+                {!isUsingGnomeHotkeys && canHoldToTalk() && (
                   <SettingsPanelRow>
                     <p className="text-[11px] font-medium text-muted-foreground/80 mb-2">
                       Activation Mode

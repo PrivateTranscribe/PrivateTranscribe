@@ -1,0 +1,92 @@
+/**
+ * Tells a real press of the dictation key from the repeats of a held one.
+ *
+ * Electron's globalShortcut on Linux sees key presses only. X11 repeats a held
+ * key, and every repeat arrives as one more press, so a 1.5 second press in Tap
+ * mode started and threw away four recordings (#194). The first repeat comes
+ * one repeat delay after the press, the next ones a repeat interval apart
+ * (30 to 50 ms). So a fire is a repeat when it comes within the repeat delay of
+ * the last press that counted, or right on the heels of the fire before it.
+ *
+ * A real second press inside the repeat delay is lost too. At the default
+ * delays that is a recording under about 0.6 to 0.8 seconds, too short to say
+ * anything in. A press after that counts, however many were dropped before.
+ */
+
+const { execFile } = require("child_process");
+
+/** Xorg's own default, used where the desktop sets none. GNOME uses 500. */
+const DEFAULT_REPEAT_DELAY_MS = 660;
+/** Repeats come on a timer, so allow for a late one. */
+const MARGIN_MS = 120;
+/** Fires closer together than this are a repeat stream; no hand taps that fast. */
+const REPEAT_STREAM_MS = 150;
+
+/** "auto repeat delay:  500    repeat rate:  33" in `xset q` -> 500. */
+function parseXsetRepeatDelay(output) {
+  const match = /auto repeat delay:\s*(\d+)/.exec(String(output || ""));
+  if (!match) return null;
+  const delay = Number(match[1]);
+  return delay > 0 && delay < 5000 ? delay : null;
+}
+
+/**
+ * Whether the app takes its keys from X11, where held keys repeat: a Linux X11
+ * session, or a Wayland one with the app forced onto XWayland. A native
+ * Wayland app gets its shortcut from the desktop portal instead, which does
+ * not repeat, so no press there is ever dropped.
+ */
+function takesKeysFromX11({ platform = process.platform, env = process.env, ozonePlatform = "" }) {
+  if (platform !== "linux") return false;
+  if (ozonePlatform === "x11") return true;
+  const wayland =
+    String(env.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env.WAYLAND_DISPLAY);
+  return !wayland;
+}
+
+let repeatDelayRead = null;
+
+/** The X server's repeat delay, read once per process; the default if xset fails. */
+function readRepeatDelayMs() {
+  if (!repeatDelayRead) {
+    repeatDelayRead = new Promise((resolve) => {
+      execFile("xset", ["q"], { timeout: 2000 }, (error, stdout) => {
+        resolve((!error && parseXsetRepeatDelay(stdout)) || DEFAULT_REPEAT_DELAY_MS);
+      });
+    });
+  }
+  return repeatDelayRead;
+}
+
+class KeyRepeatGuard {
+  constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now } = {}) {
+    this.quietMs = repeatDelayMs + MARGIN_MS;
+    this.now = now;
+    this.lastAcceptedAt = null;
+    this.lastFireAt = null;
+  }
+
+  setRepeatDelay(repeatDelayMs) {
+    this.quietMs = repeatDelayMs + MARGIN_MS;
+  }
+
+  /** Call on every fire. True for a real press, false for a repeat. */
+  accept() {
+    const at = this.now();
+    const previousFire = this.lastFireAt;
+    this.lastFireAt = at;
+    const inRepeatStream = previousFire !== null && at - previousFire < REPEAT_STREAM_MS;
+    const inRepeatDelay = this.lastAcceptedAt !== null && at - this.lastAcceptedAt <= this.quietMs;
+    if (inRepeatStream || inRepeatDelay) return false;
+    this.lastAcceptedAt = at;
+    return true;
+  }
+}
+
+module.exports = KeyRepeatGuard;
+module.exports.parseXsetRepeatDelay = parseXsetRepeatDelay;
+module.exports.readRepeatDelayMs = readRepeatDelayMs;
+module.exports.takesKeysFromX11 = takesKeysFromX11;
+module.exports.DEFAULT_REPEAT_DELAY_MS = DEFAULT_REPEAT_DELAY_MS;
+module.exports.MARGIN_MS = MARGIN_MS;
+module.exports.REPEAT_STREAM_MS = REPEAT_STREAM_MS;

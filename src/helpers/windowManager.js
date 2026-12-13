@@ -2,6 +2,8 @@ const path = require("path");
 const fs = require("fs");
 const { app, screen, powerMonitor, BrowserWindow, dialog } = require("electron");
 const HotkeyManager = require("./hotkeyManager");
+const KeyRepeatGuard = require("./keyRepeatGuard");
+const { readRepeatDelayMs, takesKeysFromX11 } = KeyRepeatGuard;
 const { normalizeActivationMode, shouldUseWindowsNativeListener } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MenuManager = require("./menuManager");
@@ -959,8 +961,19 @@ class WindowManager {
   createHotkeyCallback() {
     let lastToggleTime = 0;
     const DEBOUNCE_MS = 150;
+    // Linux sees only key presses, and X11 repeats a held key (#194).
+    let repeatGuard = null;
+    const ozonePlatform = app?.commandLine?.getSwitchValue?.("ozone-platform") ?? "";
+    if (takesKeysFromX11({ ozonePlatform })) {
+      repeatGuard = new KeyRepeatGuard();
+      void readRepeatDelayMs().then((ms) => repeatGuard.setRepeatDelay(ms));
+    }
 
     return async () => {
+      if (repeatGuard && !repeatGuard.accept()) {
+        return;
+      }
+
       if (this.hotkeyManager.isInListeningMode()) {
         return;
       }
