@@ -35,6 +35,9 @@ test.use({
   // A toggle starts a recording: it hears this file, never a microphone.
   fakeAudioCaptureFile: path.resolve(__dirname, "..", "fixtures", "dictation", "banana.wav"),
   appEnv: { PRIVATETRANSCRIBE_DIAG_DISABLE_GLOBAL_SHORTCUT: "0" },
+  // PT_E2E_OZONE=x11 runs the app under XWayland, where the X11 repeat guard
+  // is on (#194) and GNOME's presses must skip it.
+  appArgs: process.env.PT_E2E_OZONE ? [`--ozone-platform=${process.env.PT_E2E_OZONE}`] : [],
 });
 
 const pressKeys = (...args: string[]) =>
