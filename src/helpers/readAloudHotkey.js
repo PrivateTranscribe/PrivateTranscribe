@@ -8,10 +8,10 @@
  * depends on. This owns nothing but its own registration.
  *
  * Two things it must survive:
- *  - HotkeyManager calls globalShortcut.unregisterAll() when the dictation
- *    hotkey is re-registered or captured, which silently drops every other
- *    shortcut in the process. `reapply()` exists so the caller can put this one
- *    back afterwards.
+ *  - Changing or capturing the dictation hotkey can drop other shortcuts in
+ *    the process. On Linux it once called globalShortcut.unregisterAll() at
+ *    startup, which silently took this key (#193). `reapply()` exists so the
+ *    caller can put this one back afterwards.
  *  - e2e runs must never bind a machine-global key, so the same diagnostic flag
  *    HotkeyManager honours skips registration here too.
  */
