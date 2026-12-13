@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 const nodeRequire = createRequire(import.meta.url);
 const KeyRepeatGuard = nodeRequire("../../../src/helpers/keyRepeatGuard.js");
-const { parseXsetRepeatDelay, DEFAULT_REPEAT_DELAY_MS, MARGIN_MS } = KeyRepeatGuard;
+const { parseXsetRepeatDelay, takesKeysFromX11, DEFAULT_REPEAT_DELAY_MS, MARGIN_MS } =
+  KeyRepeatGuard;
 
 /** Fires at the given times (ms) through one guard; returns which counted. */
 function fire(times: number[], repeatDelayMs = 500) {
@@ -44,6 +45,12 @@ describe("KeyRepeatGuard", () => {
     expect(fire([0, 500 + MARGIN_MS + 10])).toEqual([true, true]);
   });
 
+  // A dropped tap must not push the window on, or quick taps would keep
+  // being lost one after another.
+  it("counts a tap after a dropped one once the repeat delay has passed", () => {
+    expect(fire([0, 550, 1100])).toEqual([true, false, true]);
+  });
+
   it("follows a longer repeat delay", () => {
     const results = fire(held(0, 2000, 900), 900);
     expect(results.filter(Boolean)).toHaveLength(1);
@@ -67,5 +74,22 @@ describe("parseXsetRepeatDelay", () => {
 
   it("falls back to the Xorg default", () => {
     expect(DEFAULT_REPEAT_DELAY_MS).toBe(660);
+  });
+});
+
+describe("takesKeysFromX11", () => {
+  const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" };
+
+  it("is true for an X11 session", () => {
+    expect(takesKeysFromX11({ platform: "linux", env: { XDG_SESSION_TYPE: "x11" } })).toBe(true);
+  });
+
+  it("is false for native Wayland, whose portal shortcut does not repeat", () => {
+    expect(takesKeysFromX11({ platform: "linux", env: wayland })).toBe(false);
+    expect(takesKeysFromX11({ platform: "linux", env: wayland, ozonePlatform: "x11" })).toBe(true);
+  });
+
+  it("is false off Linux", () => {
+    expect(takesKeysFromX11({ platform: "win32", env: {} })).toBe(false);
   });
 });
