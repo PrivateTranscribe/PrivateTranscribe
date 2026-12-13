@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.3 - 2026-12-13
+
+### Fixed
+
+- Clicking the dictation overlay during a voice call no longer minimizes it when your mute key is Ctrl+M. You can keep your existing Discord shortcut.
+- If Windows hides or minimizes the overlay during recording, PrivateTranscribe brings it back once. The overlay stays hidden if you snooze it or turn it off.
+- Pressing Escape while the microphone opens cancels the recording. Before, the overlay could disappear and the microphone would start recording anyway.
+
 ## 0.28.2 - 2026-12-13
 
 ### Changed
