@@ -102,8 +102,14 @@ afterEach(() => {
   restoreEnv("NODE_ENV", saved.nodeEnv);
 });
 
+// These cases are about the Windows update feed. Linux leaves updates to
+// Software Updater and never reads the feed, so a Linux runner pins win32.
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+Object.defineProperty(process, "platform", { ...realPlatform, value: "win32" });
+
 afterAll(() => {
   moduleWithLoader._load = originalLoad;
+  Object.defineProperty(process, "platform", realPlatform);
 });
 
 describe("app updates in a copy built from source", () => {
