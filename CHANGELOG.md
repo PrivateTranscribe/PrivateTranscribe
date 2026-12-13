@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.28.2 - 2026-12-13
+
+### Changed
+
+- The sidebar no longer shows the "Installed build" label, which every user saw and which told them nothing. Development copies keep their label.
+
+### Fixed
+
+- Setup finishes on a PC with no microphone. Before, the Permissions step waited for a microphone to open and Next never became available. Next now follows your Allow. With no microphone the card says Allowed and explains that dictation needs one and file transcription works without. A microphone plugged in later is picked up without another click. When Windows blocks the microphone you can still continue, and the Privacy button stays on the card.
+- Local Whisper keeps repeated digits. Before, a code that ended in five equal digits could lose all five.
+- Local Whisper no longer ends a dictation with a long sentence you never said, such as an unrelated introduction. A last sentence that starts too late to be said in the audio after you stopped talking is dropped. Short endings and sentences the app cannot time stay.
+- A quiet word after a loud sentence, such as a soft "thank you", is no longer cut from the dictation.
+- A short reply after a pause, such as "thank you", is kept, and breathing alone no longer turns into one. The app now goes by how long you actually spoke, with both Whisper and Parakeet.
+- The app quits fully when you close it. Before, a step that failed while quitting could leave it running, in 15 of 200 test launches.
+
 ## 0.28.1 - 2026-12-12
 
 ### Changed
