@@ -3374,7 +3374,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
               <MicPermissionWarning
                 error={permissionsHook.micPermissionError}
                 onOpenSoundSettings={permissionsHook.openSoundInputSettings}
-                onOpenPrivacySettings={permissionsHook.openMicPrivacySettings}
+                onOpenPrivacySettings={
+                  permissionsHook.micStatus === "no-device"
+                    ? undefined
+                    : permissionsHook.openMicPrivacySettings
+                }
               />
             )}
 
