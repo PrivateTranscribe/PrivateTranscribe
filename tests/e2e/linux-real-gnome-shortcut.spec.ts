@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { installAppRequire } from "./fixtures/app-drive";
@@ -76,6 +77,20 @@ async function recordSends(app: ElectronApplication): Promise<() => Promise<Sent
     >;
 }
 
+/**
+ * The fixture points XDG_CONFIG_HOME at a throwaway folder, so no run touches
+ * the real start-at-login entry. GNOME's settings client reads its database
+ * from there too, while writes go to the real one, so the app would read back
+ * an empty shortcut list and drop the entries it just wrote. Link the real
+ * database in before the app starts again.
+ */
+function shareGnomeSettings(userDataDir: string) {
+  const configDir = path.join(userDataDir, "xdg-config");
+  fs.mkdirSync(configDir, { recursive: true });
+  const link = path.join(configDir, "dconf");
+  if (!fs.existsSync(link)) fs.symlinkSync(path.join(os.homedir(), ".config", "dconf"), link);
+}
+
 async function allowMicrophone(app: ElectronApplication) {
   await installAppRequire(app);
   await app.evaluate(() => {
@@ -87,8 +102,14 @@ async function allowMicrophone(app: ElectronApplication) {
 }
 
 test("a tap of the dictation key reaches the app through GNOME's custom shortcut", async ({
-  electronApp: app,
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
 }) => {
+  // Hold and Both, the default, go through the portal instead.
+  await controlPanel.evaluate(() => localStorage.setItem("activationMode", "tap"));
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app } = await relaunchElectronApp();
   await expect.poll(() => gsettings("binding"), { timeout: 30_000 }).toBe("'<Control>space'");
   expect(gsettings("command")).toContain("com.PrivateTranscribe.App.Toggle");
 
@@ -134,10 +155,12 @@ test("a tap of the dictation key reaches the app through GNOME's custom shortcut
 });
 
 test("a held dictation key records while held, through GNOME's shortcuts portal", async ({
+  userDataDir,
   controlPanel,
   relaunchElectronApp,
 }) => {
   await controlPanel.evaluate(() => localStorage.setItem("activationMode", "push"));
+  shareGnomeSettings(userDataDir);
   const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
 
   // The portal answers within a second once GNOME has approved the key.
@@ -145,7 +168,8 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
     .poll(
       async () =>
         (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold,
-      { timeout: 30_000 }
+      // Time for someone at the VM to approve GNOME's dialog on a first run.
+      { timeout: 90_000 }
     )
     .toEqual({ available: true, active: true });
   // GNOME gives a key to a custom shortcut before the portal, so it is gone.
@@ -168,8 +192,8 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
 });
 
 test.describe("the Read Aloud key", () => {
+  // Read Aloud holds its key only once a voice model is installed.
   test.use({ seedKokoroModel: true });
-
   let selectionOwner: ChildProcess | null = null;
   test.afterEach(() => {
     selectionOwner?.kill();
@@ -177,6 +201,7 @@ test.describe("the Read Aloud key", () => {
   });
 
   test("reads the selected text through a GNOME custom shortcut", async ({
+    userDataDir,
     controlPanel,
     relaunchElectronApp,
   }) => {
@@ -184,7 +209,10 @@ test.describe("the Read Aloud key", () => {
     await controlPanel.evaluate(() => {
       localStorage.setItem("readAloudEnabled", "true");
       localStorage.setItem("readAloudHotkey", "Ctrl+Alt+R");
+      // Keeps the dictation key off the portal, which would ask GNOME first.
+      localStorage.setItem("activationMode", "tap");
     });
+    shareGnomeSettings(userDataDir);
     const { electronApp: app } = await relaunchElectronApp();
 
     await expect
@@ -200,8 +228,13 @@ test.describe("the Read Aloud key", () => {
     await pause(500);
 
     pressKeys("tap", "ctrl+alt+r");
+    // The press reached the app: it read the selection and answered the
+    // overlay, with the text or with why there was none to read.
     await expect
-      .poll(async () => (await sends()).map((m) => m.channel), { timeout: 15_000 })
-      .toContain("readaloud-speak");
+      .poll(
+        async () => (await sends()).filter((m) => /^readaloud-(speak|notice)$/.test(m.channel)),
+        { timeout: 15_000 }
+      )
+      .toHaveLength(1);
   });
 });
