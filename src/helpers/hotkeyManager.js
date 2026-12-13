@@ -7,6 +7,8 @@ const GnomeShortcutManager = require("./gnomeShortcut");
 // the saved key from the page. No release builds or tests that path, so it keeps
 // the delay it was written with.
 const GNOME_HOTKEY_REGISTRATION_DELAY_MS = 1000;
+// The dictation key a new install starts with, outside macOS.
+const DEFAULT_DICTATION_HOTKEY = "CommandOrControl+Space";
 
 // Suggested alternative hotkeys when registration fails
 const SUGGESTED_HOTKEYS = {
@@ -629,7 +631,11 @@ class HotkeyManager {
             const savedHotkey = await mainWindow.webContents.executeJavaScript(`
               localStorage.getItem("dictationKey") || ""
             `);
-            const hotkey = savedHotkey && savedHotkey.trim() !== "" ? savedHotkey : "Alt+R";
+            // The same default as every other platform's path and the setup
+            // screens. This said Alt+R, so a new user on GNOME Wayland was
+            // shown Ctrl+Space while only Alt+R worked (#195).
+            const hotkey =
+              savedHotkey && savedHotkey.trim() !== "" ? savedHotkey : DEFAULT_DICTATION_HOTKEY;
             const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
 
             if (!this.sessionHotkeyEnabled) {
@@ -714,7 +720,7 @@ class HotkeyManager {
         this.notifyHotkeyFailure(savedHotkey, result);
       }
 
-      const defaultHotkey = process.platform === "darwin" ? "GLOBE" : "CommandOrControl+Space";
+      const defaultHotkey = process.platform === "darwin" ? "GLOBE" : DEFAULT_DICTATION_HOTKEY;
 
       if (defaultHotkey === "GLOBE") {
         this.currentHotkey = "GLOBE";
