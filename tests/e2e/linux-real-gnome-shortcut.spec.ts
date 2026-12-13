@@ -345,6 +345,89 @@ test("a declined GNOME window keeps the key on tap until the user asks again", a
   await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
 });
 
+test("a key changed in the Settings field asks GNOME once and holds", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(180_000);
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Space");
+  });
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+  await answerGnomeWindow("add", { ifShown: true });
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+
+  // The field captures the new key as a user presses it. Leaving capture and
+  // saving the key both bind, which must still be one GNOME window.
+  await panel.getByRole("button", { name: "Dictation", exact: true }).click();
+  const field = panel.getByRole("button", { name: "Dictation hotkey" });
+  await field.click();
+  await expect(field).toContainText("Recording");
+  await panel.keyboard.press("Control+Alt+J");
+  await answerGnomeWindow("add", { ifShown: true });
+  await pause(2_000);
+  expect(portalRequestPending()).toBe(false);
+  await expect
+    .poll(() => panel.evaluate(() => localStorage.getItem("dictationKey")))
+    .toBe("CommandOrControl+Alt+J");
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  pressKeys("tap", "ctrl+space");
+  await pause(1_500);
+  expect(await dictation()).toEqual([]);
+  pressKeys("hold", "1.5", "ctrl+alt+j");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
+});
+
+test.describe("first-run setup", () => {
+  test.use({ completeOnboarding: false });
+
+  test("holds GNOME's window back until the hotkey step asks for it", async ({
+    userDataDir,
+    controlPanel,
+    relaunchElectronApp,
+  }) => {
+    test.setTimeout(180_000);
+    // A key GNOME hasn't approved for the app, so a bind would ask at once.
+    await controlPanel.evaluate(() => {
+      localStorage.setItem("activationMode", "push");
+      localStorage.setItem("dictationKey", "CommandOrControl+Alt+K");
+      localStorage.setItem("onboardingCurrentStep", "4");
+    });
+    shareGnomeSettings(userDataDir);
+    const { controlPanel: panel } = await relaunchElectronApp();
+    const holdState = async () =>
+      (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+
+    await expect
+      .poll(holdState, { timeout: 15_000 })
+      .toMatchObject({ available: true, active: false, deferred: true });
+    await pause(3_000);
+    expect(portalRequestPending()).toBe(false);
+
+    const note = panel.getByTestId("onboarding-gnome-hold");
+    await expect(note).toContainText("Add Keyboard Shortcuts window opens when you press Allow");
+    await note.getByRole("button", { name: "Allow" }).click();
+    await answerGnomeWindow("add");
+    await expect
+      .poll(holdState, { timeout: 15_000 })
+      .toMatchObject({ active: true, deferred: false });
+    await expect(note).toBeHidden();
+  });
+});
+
 test("names what GNOME already runs on a key", async ({ controlPanel }) => {
   const owner = (key: string) =>
     controlPanel.evaluate((k) => window.electronAPI?.gnomeKeyOwner?.(k), key);
