@@ -427,15 +427,17 @@ test("the key taps while GNOME's window waits, and quitting then leaves nothing 
     whileClosed: async () => {
       await pause(2_000);
       pendingWhileClosed = portalRequestPending();
+      // The app can't close GNOME's window, so it stays with nothing behind
+      // it. Closing it then is harmless.
+      pressKeys("tap", "esc");
+      await pause(2_000);
     },
   }));
-  console.log(`request still listed after quit: ${pendingWhileClosed}`);
+  expect(pendingWhileClosed).toBe(false);
   expect(crashReportsSince(startedAt)).toEqual([]);
 
-  // The next start asks again. GNOME may still show the old window too.
+  // The next start asks again, and Add gives the hold.
   await answerGnomeWindow("add");
-  const second = await answerGnomeWindow("add", { ifShown: true });
-  console.log(`a second window after restart: ${second}`);
   await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
   expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
   await allowMicrophone(app);
