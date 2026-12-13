@@ -191,13 +191,19 @@ class ClipboardManager {
 
   /** The GNOME Wayland paste, or null on any other desktop. */
   getGnomeWaylandPaste() {
-    if (process.platform !== "linux" || !GnomeWaylandPaste.isGnomeWaylandSession()) return null;
+    if (process.platform !== "linux" || !GnomeWaylandPaste.isGnomeWaylandSession(process.env)) {
+      return null;
+    }
     if (!this.gnomeWaylandPaste) {
       this.gnomeWaylandPaste = new GnomeWaylandPaste({
         stateFile: path.join(app.getPath("userData"), GnomeWaylandPaste.STATE_FILE),
         clipboard,
         restoreDelayMs: RESTORE_DELAYS.linux,
         restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        // The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js).
+        isXWayland: () =>
+          app.commandLine.getSwitchValue("ozone-platform") === "x11" ||
+          app.commandLine.getSwitchValue("ozone-platform-hint") === "x11",
         logger: debugLogger,
       });
     }

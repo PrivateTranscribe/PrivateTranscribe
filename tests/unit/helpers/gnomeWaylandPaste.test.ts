@@ -16,7 +16,11 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(outcome: string = OUTCOME.PASTED, savedState: object | null = null) {
+function setup(
+  outcome: string = OUTCOME.PASTED,
+  savedState: object | null = null,
+  isXWayland = true
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pt-gnome-paste-"));
   dirs.push(dir);
   const stateFile = path.join(dir, GnomeWaylandPaste.STATE_FILE);
@@ -47,6 +51,7 @@ function setup(outcome: string = OUTCOME.PASTED, savedState: object | null = nul
     stateFile,
     clipboard,
     restoreDelayMs: 200,
+    isXWayland: () => isXWayland,
     restoreClipboard: async (snapshot: unknown) => {
       restored.push(snapshot);
       selections.clipboard = "before";
@@ -105,10 +110,26 @@ describe("pasting on GNOME Wayland", () => {
     expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
   });
 
+  it("presses nothing from a native Wayland window, whose clipboard never leaves the app", async () => {
+    // Shift+Insert would paste whatever the target held before.
+    const { paste, chords } = setup(OUTCOME.PASTED, null, false);
+    const result = await paste.paste("dictated", { text: "before" });
+    expect(chords).toEqual([]);
+    expect(result).toMatchObject({
+      delivered: false,
+      dispatched: false,
+      fallbackReason: "native-wayland",
+    });
+  });
+
   it("is allowed once GNOME's window is answered with Share, and remembers it", async () => {
     const { paste, stateFile } = setup(OUTCOME.ALLOWED);
     expect(paste.getState()).toEqual({ allowed: false, declined: false });
-    expect(await paste.requestPermission()).toMatchObject({ allowed: true, declined: false });
+    expect(await paste.requestPermission()).toMatchObject({
+      allowed: true,
+      declined: false,
+      outcome: OUTCOME.ALLOWED,
+    });
     expect(JSON.parse(fs.readFileSync(stateFile, "utf8")).restoreToken).toBe("token-1");
   });
 

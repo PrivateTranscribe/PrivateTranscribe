@@ -709,13 +709,17 @@ export const useAudioRecording = (toast, options = {}) => {
             // attempts still keep the transcript on the clipboard and in History.
             const pasteKey =
               (window.electronAPI?.getPlatform?.() ?? "win32") === "darwin" ? "Cmd+V" : "Ctrl+V";
-            // GNOME Wayland pastes only after the user allows it in GNOME's window.
+            // GNOME Wayland pastes only after the user allows it in GNOME's window,
+            // and only when the app runs under XWayland, as its launcher starts it.
+            const reason = delivery.pasteFallbackReason;
             const description =
-              delivery.pasteFallbackReason === "gnome-permission"
+              reason === "gnome-permission"
                 ? "Click your text field and press Ctrl+V, or Ctrl+Shift+V in a terminal. To paste for you, allow it under Settings, Microphone & Permissions."
-                : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
+                : reason === "native-wayland"
+                  ? "Started this way, PrivateTranscribe can't reach other apps on GNOME. Your text is in History. Start it from its app icon to paste."
+                  : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
             toastRef.current?.({
-              title: "Text copied",
+              title: reason === "native-wayland" ? "Text not pasted" : "Text copied",
               description,
               variant: "default",
               duration: 6000,

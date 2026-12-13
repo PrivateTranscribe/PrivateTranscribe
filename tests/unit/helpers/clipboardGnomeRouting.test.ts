@@ -1,0 +1,98 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+const filename = path.resolve("src/helpers/clipboard.js");
+const requireHelper = createRequire(filename);
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/**
+ * The real ClipboardManager in a GNOME Wayland session, with Electron's
+ * clipboard faked. `ozonePlatform` is what the launcher passed, if anything.
+ * No permission is saved, so GNOME's portal is never called.
+ */
+function gnomeSession(ozonePlatform: string) {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "pt-gnome-route-"));
+  dirs.push(userData);
+  const selections = { clipboard: "before", primary: "selected before" };
+  const clipboard = {
+    read: async () => [
+      { types: ["text/plain"], getType: async () => new Blob([selections.clipboard]) },
+    ],
+    readText: async () => selections.clipboard,
+    writeText: vi.fn(async (text: string) => {
+      selections.clipboard = text;
+    }),
+    write: vi.fn(async () => {}),
+    selection: {
+      readText: async () => selections.primary,
+      writeText: async (text: string) => {
+        selections.primary = text;
+      },
+    },
+  };
+  const app = {
+    getPath: () => userData,
+    commandLine: {
+      getSwitchValue: (name: string) => (name === "ozone-platform" ? ozonePlatform : ""),
+    },
+  };
+  const module = { exports: undefined as any };
+  vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+    module,
+    __dirname: path.dirname(filename),
+    setTimeout,
+    clearTimeout,
+    console,
+    process: {
+      platform: "linux",
+      env: { XDG_SESSION_TYPE: "wayland", XDG_CURRENT_DESKTOP: "ubuntu:GNOME" },
+    },
+    require: (name: string) => {
+      if (name === "electron") return { clipboard, ClipboardItem: class {}, app };
+      return requireHelper(name);
+    },
+  });
+  const manager = new module.exports();
+  const xdotool = vi.spyOn(manager, "pasteLinux");
+  return { manager, selections, xdotool };
+}
+
+describe("ClipboardManager on GNOME Wayland", () => {
+  test("leaves the text in both selections until the user allows pasting", async () => {
+    const { manager, selections, xdotool } = gnomeSession("x11");
+    const result = await manager.pasteText("dictated");
+    expect(result).toMatchObject({
+      delivered: false,
+      dispatched: false,
+      clipboardPreserved: true,
+      fallbackReason: "gnome-permission",
+      method: "gnome-remote-desktop",
+    });
+    // xdotool reports success on GNOME Wayland while nothing arrives.
+    expect(xdotool).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
+    expect(manager.checkPasteTools()).toMatchObject({
+      method: "gnome-remote-desktop",
+      gnomePaste: { allowed: false, declined: false },
+    });
+  });
+
+  test("presses nothing when started without the launcher", async () => {
+    const { manager, xdotool } = gnomeSession("");
+    expect(await manager.pasteText("dictated")).toMatchObject({
+      delivered: false,
+      dispatched: false,
+      fallbackReason: "native-wayland",
+    });
+    expect(xdotool).not.toHaveBeenCalled();
+  });
+});

@@ -71,15 +71,19 @@ class GnomeWaylandPaste {
    * @param {object} options.clipboard Electron's clipboard
    * @param {number} options.restoreDelayMs wait before the selections go back
    * @param {(snapshot: object) => Promise<void>} options.restoreClipboard
+   * @param {() => boolean} options.isXWayland whether this app runs under
+   *   XWayland, as the launcher starts it
    */
   constructor({
     stateFile,
     clipboard,
     restoreDelayMs,
     restoreClipboard,
+    isXWayland,
     logger = { log() {}, warn() {} },
     createPaster = (tokenStore) => new LinuxRemoteDesktopPaste({ tokenStore, logger }),
   }) {
+    this.isXWayland = isXWayland;
     this.state = createStateStore(stateFile);
     this.clipboard = clipboard;
     this.restoreDelayMs = restoreDelayMs;
@@ -97,12 +101,16 @@ class GnomeWaylandPaste {
     };
   }
 
-  /** Opens GNOME's Remote Desktop window. Only from a button the user pressed. */
+  /**
+   * Opens GNOME's Remote Desktop window. Only from a button the user pressed.
+   * `outcome` is GNOME's answer; "allowed" with `allowed: false` means GNOME
+   * said yes without a token to remember it by.
+   */
   async requestPermission() {
     const outcome = await this.paster.requestPermission();
     if (outcome === OUTCOME.ALLOWED) this.state.setDeclined(false);
     if (outcome === OUTCOME.DECLINED) this.state.setDeclined(true);
-    return { outcome, ...this.getState() };
+    return { ...this.getState(), outcome };
   }
 
   /**
@@ -110,6 +118,22 @@ class GnomeWaylandPaste {
    * Resolves the delivery result the renderer reads.
    */
   async paste(text, snapshot) {
+    // Started without the launcher (a dev run, the binary itself, or
+    // --ozone-platform=wayland), the app's clipboard never reaches the target,
+    // and Shift+Insert would paste what the target held before.
+    if (!this.isXWayland()) {
+      this.logger.log("[GnomeWaylandPaste] Native Wayland window: nothing pressed");
+      return {
+        delivered: false,
+        dispatched: false,
+        clipboardPreserved: true,
+        fallback: "history",
+        fallbackReason: "native-wayland",
+        method: "gnome-remote-desktop",
+        enterSent: false,
+      };
+    }
+
     let primaryBefore = null;
     try {
       primaryBefore = await this.clipboard.selection.readText();
