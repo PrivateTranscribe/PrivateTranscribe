@@ -128,3 +128,55 @@ jobs:
           PT_E2E_EXECUTABLE: /opt/PrivateTranscribe/privatetranscribe
           PT_E2E_SKIP_BUILD: "1"
         run: xvfb-run -a npx playwright test tests/e2e/app-launch.spec.ts
+
+  # The e2e suite on Linux, under Xvfb, so a change that breaks the app there
+  # shows up. Linux is not released, so this is not a required check. It runs
+  # the specs that pass on a clean runner today: the runner has no models, no
+  # keyring and no sound server. tests/e2e/linux-ci-excluded.ts lists the
+  # specs it leaves out and why (#185).
+  linux-e2e:
+    name: E2E tests on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci
+
+      - name: Prepare bundled resources
+        run: npm run prepare:resources
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
+      - name: E2E tests
+        env:
+          PT_E2E_LINUX_CI: "1"
+        run: xvfb-run -a npm run test:e2e
+
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-e2e-report
+          path: |
+            playwright-report
+            test-results/e2e
+          retention-days: 7
