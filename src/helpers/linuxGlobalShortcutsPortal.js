@@ -28,7 +28,8 @@ const GLOBAL_SHORTCUTS_INTERFACE = "org.freedesktop.portal.GlobalShortcuts";
 // What GNOME 50.1 answers when the user presses Cancel in its shortcuts dialog.
 const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
 const DBUS_CALL_TIMEOUT_MS = 5000;
-// The first bind shows GNOME's dialog, which waits on the user.
+// CreateSession answers at once. BindShortcuts can show GNOME's window, so
+// it has no timeout: see _closeSession.
 const PORTAL_REQUEST_TIMEOUT_MS = 120000;
 
 const REGISTRATION = Object.freeze({
@@ -73,6 +74,8 @@ class LinuxGlobalShortcutsPortal {
     this.boundTrigger = null;
     this.activationListener = null;
     this.deactivationListener = null;
+    /** Session handle -> a promise that settles once GNOME's window is answered. */
+    this.openWindows = new Map();
     this.closedListener = null;
     this.shortcutId = shortcutId;
     this.description = description;
@@ -189,7 +192,7 @@ class LinuxGlobalShortcutsPortal {
       if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
       const bindRequestToken = this._newToken();
       askedUser = true;
-      const result = await this._request(
+      const binding = this._request(
         "BindShortcuts",
         "oa(sa{sv})sa{sv}",
         [
@@ -206,8 +209,22 @@ class LinuxGlobalShortcutsPortal {
           "",
           vardict([["handle_token", "s", bindRequestToken]]),
         ],
-        bindRequestToken
+        bindRequestToken,
+        { timeoutMs: null }
       );
+      this.openWindows.set(
+        sessionHandle,
+        binding.then(
+          () => undefined,
+          () => undefined
+        )
+      );
+      let result;
+      try {
+        result = await binding;
+      } finally {
+        this.openWindows.delete(sessionHandle);
+      }
       if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
       const shortcuts = readDict(result).get("shortcuts") || [];
       const bound = shortcuts.find(([id]) => id === this.shortcutId);
@@ -250,6 +267,17 @@ class LinuxGlobalShortcutsPortal {
   }
 
   async _closeSession(sessionHandle) {
+    // GNOME's window can't be closed by the app: neither Session.Close nor
+    // Request.Close dismisses it. Closing the session while it is open makes
+    // xdg-desktop-portal-gnome 50.0 crash (SIGSEGV) once the user answers, so
+    // the session closes after that. A connection that ends is safe.
+    const window = this.openWindows.get(sessionHandle);
+    if (window) {
+      window.then(() => {
+        if (this.bus) this._closeSession(sessionHandle);
+      });
+      return;
+    }
     try {
       await this._invoke({
         destination: PORTAL_SERVICE,
@@ -353,14 +381,14 @@ class LinuxGlobalShortcutsPortal {
     }
   }
 
-  _request(member, signature, body, token) {
+  _request(member, signature, body, token, { timeoutMs = this.requestTimeoutMs } = {}) {
     return portalRequest(this.bus, {
       iface: GLOBAL_SHORTCUTS_INTERFACE,
       member,
       signature,
       body,
       token,
-      timeoutMs: this.requestTimeoutMs,
+      timeoutMs,
       callTimeoutMs: this.callTimeoutMs,
     });
   }

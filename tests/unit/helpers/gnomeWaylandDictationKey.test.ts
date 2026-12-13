@@ -200,6 +200,13 @@ describe("GnomeWaylandDictationKey", () => {
     expect(steps).toContain("portal:bind CTRL+ALT+j as dictation-control-alt-j");
   });
 
+  it("asks GNOME once when the same key is bound twice while its window is open", async () => {
+    const { key, steps } = keyWith();
+    key.setWantsHold(true);
+    await Promise.all([key.registerKeybinding("<Control>space"), key.askAgain()]);
+    expect(steps.filter((step) => step.startsWith("portal:bind"))).toHaveLength(1);
+  });
+
   it("holds GNOME's dialog back until setup has explained it", async () => {
     const { key, steps } = keyWith();
     key.setWantsHold(true);

@@ -211,7 +211,16 @@ class GnomeWaylandDictationKey {
       this.logger.log("[GnomeWaylandKey] The user declined the hold shortcut, so it stays on tap");
       await this._releaseHold();
     } else if (this.wantsHold) {
-      const outcome = await this._bindHold(shortcut);
+      const id = shortcutIdFor(shortcut);
+      // GNOME's window for this key may still be open. Another bind would
+      // stack a second window, so wait on the one already asking.
+      if (this.holdBinding?.id !== id) {
+        const promise = this._bindHold(shortcut).finally(() => {
+          if (this.holdBinding?.promise === promise) this.holdBinding = null;
+        });
+        this.holdBinding = { id, promise };
+      }
+      const outcome = await this.holdBinding.promise;
       if (outcome === REGISTRATION.DECLINED) this.declined.add(shortcutIdFor(shortcut));
       if (outcome === REGISTRATION.BOUND) this.declined.delete(shortcutIdFor(shortcut));
       // SUPERSEDED: a newer bind owns the key, and a tap shortcut here would

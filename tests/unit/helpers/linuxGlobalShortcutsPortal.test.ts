@@ -299,6 +299,43 @@ describe("binding the key", () => {
     expect(await first).toBe(REGISTRATION.SUPERSEDED);
     expect(portal.sessionHandle).toBe("/session/2");
   });
+
+  it("waits for GNOME's window however long it takes", async () => {
+    const bus = createBus();
+    const portal = portalOn(bus, { requestTimeoutMs: 5 });
+    const bind = deferred<unknown>();
+    const timeouts: Array<number | null | undefined> = [];
+    portal._request = (member: string, _s: string, _b: unknown, _t: string, options?: any) => {
+      timeouts.push(options?.timeoutMs);
+      return member === "CreateSession" ? Promise.resolve(sessionReply(SESSION)) : bind.promise;
+    };
+    const binding = portal.registerKeybinding("CTRL+space", () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    bind.resolve(shortcutsReply("dictation"));
+    expect(await binding).toBe(REGISTRATION.BOUND);
+    // CreateSession keeps the default timeout; BindShortcuts has none.
+    expect(timeouts).toEqual([undefined, null]);
+  });
+
+  it("closes a session only after GNOME's window on it is answered", async () => {
+    const bus = createBus();
+    const portal = portalOn(bus);
+    const bind = deferred<unknown>();
+    portal._request = (member: string) =>
+      member === "CreateSession" ? Promise.resolve(sessionReply(SESSION)) : bind.promise;
+    const closes = () =>
+      bus.calls.invoke.filter((m) => m.member === "Close" && m.path === SESSION).length;
+
+    const binding = portal.registerKeybinding("CTRL+space", () => undefined);
+    await new Promise(setImmediate);
+    await portal.unregisterKeybinding();
+    expect(closes()).toBe(0);
+
+    bind.resolve(shortcutsReply("dictation"));
+    expect(await binding).toBe(REGISTRATION.SUPERSEDED);
+    await new Promise(setImmediate);
+    expect(closes()).toBe(1);
+  });
 });
 
 describe("losing the key while it is held", () => {

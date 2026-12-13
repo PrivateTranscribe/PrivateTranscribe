@@ -205,6 +205,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
   // GNOME Wayland's hold shortcut. Its dialog waits until this step says so.
   const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
+  const [gnomeHoldAsking, setGnomeHoldAsking] = useState(false);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
@@ -1329,9 +1330,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={gnomeHoldAsking}
                     onClick={async () => {
-                      const state = await window.electronAPI?.gnomeHoldAskAgain?.();
-                      if (state) setGnomeHold(state);
+                      setGnomeHoldAsking(true);
+                      try {
+                        const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                        if (state) setGnomeHold(state);
+                      } finally {
+                        setGnomeHoldAsking(false);
+                      }
                     }}
                   >
                     {gnomeHold.declined ? "Ask again" : "Allow"}

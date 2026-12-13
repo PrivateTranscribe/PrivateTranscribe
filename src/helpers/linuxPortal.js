@@ -101,11 +101,14 @@ async function portalRequest(
       finish(err);
     };
     bus.signals.once(signal, onResponse);
-    timeoutId = setTimeout(
-      () => finish(new Error(`Portal request "${member}" timed out`)),
-      timeoutMs
-    );
-    timeoutId.unref?.();
+    // null: the request waits on the user, for as long as they take.
+    if (timeoutMs != null) {
+      timeoutId = setTimeout(
+        () => finish(new Error(`Portal request "${member}" timed out`)),
+        timeoutMs
+      );
+      timeoutId.unref?.();
+    }
     bus.invoke(
       { destination: PORTAL_SERVICE, path: PORTAL_PATH, interface: iface, member, signature, body },
       (err) => {
