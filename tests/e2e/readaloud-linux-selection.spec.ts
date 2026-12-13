@@ -28,7 +28,7 @@ test.afterEach(() => {
   owner = null;
 });
 
-test("reads another app's selection and keeps the clipboard", async ({ app }) => {
+test("reads another app's selection and keeps the clipboard", async ({ electronApp: app }) => {
   // CI installs xclip, so a missing one there is a broken job, not a skip.
   test.skip(!hasXclip && !process.env.CI, "needs xclip to own the primary selection");
   expect(hasXclip, "xclip must be installed").toBe(true);
