@@ -17,6 +17,7 @@ const GnomeShortcutManager = require("./gnomeShortcut");
 const {
   findGnomeKeyOwner,
   getGnomeShortcutRegistry,
+  readGnomeKeyOwners,
   usesGnomeShortcuts,
 } = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
@@ -2014,10 +2015,15 @@ class IPCHandlers {
     // GNOME Wayland: show GNOME's "Add Keyboard Shortcuts" dialog for the
     // hold shortcut again, from Settings after a decline or from setup.
     // GNOME Wayland: what GNOME already runs on a key, so Settings can say so.
+    // Read once for every hotkey field on a page, not once per field.
+    let gnomeKeyOwners = null;
     ipcMain.handle("gnome-key-owner", async (_event, accelerator) => {
       if (!usesGnomeShortcuts() || typeof accelerator !== "string" || !accelerator) return null;
       try {
-        return findGnomeKeyOwner(accelerator);
+        if (!gnomeKeyOwners || Date.now() - gnomeKeyOwners.at > 10_000) {
+          gnomeKeyOwners = { at: Date.now(), owners: readGnomeKeyOwners() };
+        }
+        return findGnomeKeyOwner(accelerator, { owners: gnomeKeyOwners.owners });
       } catch {
         return null;
       }

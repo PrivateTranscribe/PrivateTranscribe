@@ -215,12 +215,16 @@ function bindingsIn(value) {
 }
 
 /**
- * What GNOME already runs on this key, as a name a person reads, or null.
- * The app's own custom shortcuts don't count.
+ * Every key GNOME already runs something on: canonical binding -> a name a
+ * person reads. The app's own custom shortcuts don't count. About a dozen
+ * gsettings calls, so callers cache the result.
  */
-function findGnomeKeyOwner(accelerator, { run = runGsettings } = {}) {
-  const wanted = canonicalBinding(GnomeShortcutManager.convertToGnomeFormat(accelerator));
-  if (!wanted) return null;
+function readGnomeKeyOwners({ run = runGsettings } = {}) {
+  const owners = new Map();
+  const add = (binding, name) => {
+    const key = canonicalBinding(binding);
+    if (key && !owners.has(key)) owners.set(key, name);
+  };
   for (const schema of KEYBINDING_SCHEMAS) {
     let output = "";
     try {
@@ -231,9 +235,7 @@ function findGnomeKeyOwner(accelerator, { run = runGsettings } = {}) {
     for (const line of output.split("\n")) {
       const [, key, value] = line.match(/^\S+\s+(\S+)\s+(.*)$/) || [];
       if (!key || key === "custom-keybindings") continue;
-      if (bindingsIn(value).some((binding) => canonicalBinding(binding) === wanted)) {
-        return key.replace(/-/g, " ");
-      }
+      for (const binding of bindingsIn(value)) add(binding, key.replace(/-/g, " "));
     }
   }
   try {
@@ -241,15 +243,21 @@ function findGnomeKeyOwner(accelerator, { run = runGsettings } = {}) {
     for (const path of paths) {
       if (path.includes("/PrivateTranscribe")) continue;
       const binding = bindingsIn(run(["get", `${KEYBINDING_SCHEMA}:${path}`, "binding"]))[0];
-      if (binding && canonicalBinding(binding) === wanted) {
-        const name = bindingsIn(run(["get", `${KEYBINDING_SCHEMA}:${path}`, "name"]))[0];
-        return name ? `the custom shortcut "${name}"` : "a custom shortcut";
-      }
+      if (!binding) continue;
+      const name = bindingsIn(run(["get", `${KEYBINDING_SCHEMA}:${path}`, "name"]))[0];
+      add(binding, name ? `the custom shortcut "${name}"` : "a custom shortcut");
     }
   } catch {
     // No custom shortcuts to compare.
   }
-  return null;
+  return owners;
+}
+
+/** What GNOME already runs on this key, as a name a person reads, or null. */
+function findGnomeKeyOwner(accelerator, { owners, run } = {}) {
+  const wanted = canonicalBinding(GnomeShortcutManager.convertToGnomeFormat(accelerator));
+  if (!wanted) return null;
+  return (owners ?? readGnomeKeyOwners({ run })).get(wanted) ?? null;
 }
 
 let shared = null;
@@ -271,6 +279,7 @@ function usesGnomeShortcuts() {
 
 module.exports = {
   findGnomeKeyOwner,
+  readGnomeKeyOwners,
   canonicalBinding,
   GnomeShortcutRegistry,
   getGnomeShortcutRegistry,
