@@ -26,15 +26,35 @@ function autostartEntryPath(options = {}) {
   return path.join(autostartDir(options.env, options.homedir), ENTRY_FILE_NAME);
 }
 
+// The packaged binary is "<name>-app", started by a launcher script under the
+// app's own name that picks XWayland on GNOME (scripts/lib/linux-launcher.js).
+const WRAPPED_BINARY_SUFFIX = "-app";
+
+/**
+ * What starts the app again: the launcher when there is one, since starting
+ * the binary itself skips XWayland on GNOME and dictation can't paste.
+ */
+function launcherPath(execPath, exists = fs.existsSync) {
+  if (!execPath.endsWith(WRAPPED_BINARY_SUFFIX)) return execPath;
+  const launcher = execPath.slice(0, -WRAPPED_BINARY_SUFFIX.length);
+  return exists(launcher) ? launcher : execPath;
+}
+
 /**
  * The command a login should run. An AppImage runs from a mount point that
  * changes every launch, so it registers the AppImage file itself ($APPIMAGE).
  * A dev run registers Electron plus the app path, as `electron .` does.
  */
-function launchCommand({ execPath, env = process.env, isPackaged = true, appPath = "" }) {
+function launchCommand({
+  execPath,
+  env = process.env,
+  isPackaged = true,
+  appPath = "",
+  exists = fs.existsSync,
+}) {
   if (env.APPIMAGE) return [env.APPIMAGE];
   if (!isPackaged && appPath) return [execPath, appPath];
-  return [execPath];
+  return [launcherPath(execPath, exists)];
 }
 
 // Desktop Entry Exec quoting: wrap in double quotes and escape ", `, $ and \.
@@ -106,6 +126,7 @@ module.exports = {
   autostartDir,
   autostartEntryPath,
   launchCommand,
+  launcherPath,
   buildAutostartEntry,
   readAutostartState,
   isAutostartEnabled,
