@@ -11,6 +11,11 @@ import {
   tapMainLog,
 } from "./fixtures/app-drive";
 
+test.skip(
+  process.platform !== "win32",
+  "Windows only: drives the Windows key listener and the Windows lock screen"
+);
+
 /**
  * The dictation key after launch and through a lock, in the running app.
  *

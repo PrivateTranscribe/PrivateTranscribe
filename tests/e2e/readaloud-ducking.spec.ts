@@ -84,10 +84,11 @@ test.describe("read aloud ducking", () => {
       ducked.duckRequests,
       "a read starting did not reach the ducking module"
     ).toBe(before.duckRequests + 1);
+    // Elsewhere the module has no per-app ducking and stops before the flag.
     expect(
       ducked.lastReason,
       "the diagnostic flag did not stop the real PowerShell call"
-    ).toBe("diagnostic-flag");
+    ).toBe(process.platform === "win32" ? "diagnostic-flag" : "unsupported-platform");
     expect(ducked.duckCalls, "a test run must never change the machine's audio").toBe(0);
     expect(ducked.ducked).toBe(false);
 

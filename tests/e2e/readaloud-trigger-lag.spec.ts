@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 
+test.skip(process.platform !== "win32", "Windows only: times the Windows copy worker");
+
 /**
  * Ledger gate `readaloud-trigger-lag`: pressing the Read Aloud hotkey must not
  * stutter the machine.

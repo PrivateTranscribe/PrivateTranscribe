@@ -15,6 +15,8 @@ import type { Page } from "@playwright/test";
  */
 
 const SYSTEM_PATH = ["C:\\Windows\\System32", "C:\\Windows"].join(";");
+// The npm .cmd shim and %APPDATA%\\npm are how Windows installs Claude Code.
+const WINDOWS_INSTALL = "Windows only: finds Claude Code through the npm .cmd shim";
 
 type Machine = { root: string; home: string; appData: string; npmPrefix: string };
 
@@ -94,6 +96,7 @@ const claudeStatusLine = (page: Page) =>
   page.getByRole("status").filter({ hasText: /Claude Code/ });
 
 test.describe("Claude Code installed with npm", () => {
+  test.skip(process.platform !== "win32", WINDOWS_INSTALL);
   const machine = makeMachine("npm");
   let exe = "";
   test.beforeAll(() => {
@@ -112,6 +115,7 @@ test.describe("Claude Code installed with npm", () => {
 });
 
 test.describe("Claude Code installed natively while the app is open", () => {
+  test.skip(process.platform !== "win32", WINDOWS_INSTALL);
   const machine = makeMachine("native-later");
   test.beforeAll(() => freshMachine(machine));
   test.use({ appEnv: envFor(machine, SYSTEM_PATH) });
@@ -133,6 +137,7 @@ test.describe("Claude Code installed natively while the app is open", () => {
 });
 
 test.describe("Claude Code installed with npm while the app is open", () => {
+  test.skip(process.platform !== "win32", WINDOWS_INSTALL);
   const machine = makeMachine("npm-later");
   test.beforeAll(() => freshMachine(machine));
   test.use({ appEnv: envFor(machine, SYSTEM_PATH) });
