@@ -329,7 +329,14 @@ class HotkeyManager {
   /** Whether the GNOME Wayland key can report a hold, and does now. */
   getGnomeHoldState() {
     if (!this.useGnome || !this.gnomeManager?.getHoldState) {
-      return { probed: false, available: false, active: false };
+      // Only GNOME on Wayland has a check to wait for, and only until
+      // initializeGnomeShortcuts has ended.
+      const pending =
+        process.platform === "linux" &&
+        GnomeShortcutManager.isWayland() &&
+        GnomeShortcutManager.isGnome() &&
+        !this.gnomeCheckDone;
+      return { probed: !pending, available: false, active: false };
     }
     return this.gnomeManager.getHoldState();
   }
@@ -666,6 +673,8 @@ class HotkeyManager {
         debugLogger.log("[HotkeyManager] GNOME shortcut init failed:", err.message);
         this.gnomeManager = null;
         this.useGnome = false;
+      } finally {
+        this.gnomeCheckDone = true;
       }
     }
 

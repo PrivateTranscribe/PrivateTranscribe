@@ -143,6 +143,15 @@ describe("GnomeWaylandDictationKey", () => {
     expect(key.getHoldState()).toMatchObject({ available: false, active: false });
   });
 
+  it("ends the check when the portal throws, with hold off", async () => {
+    const { key, portal } = keyWith();
+    portal.init = async () => {
+      throw new Error("bus gone");
+    };
+    await expect(key.probeHold()).rejects.toThrow("bus gone");
+    expect(key.getHoldState()).toMatchObject({ probed: true, available: false });
+  });
+
   it("says hold is unknown until the portal check ends", async () => {
     const { key } = keyWith({ available: false });
     expect(key.getHoldState()).toMatchObject({ probed: false, available: false });

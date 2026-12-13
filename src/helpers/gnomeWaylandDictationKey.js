@@ -166,11 +166,15 @@ class GnomeWaylandDictationKey {
 
   /** Connect to the portal once, so Settings can offer the hold modes. */
   async probeHold() {
-    const portal = this._getPortal();
-    const available = await portal.init();
-    this.holdAvailable = available && portal.appIdRegistration !== APP_ID_REGISTRATION.FAILED;
-    this.holdProbed = true;
-    return this.holdAvailable;
+    try {
+      const portal = this._getPortal();
+      const available = await portal.init();
+      this.holdAvailable = available && portal.appIdRegistration !== APP_ID_REGISTRATION.FAILED;
+      return this.holdAvailable;
+    } finally {
+      // A check that throws has still ended: hold stays unavailable.
+      this.holdProbed = true;
+    }
   }
 
   getHoldState() {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const register = vi.fn(() => true);
 const unregister = vi.fn();
@@ -130,6 +130,33 @@ describe("HotkeyManager Windows native routing", () => {
 
     await manager.setSessionHotkeyEnabled(true);
     expect(manager.isSessionHotkeyEnabled()).toBe(true);
+  });
+});
+
+describe("HotkeyManager GNOME hold state", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("reports no check to wait for off GNOME, so Settings asks once", async () => {
+    const mod = await loadHotkeyManager("win32");
+    const HotkeyManager = mod.default ?? mod;
+    expect(new HotkeyManager().getGnomeHoldState()).toEqual({
+      probed: true,
+      available: false,
+      active: false,
+    });
+  });
+
+  it("waits for GNOME's check on GNOME Wayland until the setup has ended", async () => {
+    vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+    vi.stubEnv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    expect(manager.getGnomeHoldState().probed).toBe(false);
+    manager.gnomeCheckDone = true;
+    expect(manager.getGnomeHoldState().probed).toBe(true);
   });
 });
 
