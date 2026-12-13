@@ -100,7 +100,11 @@ class GnomeShortcutManager {
           Toggle: () => {
             this.callback?.();
           },
+          // Triggers only: the one argument is the id of a key the app bound
+          // itself (gnomeShortcutRegistry), never text, a path or a command.
+          // Anything else is ignored.
           Press: (keyId) => {
+            if (typeof keyId !== "string" || !/^[a-z0-9-]{1,48}$/.test(keyId)) return;
             this.onPress?.(keyId);
           },
         },

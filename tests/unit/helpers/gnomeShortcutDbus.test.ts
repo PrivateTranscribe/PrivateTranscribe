@@ -44,6 +44,12 @@ describe("the D-Bus service a GNOME custom shortcut calls (#195)", () => {
     expect(dbus.exported.iface.methods.Press).toEqual(["s", ""]);
     dbus.exported.methods.Press("ctrl-alt-r");
     expect(pressed).toEqual(["ctrl-alt-r"]);
+
+    // Triggers only: no text, path or command gets through.
+    dbus.exported.methods.Press("$(rm -rf ~)");
+    dbus.exported.methods.Press("/home/user/file");
+    dbus.exported.methods.Press("x".repeat(200));
+    expect(pressed).toEqual(["ctrl-alt-r"]);
   });
 
   it("gives up when another program owns the name", async () => {
