@@ -47,6 +47,8 @@ class GnomeShortcutManager {
   constructor() {
     this.bus = null;
     this.callback = null;
+    /** Gets the id a custom shortcut from gnomeShortcutRegistry.js sends. */
+    this.onPress = null;
     this.isRegistered = false;
   }
 
@@ -98,9 +100,12 @@ class GnomeShortcutManager {
           Toggle: () => {
             this.callback?.();
           },
+          Press: (keyId) => {
+            this.onPress?.(keyId);
+          },
         },
         DBUS_OBJECT_PATH,
-        { name: DBUS_INTERFACE, methods: { Toggle: ["", ""] } }
+        { name: DBUS_INTERFACE, methods: { Toggle: ["", ""], Press: ["s", ""] } }
       );
 
       this.bus = bus;

@@ -1,0 +1,186 @@
+/**
+ * App keys other than dictation on GNOME Wayland, bound as GNOME custom
+ * shortcuts that call the app over D-Bus.
+ *
+ * On GNOME Wayland the app runs under XWayland, where Electron's
+ * globalShortcut only fires while one of the app's own windows has focus
+ * (checked on Ubuntu 26.04). GNOME's shortcuts portal could bind them, but
+ * GNOME keeps one approved list per app, so every key added later would ask
+ * the user again for all of them. A custom shortcut needs no approval, takes
+ * any key, and a press is all Read Aloud and its playback keys need.
+ *
+ * This has globalShortcut's register, unregister, isRegistered and
+ * unregisterAll, so ReadAloudHotkey and ReadAloudPlaybackKeys take it in its
+ * place. Each key gets its own custom-keybinding path, whose command sends the
+ * key's id to the app's D-Bus service (gnomeShortcut.js), which hands it to
+ * dispatch().
+ */
+
+const { execFileSync } = require("child_process");
+const debugLogger = require("./debugLogger");
+const GnomeShortcutManager = require("./gnomeShortcut");
+
+const MEDIA_KEYS_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys";
+const KEYBINDING_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
+const PATH_ROOT = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";
+const PATH_PREFIX = `${PATH_ROOT}PrivateTranscribe-key-`;
+
+function runGsettings(args) {
+  return execFileSync("gsettings", args, { encoding: "utf-8", stdio: "pipe" });
+}
+
+/** "Ctrl+Alt+R" -> "ctrl-alt-r", safe in a dconf path and a D-Bus string. */
+function keyIdFor(accelerator) {
+  return String(accelerator || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function parseList(output) {
+  const match = String(output || "").match(/\[([^\]]*)\]/);
+  if (!match || !match[1].trim()) return [];
+  return match[1]
+    .split(",")
+    .map((item) => item.trim().replace(/'/g, ""))
+    .filter(Boolean);
+}
+
+class GnomeShortcutRegistry {
+  /**
+   * @param {object} [options]
+   * @param {(args: string[]) => string} [options.run] runs gsettings
+   * @param {{log: Function, warn: Function}} [options.logger]
+   */
+  constructor({
+    run = runGsettings,
+    logger = debugLogger,
+    serviceName = "com.PrivateTranscribe.App",
+    objectPath = "/com/PrivateTranscribe/App",
+  } = {}) {
+    this.run = run;
+    this.logger = logger;
+    this.serviceName = serviceName;
+    this.objectPath = objectPath;
+    /** key id -> { accelerator, callback } */
+    this.keys = new Map();
+    this.cleaned = false;
+  }
+
+  register(accelerator, callback) {
+    const shortcut = GnomeShortcutManager.convertToGnomeFormat(accelerator);
+    const id = keyIdFor(accelerator);
+    if (!id || !GnomeShortcutManager.isValidShortcut(shortcut)) {
+      this.logger.warn(`[GnomeShortcuts] GNOME can't bind "${accelerator}"`);
+      return false;
+    }
+    this._removeLeftovers();
+    if (this.keys.has(id)) return false;
+
+    const path = `${PATH_PREFIX}${id}/`;
+    const command =
+      `dbus-send --session --type=method_call --dest=${this.serviceName} ` +
+      `${this.objectPath} ${this.serviceName}.Press string:${id}`;
+    try {
+      this.run(["set", `${KEYBINDING_SCHEMA}:${path}`, "name", `PrivateTranscribe ${accelerator}`]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${path}`, "command", command]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${path}`, "binding", shortcut]);
+      const list = this._readList();
+      if (!list.includes(path)) this._writeList([...list, path]);
+    } catch (err) {
+      this.logger.warn(`[GnomeShortcuts] Could not bind "${accelerator}":`, err.message);
+      return false;
+    }
+    this.keys.set(id, { accelerator, callback });
+    this.logger.log(`[GnomeShortcuts] Bound "${accelerator}" as a GNOME custom shortcut`);
+    return true;
+  }
+
+  unregister(accelerator) {
+    const id = keyIdFor(accelerator);
+    if (!this.keys.delete(id)) return;
+    this._removePaths([`${PATH_PREFIX}${id}/`]);
+  }
+
+  isRegistered(accelerator) {
+    return this.keys.has(keyIdFor(accelerator));
+  }
+
+  unregisterAll() {
+    const paths = [...this.keys.keys()].map((id) => `${PATH_PREFIX}${id}/`);
+    this.keys.clear();
+    this._removePaths(paths);
+  }
+
+  /** A press arrived over D-Bus. */
+  dispatch(id) {
+    const entry = this.keys.get(id);
+    if (!entry) return false;
+    try {
+      entry.callback();
+    } catch (err) {
+      this.logger.warn(`[GnomeShortcuts] Handler for "${entry.accelerator}" failed:`, err.message);
+    }
+    return true;
+  }
+
+  // A crash leaves custom shortcuts behind that call a service nobody runs,
+  // and hold their keys. The first bind of a run clears them.
+  _removeLeftovers() {
+    if (this.cleaned) return;
+    this.cleaned = true;
+    try {
+      const leftovers = this._readList().filter((path) => path.startsWith(PATH_PREFIX));
+      if (leftovers.length) this._removePaths(leftovers);
+    } catch (err) {
+      this.logger.warn("[GnomeShortcuts] Could not read GNOME's custom shortcuts:", err.message);
+    }
+  }
+
+  _removePaths(paths) {
+    if (!paths.length) return;
+    try {
+      const remove = new Set(paths);
+      this._writeList(this._readList().filter((path) => !remove.has(path)));
+      for (const path of paths) {
+        this.run(["reset-recursively", `${KEYBINDING_SCHEMA}:${path}`]);
+      }
+    } catch (err) {
+      this.logger.warn("[GnomeShortcuts] Could not remove a custom shortcut:", err.message);
+    }
+  }
+
+  _readList() {
+    return parseList(this.run(["get", MEDIA_KEYS_SCHEMA, "custom-keybindings"]));
+  }
+
+  _writeList(list) {
+    const value = list.length ? `['${list.join("', '")}']` : "[]";
+    this.run(["set", MEDIA_KEYS_SCHEMA, "custom-keybindings", value]);
+  }
+}
+
+let shared = null;
+
+/** The one registry the app's D-Bus service and the key owners share. */
+function getGnomeShortcutRegistry() {
+  shared ??= new GnomeShortcutRegistry();
+  return shared;
+}
+
+/** GNOME on Wayland, where these keys need GNOME's custom shortcuts. */
+function usesGnomeShortcuts() {
+  return (
+    process.platform === "linux" &&
+    GnomeShortcutManager.isWayland() &&
+    GnomeShortcutManager.isGnome()
+  );
+}
+
+module.exports = {
+  GnomeShortcutRegistry,
+  getGnomeShortcutRegistry,
+  usesGnomeShortcuts,
+  keyIdFor,
+  PATH_PREFIX,
+};

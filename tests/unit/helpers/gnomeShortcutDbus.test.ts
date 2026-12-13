@@ -34,6 +34,18 @@ describe("the D-Bus service a GNOME custom shortcut calls (#195)", () => {
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
+  it("exports Press, which hands the app's other shortcuts their key id", async () => {
+    const dbus = fakeDbus(1);
+    const manager = new GnomeShortcutManager();
+    const pressed: string[] = [];
+    manager.onPress = (keyId: string) => pressed.push(keyId);
+    await manager.initDBusService(vi.fn(), { loadDbus: () => dbus.module });
+
+    expect(dbus.exported.iface.methods.Press).toEqual(["s", ""]);
+    dbus.exported.methods.Press("ctrl-alt-r");
+    expect(pressed).toEqual(["ctrl-alt-r"]);
+  });
+
   it("gives up when another program owns the name", async () => {
     const dbus = fakeDbus(3);
     const manager = new GnomeShortcutManager();

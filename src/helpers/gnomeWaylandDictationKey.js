@@ -83,6 +83,11 @@ class GnomeWaylandDictationKey {
     return this.tap.initDBusService(callback);
   }
 
+  /** The app's other GNOME custom shortcuts arrive over the same D-Bus service. */
+  setPressHandler(handler) {
+    this.tap.onPress = handler;
+  }
+
   setWantsHold(wantsHold) {
     this.wantsHold = Boolean(wantsHold);
   }

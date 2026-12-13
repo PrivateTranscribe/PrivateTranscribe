@@ -14,6 +14,7 @@ const { isOfficialBuild } = require("./officialBuild");
 const { getSystemPrompt } = require("./prompts");
 const { buildAnthropicRequestBody, readAnthropicText } = require("./anthropicReasoning");
 const GnomeShortcutManager = require("./gnomeShortcut");
+const { getGnomeShortcutRegistry, usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
 const ReadAloudHotkey = require("./readAloudHotkey");
 const AgentModeHotkey = require("./agentModeHotkey");
@@ -284,7 +285,12 @@ class IPCHandlers {
     // The Read Aloud global shortcut. Registration is driven by the renderer
     // (readaloud-sync-hotkey) because the toggle and the accelerator live in
     // localStorage, which the main process cannot read.
-    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak());
+    // On GNOME Wayland, Electron's global keys fire only while one of the app's
+    // windows has focus, so Read Aloud's keys are GNOME custom shortcuts there.
+    const appShortcuts = usesGnomeShortcuts() ? getGnomeShortcutRegistry() : undefined;
+    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak(), {
+      shortcuts: appShortcuts,
+    });
     // Agent Mode's hold-to-talk key. Same reason the registration is renderer
     // driven: the toggle and the key live in localStorage.
     this.agentModeHoldActive = false;
@@ -315,7 +321,9 @@ class IPCHandlers {
     });
     // Pause and skip, held only while a read is on screen. The overlay owns
     // playback, so a press is forwarded to it rather than acted on here.
-    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op));
+    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op), {
+      shortcuts: appShortcuts,
+    });
     // Quiet every OTHER app while a read is on screen. Deliberately NOT
     // audioDuckingManager: that one moves the master volume, which sits above
     // our own playback and would quiet the voice along with everything else.

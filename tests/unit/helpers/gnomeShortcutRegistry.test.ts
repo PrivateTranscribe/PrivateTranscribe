@@ -1,0 +1,116 @@
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+
+const require = createRequire(import.meta.url);
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const {
+  GnomeShortcutRegistry,
+  keyIdFor,
+  PATH_PREFIX,
+} = require("../../../src/helpers/gnomeShortcutRegistry");
+
+const LIST_KEY = "org.gnome.settings-daemon.plugins.media-keys custom-keybindings";
+
+// A stand-in for gsettings: one list of custom shortcuts and their keys.
+function fakeGsettings(initialList: string[] = []) {
+  let list = [...initialList];
+  const values = new Map<string, string>();
+  const run = (args: string[]) => {
+    const [verb, schema, key, value] = args;
+    if (verb === "get" && `${schema} ${key}` === LIST_KEY) {
+      return list.length ? `['${list.join("', '")}']` : "@as []";
+    }
+    if (verb === "set" && `${schema} ${key}` === LIST_KEY) {
+      list = value === "[]" ? [] : value.slice(2, -2).split("', '");
+      return "";
+    }
+    if (verb === "set") {
+      values.set(`${schema} ${key}`, value);
+      return "";
+    }
+    if (verb === "reset-recursively") {
+      for (const name of [...values.keys()]) if (name.startsWith(schema)) values.delete(name);
+      return "";
+    }
+    throw new Error(`unexpected gsettings ${args.join(" ")}`);
+  };
+  return { run, list: () => list, values };
+}
+
+const silent = { log() {}, warn() {} };
+const pathFor = (accelerator: string) => `${PATH_PREFIX}${keyIdFor(accelerator)}/`;
+const schemaFor = (accelerator: string) =>
+  `org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:${pathFor(accelerator)}`;
+
+describe("GnomeShortcutRegistry", () => {
+  it("binds a key as a custom shortcut that sends its id to the app", () => {
+    const gsettings = fakeGsettings(["/other/app/"]);
+    const registry = new GnomeShortcutRegistry({ run: gsettings.run, logger: silent });
+
+    expect(registry.register("Ctrl+Alt+R", () => undefined)).toBe(true);
+    expect(gsettings.list()).toEqual(["/other/app/", pathFor("Ctrl+Alt+R")]);
+    expect(gsettings.values.get(`${schemaFor("Ctrl+Alt+R")} binding`)).toBe("<Control><Alt>r");
+    expect(gsettings.values.get(`${schemaFor("Ctrl+Alt+R")} command`)).toBe(
+      "dbus-send --session --type=method_call --dest=com.PrivateTranscribe.App " +
+        "/com/PrivateTranscribe/App com.PrivateTranscribe.App.Press string:ctrl-alt-r"
+    );
+    expect(registry.isRegistered("Ctrl+Alt+R")).toBe(true);
+  });
+
+  it("runs the key's handler when its press arrives over D-Bus", () => {
+    const registry = new GnomeShortcutRegistry({ run: fakeGsettings().run, logger: silent });
+    const pressed: string[] = [];
+    registry.register("Ctrl+Alt+Space", () => pressed.push("toggle"));
+    registry.register("Ctrl+Alt+Left", () => pressed.push("back"));
+
+    expect(registry.dispatch("ctrl-alt-left")).toBe(true);
+    expect(registry.dispatch("ctrl-alt-space")).toBe(true);
+    expect(registry.dispatch("ctrl-alt-q")).toBe(false);
+    expect(pressed).toEqual(["back", "toggle"]);
+  });
+
+  it("keeps a throwing handler from reaching D-Bus", () => {
+    const registry = new GnomeShortcutRegistry({ run: fakeGsettings().run, logger: silent });
+    registry.register("Ctrl+Alt+R", () => {
+      throw new Error("boom");
+    });
+    expect(registry.dispatch("ctrl-alt-r")).toBe(true);
+  });
+
+  it("refuses a key twice, as globalShortcut does", () => {
+    const registry = new GnomeShortcutRegistry({ run: fakeGsettings().run, logger: silent });
+    expect(registry.register("Ctrl+Alt+R", () => undefined)).toBe(true);
+    expect(registry.register("Ctrl+Alt+R", () => undefined)).toBe(false);
+  });
+
+  it("refuses a key GNOME can't bind", () => {
+    const gsettings = fakeGsettings();
+    const registry = new GnomeShortcutRegistry({ run: gsettings.run, logger: silent });
+    expect(registry.register("Ctrl+Alt+MediaPlayPause", () => undefined)).toBe(false);
+    expect(gsettings.list()).toEqual([]);
+  });
+
+  it("removes only its own shortcut on unregister", () => {
+    const gsettings = fakeGsettings(["/other/app/"]);
+    const registry = new GnomeShortcutRegistry({ run: gsettings.run, logger: silent });
+    registry.register("Ctrl+Alt+R", () => undefined);
+    registry.register("Ctrl+Alt+Left", () => undefined);
+
+    registry.unregister("Ctrl+Alt+R");
+    expect(gsettings.list()).toEqual(["/other/app/", pathFor("Ctrl+Alt+Left")]);
+    expect(gsettings.values.has(`${schemaFor("Ctrl+Alt+R")} binding`)).toBe(false);
+    expect(registry.isRegistered("Ctrl+Alt+R")).toBe(false);
+
+    registry.unregisterAll();
+    expect(gsettings.list()).toEqual(["/other/app/"]);
+  });
+
+  it("clears shortcuts a crashed run left behind, before its first bind", () => {
+    const leftover = `${PATH_PREFIX}ctrl-alt-p/`;
+    const gsettings = fakeGsettings(["/other/app/", leftover]);
+    const registry = new GnomeShortcutRegistry({ run: gsettings.run, logger: silent });
+
+    registry.register("Ctrl+Alt+R", () => undefined);
+    expect(gsettings.list()).toEqual(["/other/app/", pathFor("Ctrl+Alt+R")]);
+  });
+});

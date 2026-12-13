@@ -3,6 +3,7 @@ const debugLogger = require("./debugLogger");
 const { markLaunchStage } = require("./launchTiming");
 const GnomeShortcutManager = require("./gnomeShortcut");
 const { GnomeWaylandDictationKey } = require("./gnomeWaylandDictationKey");
+const { getGnomeShortcutRegistry, usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
 
 // GNOME on Wayland still waits this long after the window loads before it reads
 // the saved key from the page. No release builds or tests that path, so it keeps
@@ -638,6 +639,7 @@ class HotkeyManager {
           onKey: (phase) => this._handleGnomeHoldKey(phase),
         });
         this.gnomeManager.setWantsHold(this.activationMode !== "tap");
+        this.gnomeManager.setPressHandler((keyId) => getGnomeShortcutRegistry().dispatch(keyId));
 
         const dbusOk = await this.gnomeManager.initDBusService(callback);
         if (dbusOk) {
@@ -956,6 +958,7 @@ class HotkeyManager {
       this.gnomeManager = null;
       this.useGnome = false;
     }
+    if (usesGnomeShortcuts()) getGnomeShortcutRegistry().unregisterAll();
     globalShortcut.unregisterAll();
   }
 
