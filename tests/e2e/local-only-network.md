@@ -35,6 +35,14 @@ Each run writes a record to `test-results/local-only-network/`: `whisper.json`, 
 
 At startup the Dashboard asks `updates.privatetranscribe.com` for the newest version number of the optional GPU engine (`binaries/latest-cuda.json`). It asks at most once an hour (`src/helpers/gpuBinaryManager.js`), on any Windows PC, and the connection closes after a few seconds. The test waits 15 seconds before dictating, so that connection is reported in the session window, not the dictation window. An installed copy also checks the same server for app updates. This test runs from source, where the updater is off.
 
+## Dictating with no network
+
+`offline-dictation.measure.ts` checks the other half of the proof page: that the Wi-Fi-off steps work. Turning off Wi-Fi would cut off the whole PC, so it blocks only the app. Chromium gets `--proxy-server=http://127.0.0.1:9`, and the main process gets the same dead proxy through `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` with `NODE_USE_ENV_PROXY=1`. Loopback stays open for Whisper's local server. The spec first proves that both `net.fetch` and Node's `fetch` fail, then checks that the Dashboard's GPU engine check failed and the Dashboard still shows. Then it dictates once on Whisper and once on Parakeet and saves pictures of the Dashboard, the Dictation page and History to `test-results/offline-dictation/`.
+
+```powershell
+npx playwright test --config playwright-measure.config.ts tests/e2e/offline-dictation.measure.ts
+```
+
 ## Limits
 
 - **It samples rather than intercepts.** A connection opened and closed between two looks would be missed. Every record states the median, p95 and largest gap, so the size of that hole is published, not assumed.
