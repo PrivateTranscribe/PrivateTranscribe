@@ -158,7 +158,11 @@ test("a tap of the dictation key reaches the app through GNOME's custom shortcut
   await controlPanel.evaluate(() => localStorage.setItem("activationMode", "tap"));
   shareGnomeSettings(userDataDir);
   const { electronApp: app } = await relaunchElectronApp();
-  await expect.poll(() => gsettings("binding"), { timeout: 30_000 }).toBe("'<Control>space'");
+  // The app writes the shortcut's name, key and command, then lists it.
+  await expect
+    .poll(customKeybindings, { timeout: 30_000 })
+    .toContain("/custom-keybindings/PrivateTranscribe/'");
+  expect(gsettings("binding")).toBe("'<Control>space'");
   expect(gsettings("command")).toContain("com.PrivateTranscribe.App.Toggle");
 
   await installAppRequire(app);
