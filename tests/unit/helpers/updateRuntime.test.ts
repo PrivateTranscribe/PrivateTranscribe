@@ -16,6 +16,7 @@ describe("update runtime availability", () => {
         isPackaged: true,
         resourcesPath,
         configExists,
+        platform: "win32",
       })
     ).toEqual({
       automaticUpdatesAvailable: true,
@@ -44,6 +45,7 @@ describe("update runtime availability", () => {
         isPackaged: true,
         resourcesPath,
         configExists: () => false,
+        platform: "win32",
       })
     ).toMatchObject({
       automaticUpdatesAvailable: false,
@@ -66,6 +68,45 @@ describe("update runtime availability", () => {
       automaticUpdatesAvailable: false,
       isDevelopment: true,
       manualInstallRequired: false,
+    });
+  });
+
+  it("leaves updates on Linux to Software Updater and never asks the Windows feed", () => {
+    const configExists = vi.fn(() => true);
+    const runtime = resolveUpdateRuntime({
+      isDevelopment: false,
+      isPackaged: true,
+      resourcesPath: "/opt/PrivateTranscribe/resources",
+      configExists,
+      platform: "linux",
+      appImagePath: undefined,
+    });
+
+    expect(runtime).toEqual({
+      automaticUpdatesAvailable: false,
+      isDevelopment: false,
+      manualInstallRequired: false,
+      systemUpdates: true,
+      message: "Updates arrive through Software Updater",
+    });
+    expect(configExists).not.toHaveBeenCalled();
+  });
+
+  it("tells an AppImage on Linux that it does not update itself", () => {
+    expect(
+      resolveUpdateRuntime({
+        isDevelopment: false,
+        isPackaged: true,
+        resourcesPath: "/tmp/.mount_Privat/resources",
+        configExists: () => true,
+        platform: "linux",
+        appImagePath: "/home/test/PrivateTranscribe.AppImage",
+      })
+    ).toMatchObject({
+      automaticUpdatesAvailable: false,
+      manualInstallRequired: false,
+      systemUpdates: false,
+      message: expect.stringContaining("Install the .deb package"),
     });
   });
 });
