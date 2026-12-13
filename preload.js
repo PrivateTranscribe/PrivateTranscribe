@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setOverlaySnapToTaskbar: (enabled) => ipcRenderer.invoke("set-overlay-snap-to-taskbar", enabled),
   getOverlaySnapToTaskbar: () => ipcRenderer.invoke("get-overlay-snap-to-taskbar"),
   notifyDictationCompleted: () => ipcRenderer.invoke("notify-dictation-completed"),
+  setOverlayRecording: (active) => ipcRenderer.send("overlay-recording", active),
   openControlPanel: (destination) => ipcRenderer.invoke("open-control-panel", destination),
   isControlPanelShown: () => ipcRenderer.invoke("is-control-panel-shown"),
   onControlPanelShown: registerListener("control-panel-shown", (callback) => () => callback()),

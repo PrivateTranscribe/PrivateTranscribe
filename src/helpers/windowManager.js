@@ -67,6 +67,7 @@ class WindowManager {
     this._windowsKeyManagerRef = null;
     this.activationModeCache = "tap";
     this.isMainWindowOverlaySuspended = false;
+    this._canRestoreRecordingOverlay = false;
     this.mainWindowRendererReady = false;
     this._overlayStateChangeCallback = null;
     // Overlay visibility mode — the single source of truth for whether the
@@ -893,6 +894,7 @@ class WindowManager {
   }
 
   async loadMainWindow() {
+    this._canRestoreRecordingOverlay = false;
     this.mainWindowRendererReady = false;
     await this.loadWindowContent(this.mainWindow, false);
   }
@@ -1521,7 +1523,7 @@ class WindowManager {
     }
 
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      if (!this.mainWindow.isVisible()) {
+      if (!this.isDictationPanelVisible()) {
         this.resumeMainWindowOverlay();
         if (typeof this.mainWindow.showInactive === "function") {
           this.mainWindow.showInactive();
@@ -1743,6 +1745,32 @@ class WindowManager {
     return this.overlaySnapToTaskbar;
   }
 
+  setOverlayRecording(active) {
+    // A native hide can arrive before the mic opens or while it is live.
+    // Allow one repair per recording so we never fight a window manager in a loop.
+    this._canRestoreRecordingOverlay = process.platform === "win32" && active;
+    if (active) this._restoreRecordingOverlay("mic-start");
+  }
+
+  _restoreRecordingOverlay(reason) {
+    if (
+      !this._canRestoreRecordingOverlay ||
+      this.isQuitting ||
+      this.isOverlaySuppressed() ||
+      !this.mainWindow ||
+      this.mainWindow.isDestroyed() ||
+      this.isDictationPanelVisible()
+    ) {
+      return;
+    }
+
+    this._canRestoreRecordingOverlay = false;
+    debugLogger.info("[Overlay] Restoring hidden recording window", { reason });
+    void this.showDictationPanel().catch((error) => {
+      debugLogger.warn("[Overlay] Could not restore recording window", error.message);
+    });
+  }
+
   isDictationPanelVisible() {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
       return false;
@@ -1840,6 +1868,7 @@ class WindowManager {
 
     this.mainWindow.on("minimize", () => {
       debugLogger.debug("[Window] main minimize");
+      setImmediate(() => this._restoreRecordingOverlay("minimize"));
     });
 
     this.mainWindow.on("restore", () => {
@@ -1852,6 +1881,7 @@ class WindowManager {
       debugLogger.debug("[Window] main hide");
       this._pauseHoverInteractivityProbe();
       this._notifyOverlayStateChanged();
+      setImmediate(() => this._restoreRecordingOverlay("hide"));
     });
 
     this.mainWindow.on("moved", () => {
@@ -1927,6 +1957,7 @@ class WindowManager {
       }
       this.dragManager.cleanup();
       this.mainWindow = null;
+      this._canRestoreRecordingOverlay = false;
       this.mainWindowRendererReady = false;
       this.isMainWindowInteractive = false;
       this.isMainWindowOverlaySuspended = false;

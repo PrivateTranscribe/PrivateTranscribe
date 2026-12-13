@@ -618,6 +618,12 @@ class IPCHandlers {
       return { enabled: this.windowManager.isOverlaySnapToTaskbarEnabled() };
     });
 
+    ipcMain.on("overlay-recording", (event, active) => {
+      if (event.sender === this.windowManager.mainWindow?.webContents) {
+        this.windowManager.setOverlayRecording(active === true);
+      }
+    });
+
     ipcMain.handle("notify-dictation-completed", () => {
       // When overlay is disabled, destroy the hidden window after dictation
       // to eliminate DWM lag while gaming.

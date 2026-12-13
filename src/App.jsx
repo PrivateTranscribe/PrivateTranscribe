@@ -991,6 +991,12 @@ export default function App() {
   const micLevel = useMicLevel(audioManagerRef, isRecording);
 
   useEffect(() => {
+    if (!isRecording) return;
+    window.electronAPI?.setOverlayRecording?.(true);
+    return () => window.electronAPI?.setOverlayRecording?.(false);
+  }, [isRecording]);
+
+  useEffect(() => {
     setWindowInteractivity(false);
     return () => setWindowInteractivity(false);
   }, [setWindowInteractivity]);
@@ -1157,24 +1163,27 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyPress = (e) => {
+      // The mic can still be opening before React sees the first recording state.
       if (e.key === "Escape") {
+        if (e.repeat) return;
+        const recorder = audioManagerRef.current?.getState();
+        const listening = isRecording || recorder?.isStartingRecording || recorder?.isRecording;
         if (isCommandMenuOpen) {
           if (activeSubmenu !== "root") {
             setActiveSubmenu("root");
           } else {
             closeContextMenu();
           }
-        } else if (isRecording || isProcessing || isRewriting) {
-          // Cancel the active recording/processing rather than hiding the overlay.
-          // Hiding while recording would leave the audio pipeline running invisibly.
-          if (isRecording) {
-            cancelRecording();
-          } else {
-            cancelProcessing();
-          }
+        } else if (listening && !recorder?.isStoppingRecording) {
+          cancelRecording();
+        } else if (
+          isProcessing ||
+          isRewriting ||
+          recorder?.isStoppingRecording ||
+          recorder?.isProcessing
+        ) {
+          cancelProcessing();
         } else if (!isDragging) {
-          // Don't hide while dragging - releasing Escape mid-drag should just
-          // cancel the escape key, not hide the overlay.
           window.electronAPI?.hideWindow?.();
         }
       }
@@ -1192,6 +1201,7 @@ export default function App() {
     activeSubmenu,
     closeContextMenu,
     handlePasteLastTranscript,
+    audioManagerRef,
     isRecording,
     isProcessing,
     isRewriting,
