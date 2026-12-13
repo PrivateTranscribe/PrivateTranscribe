@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { LINUX_CI_EXCLUDED } from "./tests/e2e/linux-ci-excluded";
 
 /**
  * Playwright config for the Electron end-to-end suite.
@@ -16,6 +17,11 @@ export default defineConfig({
   // Claude prompts are named *.live.ts and run only through
   // playwright-live.config.ts, so `npm run test:e2e` can never spend money.
   testMatch: /.*\.spec\.ts$/,
+  // The Linux CI job leaves out the specs that cannot pass on a clean runner
+  // yet; tests/e2e/linux-ci-excluded.ts says why for each (#185).
+  testIgnore: process.env.PT_E2E_LINUX_CI
+    ? Object.keys(LINUX_CI_EXCLUDED).map((file) => `**/${file}`)
+    : [],
 
   // Electron takes a single-instance lock per user-data dir, binds a fixed Vite
   // port in dev mode, and spawns native helpers. Serial execution keeps specs
