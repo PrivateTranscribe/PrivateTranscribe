@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { expect, test } from "./fixtures/electron-app";
 import { installAppRequire } from "./fixtures/app-drive";
+import { unlockTesterAccess } from "./fixtures/tester-access";
 
 /**
  * Read Aloud on Linux reads the primary selection: the text the user selected
@@ -62,8 +63,14 @@ test("reads another app's selection and keeps the clipboard", async ({ app }) =>
 });
 
 test("the Read Aloud page leaves out the Windows-only volume switch", async ({ controlPanel }) => {
-  await controlPanel.getByRole("button", { name: "Read Aloud", exact: true }).click();
+  await unlockTesterAccess(controlPanel);
+  await controlPanel.getByRole("button", { name: /^Read Aloud( Beta)?$/ }).click();
   await expect(controlPanel.getByTestId("readaloud-page")).toBeVisible();
   await expect(controlPanel.getByText("Reading speed", { exact: true })).toBeVisible();
   await expect(controlPanel.getByTestId("readaloud-duck-others-row")).toHaveCount(0);
+
+  // Settings search does not offer the row either.
+  await controlPanel.getByRole("button", { name: "Settings", exact: true }).click();
+  await controlPanel.getByPlaceholder(/Search settings/).fill("Quiet other apps");
+  await expect(controlPanel.getByRole("option", { name: /Quiet other apps/ })).toHaveCount(0);
 });

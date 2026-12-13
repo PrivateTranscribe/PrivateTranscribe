@@ -120,6 +120,8 @@ test.describe("read aloud ducking", () => {
 
   test.describe("the toggle on the Read Aloud page", () => {
     test.use({ seedKokoroModel: true });
+    // Per-app ducking is Windows only, so other platforms do not show the row.
+    test.skip(process.platform !== "win32", "Windows only: per-app volume");
 
     test("is on by default, is a real setting, and says what it does", async ({
       controlPanel,

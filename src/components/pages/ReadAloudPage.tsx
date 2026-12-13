@@ -49,7 +49,8 @@ function PanelRow({ children }: { children: ReactNode }) {
  */
 // Lowering other apps works through Windows' per-app volume only. Elsewhere
 // the switch would do nothing, so it is not shown (#193).
-const canQuietOtherApps = window.electronAPI?.getPlatform?.() === "win32";
+const canQuietOtherApps =
+  typeof window !== "undefined" && window.electronAPI?.getPlatform?.() === "win32";
 
 export default function ReadAloudPage() {
   const {
