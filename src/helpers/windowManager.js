@@ -963,7 +963,8 @@ class WindowManager {
     const DEBOUNCE_MS = 150;
     // Linux sees only key presses, and X11 repeats a held key (#194).
     let repeatGuard = null;
-    if (takesKeysFromX11({ ozonePlatform: app.commandLine.getSwitchValue("ozone-platform") })) {
+    const ozonePlatform = app?.commandLine?.getSwitchValue?.("ozone-platform") ?? "";
+    if (takesKeysFromX11({ ozonePlatform })) {
       repeatGuard = new KeyRepeatGuard();
       void readRepeatDelayMs().then((ms) => repeatGuard.setRepeatDelay(ms));
     }
