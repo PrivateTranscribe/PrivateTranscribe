@@ -115,7 +115,7 @@ class LinuxRemoteDesktopPaste {
       await callWithTimeout("GetId", this.callTimeoutMs, (callback) =>
         bus.invokeDbus({ member: "GetId" }, callback)
       );
-      await registerAppId(bus, this.callTimeoutMs);
+      await registerAppId(bus, this.callTimeoutMs, this.logger);
 
       const restoreToken = this.tokenStore.read();
       const requestTimeoutMs = restoreToken

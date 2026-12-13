@@ -155,6 +155,16 @@ describe("pasting through the RemoteDesktop portal", () => {
     expect(keyEvents(bus)).toEqual([]);
   });
 
+  it("pastes where the portal is older than 1.21 and has no Registry", async () => {
+    const bus = createBus(granted());
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Register") return callback(new Error("No such interface"));
+      return invoke.call(bus, message, callback);
+    };
+    expect(await pasterOn(bus).paste()).toBe(OUTCOME.PASTED);
+  });
+
   it("reports the portal unavailable when there is no session bus", async () => {
     const paster = new RemoteDesktopPaste({
       tokenStore: memoryStore(null),
