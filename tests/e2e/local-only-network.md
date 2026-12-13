@@ -29,7 +29,7 @@ No microphone, clipboard or Wi-Fi switch is involved. Chromium's fake capture de
 
 A run **passes** when the dictation window has no connection to any address outside the PC, the text arrived, and no gap between two looks reached 250 ms. Loopback (`127.0.0.0/8`, `::1`) is the PC talking to itself: Whisper runs as a second program that the app reaches on `127.0.0.1`.
 
-Each run writes a record to `test-results/local-only-network/`: `whisper.json`, `parakeet.json` and `control.json`. The records behind privatetranscribe.com/proof are kept in `local-only-network-results/<version>/`, with other programs' short-lived connections reduced to a count. A record holds two windows. **dictation** runs from the first press to the text in History. **session** runs from launch to quit and lists every outside connection, including ones that have nothing to do with dictation.
+Each run writes a record to `test-results/local-only-network/`: `whisper.json`, `parakeet.json` and `control.json`. The records behind privatetranscribe.com/proof are kept in `local-only-network-results/<version>/run-<n>/`, one folder per run of the published batch, failed runs included, with other programs' short-lived connections reduced to a count. A record holds two windows. **dictation** runs from the first press to the text in History. **session** runs from launch to quit and lists every outside connection, including ones that have nothing to do with dictation.
 
 ## What you will see in the session window
 
@@ -38,9 +38,9 @@ At startup the Dashboard asks `updates.privatetranscribe.com` for the newest ver
 ## Limits
 
 - **It samples rather than intercepts.** A connection opened and closed between two looks would be missed. Every record states the median, p95 and largest gap, so the size of that hole is published, not assumed.
-- **netstat shows no destination for UDP.** The record lists every UDP socket the tree holds that is bound beyond loopback, since such a socket could send anywhere. Both dictation windows held none. The control shows one, opened by the example.com fetch.
+- **netstat shows no destination for UDP.** The record lists every UDP socket the tree holds that is bound beyond loopback, since such a socket could send anywhere. In the published 0.28.2 batch, no dictation window held one. One control run showed one, opened by the example.com fetch.
 - **DNS lookups** go through the Windows DNS service, which is not part of the app's tree. A lookup alone sends a host name, not audio, and any connection that followed would show up.
 - **A process that lives shorter than one process-table read** (about 400 ms) cannot be named. Its outside connections are listed as `unattributedExternal` and not counted against the app. On a busy PC that list can hold other programs' connections.
-- **One PC, one run.** It is evidence for that machine and that version, which is why the script is here to rerun.
+- **One PC, a few runs.** The published batch is five runs in a row on one PC. It is evidence for that machine and that version, which is why the script is here to rerun.
 
 The conclusive test needs no script: turn off Wi-Fi, dictate with a local model, and see the text arrive. A per-app firewall rule is weaker than it looks, because local Whisper runs as a separate program (`whisper-server`) that a rule naming only `PrivateTranscribe.exe` does not cover.

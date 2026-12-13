@@ -1,0 +1,178 @@
+{
+  "kind": "control",
+  "verdict": "pass",
+  "ranAt": "2026-12-13T20:03:50.726Z",
+  "appVersion": "0.28.2",
+  "commit": "bbe6cf5a",
+  "build": "source checkout",
+  "os": "Microsoft Windows 11 Home, build 26300",
+  "conditions": {
+    "microphone": "none: Chromium's fake capture device plays tests/fixtures/dictation/banana.wav",
+    "profile": "throwaway user-data folder from the e2e fixture",
+    "analytics": "denied before launch",
+    "apiKeys": "all blank",
+    "updater": "off: a build from source never checks for updates; an installed copy checks updates.privatetranscribe.com",
+    "aiCleanup": "off"
+  },
+  "watchingBeforeLaunch": true,
+  "requests": {
+    "url": "https://example.com/",
+    "results": ["electron net 200", "node https 200"]
+  },
+  "control": {
+    "durationMs": 2085,
+    "samples": 80,
+    "gapMs": {
+      "median": 26,
+      "p95": 29,
+      "max": 30
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [49232],
+        "samples": 80,
+        "firstAtMs": 23,
+        "lastAtMs": 2066
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "SYN_SENT",
+        "pids": [114160],
+        "samples": 1,
+        "firstAtMs": 23,
+        "lastAtMs": 23
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [49232],
+        "samples": 41,
+        "firstAtMs": 23,
+        "lastAtMs": 1071
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [114160],
+        "samples": 79,
+        "firstAtMs": 49,
+        "lastAtMs": 2066
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "FIN_WAIT_1",
+        "pids": [49232],
+        "samples": 1,
+        "firstAtMs": 1097,
+        "lastAtMs": 1097
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:65391",
+      "electron.exe TCP 127.0.0.1:65393",
+      "node.exe TCP 127.0.0.1:65390",
+      "node.exe TCP 127.0.0.1:65392"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 1,
+      "electron.exe": 8,
+      "powershell.exe": 1,
+      "conhost.exe": 1
+    },
+    "processTables": 32,
+    "appStartedAtMs": -4175
+  },
+  "session": {
+    "durationMs": 6671,
+    "samples": 238,
+    "gapMs": {
+      "median": 26,
+      "p95": 36,
+      "max": 108
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [49232],
+        "samples": 161,
+        "firstAtMs": 1165,
+        "lastAtMs": 5263
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [49232],
+        "samples": 82,
+        "firstAtMs": 4188,
+        "lastAtMs": 6285
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "SYN_SENT",
+        "pids": [114160],
+        "samples": 1,
+        "firstAtMs": 4215,
+        "lastAtMs": 4215
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [114160],
+        "samples": 80,
+        "firstAtMs": 4241,
+        "lastAtMs": 6285
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "FIN_WAIT_1",
+        "pids": [49232],
+        "samples": 1,
+        "firstAtMs": 5289,
+        "lastAtMs": 5289
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:65391",
+      "electron.exe TCP 127.0.0.1:65393",
+      "node.exe TCP 127.0.0.1:65390",
+      "node.exe TCP 127.0.0.1:65392"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 3,
+      "electron.exe": 8,
+      "powershell.exe": 4,
+      "conhost.exe": 5
+    },
+    "processTables": 32,
+    "appStartedAtMs": 17
+  }
+}
