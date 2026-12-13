@@ -721,6 +721,7 @@ async function startApp() {
   trayManager.setWindows(windowManager.mainWindow, windowManager.controlPanelWindow);
   trayManager.setWindowManager(windowManager);
   trayManager.setCreateControlPanelCallback(() => windowManager.createControlPanelWindow());
+  windowManager.setTrayAvailabilityCheck(() => trayManager.canHideToTray());
   if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_TRAY")) {
     debugLogger.warn("[Diagnostics] Skipping tray creation");
   } else {
