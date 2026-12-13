@@ -7,6 +7,8 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { installAppRequire } from "./fixtures/app-drive";
 
+test.skip(process.platform !== "win32", "Windows only: drives Notepad with windows-hold-key.exe");
+
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
