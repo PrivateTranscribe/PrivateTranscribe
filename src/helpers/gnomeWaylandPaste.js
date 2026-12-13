@@ -114,10 +114,24 @@ class GnomeWaylandPaste {
   }
 
   /**
-   * The text is already on the clipboard; `snapshot` is what it held before.
-   * Resolves the delivery result the renderer reads.
+   * The primary selection as it is now, or null. Read it before writing the
+   * clipboard: on X11 Chromium copies every clipboard write into the primary.
    */
-  async paste(text, snapshot) {
+  async readPrimary() {
+    try {
+      return await this.clipboard.selection.readText();
+    } catch (err) {
+      this.logger.log("[GnomeWaylandPaste] Primary selection not read:", err.message);
+      return null;
+    }
+  }
+
+  /**
+   * The text is already on the clipboard; `snapshot` is what the clipboard
+   * held before and `primaryBefore` what the primary selection held (see
+   * readPrimary). Resolves the delivery result the renderer reads.
+   */
+  async paste(text, snapshot, primaryBefore = null) {
     // Started without the launcher (a dev run, the binary itself, or
     // --ozone-platform=wayland), the app's clipboard never reaches the target,
     // and Shift+Insert would paste what the target held before.
@@ -134,9 +148,8 @@ class GnomeWaylandPaste {
       };
     }
 
-    let primaryBefore = null;
     try {
-      primaryBefore = await this.clipboard.selection.readText();
+      // Chromium's clipboard write already did this on X11; it costs nothing.
       await this.clipboard.selection.writeText(text);
     } catch (err) {
       this.logger.log("[GnomeWaylandPaste] Primary selection not written:", err.message);

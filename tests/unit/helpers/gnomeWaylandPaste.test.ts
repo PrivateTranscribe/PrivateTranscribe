@@ -87,7 +87,8 @@ describe("pasting on GNOME Wayland", () => {
   it("gives both selections back only after the target has had time to read them", async () => {
     vi.useFakeTimers();
     const { paste, selections, restored } = setup();
-    await paste.paste("dictated", { text: "before" });
+    const primaryBefore = await paste.readPrimary();
+    await paste.paste("dictated", { text: "before" }, primaryBefore);
     await vi.advanceTimersByTimeAsync(150);
     expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
     await vi.advanceTimersByTimeAsync(100);

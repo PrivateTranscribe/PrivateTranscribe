@@ -248,6 +248,11 @@ class ClipboardManager {
         formats: Object.keys(originalClipboard.formats),
       });
 
+      // On X11 Chromium copies every clipboard write into the primary
+      // selection too, so the GNOME path reads the primary before the write.
+      const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
+      const primaryBefore = gnomePaste ? await gnomePaste.readPrimary() : null;
+
       // Copy text to clipboard first - this always works
       await clipboard.writeText(text);
       marks.written = performance.now();
@@ -278,11 +283,11 @@ class ClipboardManager {
         if (deliveryResult?.fallback === "clipboard") {
           deliveryResult.clipboardPreserved = true;
         }
-      } else if (this.getGnomeWaylandPaste()) {
+      } else if (gnomePaste) {
         // xdotool reports success on GNOME Wayland while nothing arrives, so
         // GNOME's own portal is the only way in.
         method = "gnome-remote-desktop";
-        deliveryResult = await this.getGnomeWaylandPaste().paste(text, originalClipboard);
+        deliveryResult = await gnomePaste.paste(text, originalClipboard, primaryBefore);
       } else {
         method = "linux-tools";
         await this.pasteLinux(originalClipboard);

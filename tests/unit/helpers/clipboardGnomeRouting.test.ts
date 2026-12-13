@@ -27,10 +27,16 @@ function gnomeSession(ozonePlatform: string) {
       { types: ["text/plain"], getType: async () => new Blob([selections.clipboard]) },
     ],
     readText: async () => selections.clipboard,
+    // Like Chromium on X11, a clipboard write also replaces the primary.
     writeText: vi.fn(async (text: string) => {
       selections.clipboard = text;
+      selections.primary = text;
     }),
-    write: vi.fn(async () => {}),
+    write: vi.fn(async (items: { formats: Record<string, Blob> }[]) => {
+      const text = await items[0].formats["text/plain"].text();
+      selections.clipboard = text;
+      selections.primary = text;
+    }),
     selection: {
       readText: async () => selections.primary,
       writeText: async (text: string) => {
@@ -56,7 +62,12 @@ function gnomeSession(ozonePlatform: string) {
       env: { XDG_SESSION_TYPE: "wayland", XDG_CURRENT_DESKTOP: "ubuntu:GNOME" },
     },
     require: (name: string) => {
-      if (name === "electron") return { clipboard, ClipboardItem: class {}, app };
+      if (name === "electron") {
+        const ClipboardItem = class {
+          constructor(public formats: Record<string, Blob>) {}
+        };
+        return { clipboard, ClipboardItem, app };
+      }
       return requireHelper(name);
     },
   });
@@ -84,6 +95,24 @@ describe("ClipboardManager on GNOME Wayland", () => {
       method: "gnome-remote-desktop",
       gnomePaste: { allowed: false, declined: false },
     });
+  });
+
+  test("gives both selections back after a paste, though a clipboard write replaces the primary", async () => {
+    const { manager, selections } = gnomeSession("x11");
+    const gnomePaste = manager.getGnomeWaylandPaste();
+    const chords: string[] = [];
+    gnomePaste.paster = {
+      paste: async (chord: string) => {
+        chords.push(chord);
+        // The target reads both selections when the keys arrive.
+        expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
+        return "pasted";
+      },
+    };
+    expect(await manager.pasteText("dictated")).toMatchObject({ delivered: true });
+    expect(chords).toEqual(["shift+insert"]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(selections).toEqual({ clipboard: "before", primary: "selected before" });
   });
 
   test("presses nothing when started without the launcher", async () => {
