@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import { installAppRequire } from "./fixtures/app-drive";
 import { test, expect } from "./fixtures/electron-app";
 
 /**
@@ -17,7 +18,11 @@ test.skip(!REAL_KEYS, "needs the Linux test VM: an X11 session and /dev/uinput")
 
 const KEYS_SCRIPT = process.env.PT_E2E_KEYS_SCRIPT ?? path.join(os.homedir(), "keys.py");
 
-test.use({ appEnv: { PRIVATETRANSCRIBE_DIAG_DISABLE_GLOBAL_SHORTCUT: "0" } });
+test.use({
+  // A toggle starts a recording: it hears this file, never a microphone.
+  fakeAudioCaptureFile: path.resolve(__dirname, "..", "fixtures", "dictation", "banana.wav"),
+  appEnv: { PRIVATETRANSCRIBE_DIAG_DISABLE_GLOBAL_SHORTCUT: "0" },
+});
 
 const pressKeys = (...args: string[]) =>
   execFileSync("sudo", ["-n", "python3", KEYS_SCRIPT, ...args], { stdio: "inherit" });
@@ -38,6 +43,15 @@ test("a held dictation key counts once, and a start and stop a second apart coun
       { timeout: 30_000 }
     )
     .toBe(true);
+
+  // Setup normally records this; without it the key opens setup instead.
+  await installAppRequire(app);
+  await app.evaluate(() => {
+    const g = globalThis as unknown as {
+      __ptE2eRequire: (p: string) => { allow(s: string): void };
+    };
+    g.__ptE2eRequire("src/helpers/microphoneAccess.js").allow("e2e");
+  });
 
   // Count the toggles the main process sends any window.
   await app.evaluate(({ BrowserWindow, app: electronApp }) => {
