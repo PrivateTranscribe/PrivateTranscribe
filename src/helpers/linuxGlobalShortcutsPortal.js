@@ -5,24 +5,29 @@
 // Adapted from OpenWhispr's src/helpers/gnomeGlobalShortcutsPortal.js at
 // commit 670edcd694dda32031ff0cc8749d41564d1d1f36 (MIT, Copyright (c) 2024
 // OpenWhispr Team; notice in THIRD_PARTY_NOTICES.md). Changed here: our app
-// id, the D-Bus library and logger passed in, the bound trigger kept, and a
-// lost session or bus reported, so a held key never stays down.
-const crypto = require("crypto");
+// id, the D-Bus library and logger passed in, the bound trigger kept, a lost
+// session or bus reported so a held key never stays down, and the request
+// plumbing shared with the paste client in linuxPortal.js.
+const {
+  APP_ID,
+  PORTAL_PATH,
+  PORTAL_SERVICE,
+  SESSION_INTERFACE,
+  USER_CANCELLED_RESPONSE,
+  callWithTimeout,
+  newToken,
+  portalRequest,
+  readDict,
+  readVariant,
+  registerAppId,
+  requestPath,
+  vardict,
+} = require("./linuxPortal");
 
-const PORTAL_SERVICE = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH = "/org/freedesktop/portal/desktop";
 const GLOBAL_SHORTCUTS_INTERFACE = "org.freedesktop.portal.GlobalShortcuts";
-const REQUEST_INTERFACE = "org.freedesktop.portal.Request";
-const SESSION_INTERFACE = "org.freedesktop.portal.Session";
-const REGISTRY_INTERFACE = "org.freedesktop.host.portal.Registry";
-// Portal 1.21 asks an app outside a sandbox to say who it is. GNOME matches
-// this against an installed privatetranscribe.desktop (package.json desktopName).
-const APP_ID = "privatetranscribe";
 const DBUS_CALL_TIMEOUT_MS = 5000;
 // The first bind shows GNOME's dialog, which waits on the user.
 const PORTAL_REQUEST_TIMEOUT_MS = 120000;
-// The Request.Response code for a dialog the user dismissed or denied.
-const USER_CANCELLED_RESPONSE = 1;
 
 const REGISTRATION = Object.freeze({
   BOUND: "bound",
@@ -38,18 +43,6 @@ function loadDbusNative() {
 
 function silentLogger() {
   return { log() {}, warn() {} };
-}
-
-function vardict(entries = []) {
-  return entries.map(([key, signature, value]) => [key, [signature, value]]);
-}
-
-function readVariant(value) {
-  return Array.isArray(value?.[1]) ? value[1][0] : undefined;
-}
-
-function readDict(value) {
-  return new Map((value || []).map(([key, variant]) => [key, readVariant(variant)]));
 }
 
 class LinuxGlobalShortcutsPortal {
@@ -119,16 +112,7 @@ class LinuxGlobalShortcutsPortal {
       });
       connection.on("end", () => this._handleLost("the session bus closed"));
       await this._invokeDbus({ member: "GetId" });
-      if (!process.env.FLATPAK_ID) {
-        await this._invoke({
-          destination: PORTAL_SERVICE,
-          path: PORTAL_PATH,
-          interface: REGISTRY_INTERFACE,
-          member: "Register",
-          signature: "sa{sv}",
-          body: [APP_ID, vardict()],
-        });
-      }
+      await registerAppId(this.bus, this.callTimeoutMs);
       const version = await this._invoke({
         destination: PORTAL_SERVICE,
         path: PORTAL_PATH,
@@ -350,59 +334,15 @@ class LinuxGlobalShortcutsPortal {
     }
   }
 
-  async _request(member, signature, body, token) {
-    const bus = this.bus;
-    const requestPath = this._requestPath(token);
-    const signal = bus.mangle(requestPath, REQUEST_INTERFACE, "Response");
-    const match = `type='signal',sender='${PORTAL_SERVICE}',path='${requestPath}',interface='${REQUEST_INTERFACE}',member='Response'`;
-    await this._addMatch(match);
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let timeoutId;
-      const cleanup = () => {
-        clearTimeout(timeoutId);
-        bus.signals.removeListener(signal, onResponse);
-        try {
-          bus.removeMatch(match, () => undefined);
-        } catch {}
-      };
-      const finish = (err, result) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (err) reject(err);
-        else resolve(result);
-      };
-      const onResponse = ([response, results]) => {
-        if (response === 0) {
-          finish(null, results);
-          return;
-        }
-        const err = new Error(`Portal request was rejected (${response})`);
-        err.portalResponse = response;
-        finish(err);
-      };
-      bus.signals.once(signal, onResponse);
-      timeoutId = setTimeout(
-        () => finish(new Error(`Portal request "${member}" timed out`)),
-        this.requestTimeoutMs
-      );
-      timeoutId.unref?.();
-      bus.invoke(
-        {
-          destination: PORTAL_SERVICE,
-          path: PORTAL_PATH,
-          interface: GLOBAL_SHORTCUTS_INTERFACE,
-          member,
-          signature,
-          body,
-        },
-        (err) => {
-          if (!err) return;
-          finish(err);
-        }
-      );
+  _request(member, signature, body, token) {
+    return portalRequest(this.bus, {
+      iface: GLOBAL_SHORTCUTS_INTERFACE,
+      member,
+      signature,
+      body,
+      token,
+      timeoutMs: this.requestTimeoutMs,
+      callTimeoutMs: this.callTimeoutMs,
     });
   }
 
@@ -421,35 +361,15 @@ class LinuxGlobalShortcutsPortal {
   }
 
   _callWithTimeout(member, invoke) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const finish = (err, result) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeoutId);
-        if (err) reject(err);
-        else resolve(result);
-      };
-      const timeoutId = setTimeout(
-        () => finish(new Error(`D-Bus call "${member}" timed out`)),
-        this.callTimeoutMs
-      );
-      timeoutId.unref?.();
-      try {
-        invoke(finish);
-      } catch (err) {
-        finish(err);
-      }
-    });
+    return callWithTimeout(member, this.callTimeoutMs, invoke);
   }
 
   _newToken() {
-    return `privatetranscribe_${crypto.randomUUID().replace(/-/g, "_")}`;
+    return newToken();
   }
 
   _requestPath(token) {
-    const sender = this.bus.name.slice(1).replace(/\./g, "_");
-    return `/org/freedesktop/portal/desktop/request/${sender}/${token}`;
+    return requestPath(this.bus, token);
   }
 
   _shortcutMatch(member) {
