@@ -503,6 +503,13 @@ test("a key changed in the Settings field asks GNOME once and holds", async ({
   await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
 });
 
+// A GNOME window a failed test left open would take the next test's keys.
+// The app can't close it, so close it the way a user would.
+test.beforeEach(async () => {
+  pressKeys("tap", "esc");
+  await pause(500);
+});
+
 test.describe("first-run setup", () => {
   test.use({ completeOnboarding: false });
 
