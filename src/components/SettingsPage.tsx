@@ -42,6 +42,7 @@ import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneSettings from "./ui/MicrophoneSettings";
 import PermissionCard from "./ui/PermissionCard";
 import PasteToolsInfo from "./ui/PasteToolsInfo";
+import GnomePasteCard from "./ui/GnomePasteCard";
 import TranscriptionModelPicker from "./TranscriptionModelPicker";
 import ParakeetOfferCard from "./ParakeetOfferCard";
 import { ConfirmDialog, AlertDialog } from "./ui/dialog";
@@ -3458,6 +3459,15 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                 </SettingsPanelRow>
               </SettingsPanel>
             </div>
+
+            {/* GNOME Wayland pastes only after the user allows it in GNOME's window. */}
+            {platform === "linux" &&
+              permissionsHook.pasteToolsInfo?.method === "gnome-remote-desktop" && (
+                <GnomePasteCard
+                  state={permissionsHook.pasteToolsInfo.gnomePaste}
+                  onChange={() => void permissionsHook.checkPasteToolsAvailability()}
+                />
+              )}
 
             {/* Linux paste tools info */}
             {platform === "linux" &&
