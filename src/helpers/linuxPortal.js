@@ -115,22 +115,30 @@ async function portalRequest(
   });
 }
 
-/** Tells the portal our app id; Flatpak already names the app, so it skips. */
-function registerAppId(bus, callTimeoutMs) {
-  if (process.env.FLATPAK_ID) return Promise.resolve();
-  return callWithTimeout("Register", callTimeoutMs, (callback) =>
-    bus.invoke(
-      {
-        destination: PORTAL_SERVICE,
-        path: PORTAL_PATH,
-        interface: REGISTRY_INTERFACE,
-        member: "Register",
-        signature: "sa{sv}",
-        body: [APP_ID, vardict()],
-      },
-      callback
-    )
-  );
+/**
+ * Tells the portal our app id. Flatpak already names the app, so it skips.
+ * Portals before 1.21 (Ubuntu 24.04 has 1.18) have no Registry and need no id,
+ * so a failure here is logged and never stops the caller.
+ */
+async function registerAppId(bus, callTimeoutMs, logger) {
+  if (process.env.FLATPAK_ID) return;
+  try {
+    await callWithTimeout("Register", callTimeoutMs, (callback) =>
+      bus.invoke(
+        {
+          destination: PORTAL_SERVICE,
+          path: PORTAL_PATH,
+          interface: REGISTRY_INTERFACE,
+          member: "Register",
+          signature: "sa{sv}",
+          body: [APP_ID, vardict()],
+        },
+        callback
+      )
+    );
+  } catch (err) {
+    logger?.log("[Portal] App id not registered, carrying on:", err.message);
+  }
 }
 
 module.exports = {

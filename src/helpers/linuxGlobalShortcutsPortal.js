@@ -112,7 +112,7 @@ class LinuxGlobalShortcutsPortal {
       });
       connection.on("end", () => this._handleLost("the session bus closed"));
       await this._invokeDbus({ member: "GetId" });
-      await registerAppId(this.bus, this.callTimeoutMs);
+      await registerAppId(this.bus, this.callTimeoutMs, this.logger);
       const version = await this._invoke({
         destination: PORTAL_SERVICE,
         path: PORTAL_PATH,

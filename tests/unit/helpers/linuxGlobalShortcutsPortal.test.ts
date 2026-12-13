@@ -111,6 +111,16 @@ describe("connecting", () => {
     expect(bus.calls.invoke.some(({ member }) => member === "Register")).toBe(false);
   });
 
+  it("carries on where the portal is older than 1.21 and has no Registry", async () => {
+    const bus = createBus();
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Register") callback(new Error("No such interface"));
+      else invoke.call(bus, message, callback);
+    };
+    expect(await portalOn(bus).init()).toBe(true);
+  });
+
   it("reports the portal missing when the D-Bus library will not load", async () => {
     const portal = new Portal({
       loadDbus: () => {
