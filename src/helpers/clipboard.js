@@ -4,6 +4,7 @@ const { performance } = require("perf_hooks");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
+const GnomeWaylandPaste = require("./gnomeWaylandPaste");
 const { WindowsPasteDiagnostics, STAGES } = require("./windowsPasteDiagnostics");
 const path = require("path");
 const {
@@ -188,6 +189,21 @@ class ClipboardManager {
     return snapshotClipboard(clipboard);
   }
 
+  /** The GNOME Wayland paste, or null on any other desktop. */
+  getGnomeWaylandPaste() {
+    if (process.platform !== "linux" || !GnomeWaylandPaste.isGnomeWaylandSession()) return null;
+    if (!this.gnomeWaylandPaste) {
+      this.gnomeWaylandPaste = new GnomeWaylandPaste({
+        stateFile: path.join(app.getPath("userData"), GnomeWaylandPaste.STATE_FILE),
+        clipboard,
+        restoreDelayMs: RESTORE_DELAYS.linux,
+        restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        logger: debugLogger,
+      });
+    }
+    return this.gnomeWaylandPaste;
+  }
+
   _restoreClipboard(snapshot) {
     return restoreClipboard(clipboard, ClipboardItem, snapshot);
   }
@@ -256,6 +272,11 @@ class ClipboardManager {
         if (deliveryResult?.fallback === "clipboard") {
           deliveryResult.clipboardPreserved = true;
         }
+      } else if (this.getGnomeWaylandPaste()) {
+        // xdotool reports success on GNOME Wayland while nothing arrives, so
+        // GNOME's own portal is the only way in.
+        method = "gnome-remote-desktop";
+        deliveryResult = await this.getGnomeWaylandPaste().paste(text, originalClipboard);
       } else {
         method = "linux-tools";
         await this.pasteLinux(originalClipboard);
@@ -1148,6 +1169,20 @@ Would you like to open System Settings now?`;
         available: true,
         method: "powershell",
         requiresPermission: false,
+        tools: [],
+      };
+    }
+
+    // GNOME Wayland pastes through GNOME's portal, after the user allows it.
+    const gnomePaste = this.getGnomeWaylandPaste();
+    if (gnomePaste) {
+      return {
+        platform: "linux",
+        available: true,
+        method: "gnome-remote-desktop",
+        requiresPermission: true,
+        gnomePaste: gnomePaste.getState(),
+        isWayland: true,
         tools: [],
       };
     }

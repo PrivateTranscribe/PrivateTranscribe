@@ -340,6 +340,15 @@ export interface PasteToolsResult {
   xwaylandAvailable?: boolean;
   tools?: string[];
   recommendedInstall?: string;
+  /** GNOME Wayland: whether the user allowed pasting in GNOME's window. */
+  gnomePaste?: GnomePasteState;
+}
+
+export interface GnomePasteState {
+  allowed: boolean;
+  declined: boolean;
+  /** The last answer from GNOME's window, after gnomePasteAllow. */
+  outcome?: string;
 }
 
 export interface ActiveWindowContextResult {
@@ -1195,6 +1204,8 @@ declare global {
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push" | "tapHold") => void;
       gnomeHoldAskAgain?: (options?: { ifDeferred?: boolean }) => Promise<GnomeHoldState>;
+      /** Opens GNOME's Remote Desktop window so the app may paste. */
+      gnomePasteAllow?: () => Promise<GnomePasteState | null>;
       gnomeKeyOwner?: (accelerator: string) => Promise<string | null>;
       notifyHotkeyChanged?: (hotkey: string) => void;
       notifyTranscriptionSettingsChanged?: (settings: TranscriptionSettingsBroadcast) => void;

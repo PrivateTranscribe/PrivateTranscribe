@@ -4667,6 +4667,7 @@ class AudioManager {
         evidence: result?.evidence ?? null,
         dispatched: result?.dispatched === true,
         clipboardPreserved: result?.clipboardPreserved === true,
+        fallbackReason: result?.fallbackReason ?? null,
       };
     } catch (error) {
       this.onError?.({

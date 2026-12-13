@@ -709,9 +709,14 @@ export const useAudioRecording = (toast, options = {}) => {
             // attempts still keep the transcript on the clipboard and in History.
             const pasteKey =
               (window.electronAPI?.getPlatform?.() ?? "win32") === "darwin" ? "Cmd+V" : "Ctrl+V";
+            // GNOME Wayland pastes only after the user allows it in GNOME's window.
+            const description =
+              delivery.pasteFallbackReason === "gnome-permission"
+                ? "Click your text field and press Ctrl+V, or Ctrl+Shift+V in a terminal. To paste for you, allow it under Settings, Microphone & Permissions."
+                : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
             toastRef.current?.({
               title: "Text copied",
-              description: `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`,
+              description,
               variant: "default",
               duration: 6000,
             });

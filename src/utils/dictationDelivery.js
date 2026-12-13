@@ -27,6 +27,8 @@ export async function deliverDictation({
   // means the target was unreadable and neither success nor failure is known.
   let pasteEvidence = null;
   let pasteDispatched = false;
+  // Why a paste fell back to the clipboard, when the paste could say.
+  let pasteFallbackReason = null;
   let copied = false;
   if (shouldPaste) {
     try {
@@ -36,6 +38,7 @@ export async function deliverDictation({
         pasteEvidence = outcome.evidence ?? null;
         pasteDispatched = outcome.dispatched === true;
         copied = outcome.clipboardPreserved === true;
+        pasteFallbackReason = outcome.fallbackReason ?? null;
       } else {
         pasteConfirmed = outcome === true;
       }
@@ -72,6 +75,7 @@ export async function deliverDictation({
     pasteConfirmed,
     pasteEvidence,
     pasteDispatched,
+    pasteFallbackReason,
     copied,
     outputAction,
     recoverable,

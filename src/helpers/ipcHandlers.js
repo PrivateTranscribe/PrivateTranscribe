@@ -937,6 +937,11 @@ class IPCHandlers {
       }
     });
 
+    ipcMain.handle("gnome-paste-allow", async () => {
+      const gnomePaste = this.clipboardManager.getGnomeWaylandPaste();
+      return gnomePaste ? gnomePaste.requestPermission() : null;
+    });
+
     ipcMain.handle("check-paste-tools", async () => {
       return this.clipboardManager.checkPasteTools();
     });

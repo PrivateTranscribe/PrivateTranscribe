@@ -64,6 +64,7 @@ describe("deliverDictation", () => {
       pasteConfirmed: false,
       pasteEvidence: null,
       pasteDispatched: false,
+      pasteFallbackReason: null,
       copied: true,
       outputAction: "copy-fallback",
       recoverable: true,
@@ -155,5 +156,29 @@ describe("deliverDictation", () => {
     });
 
     expect(result.recoverable).toBe(true);
+  });
+
+  test("passes on why a paste fell back, so the notice can say what to do", async () => {
+    const result = await deliverDictation({
+      text: "hello",
+      shouldPersist: false,
+      shouldPaste: true,
+      shouldCopy: false,
+      persist: async () => true,
+      paste: async () => ({
+        delivered: false,
+        dispatched: false,
+        clipboardPreserved: true,
+        fallbackReason: "gnome-permission",
+      }),
+      copy: async () => {
+        throw new Error("the paste already left the text on the clipboard");
+      },
+    });
+    expect(result).toMatchObject({
+      outputAction: "copy-fallback",
+      copied: true,
+      pasteFallbackReason: "gnome-permission",
+    });
   });
 });
