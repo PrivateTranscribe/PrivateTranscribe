@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { installAppRequire } from "./fixtures/app-drive";
+import { installAppRequire, recordingHalo } from "./fixtures/app-drive";
 import type { ElectronApplication } from "@playwright/test";
 import { test, expect } from "./fixtures/electron-app";
 
@@ -161,16 +161,16 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
 }) => {
   await controlPanel.evaluate(() => localStorage.setItem("activationMode", "push"));
   shareGnomeSettings(userDataDir);
-  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const { electronApp: app, controlPanel: panel, overlayWindow } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
 
   // The portal answers within a second once GNOME has approved the key.
   await expect
-    .poll(
-      async () =>
-        (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold,
+    .poll(holdState, {
       // Time for someone at the VM to approve GNOME's dialog on a first run.
-      { timeout: 90_000 }
-    )
+      timeout: 90_000,
+    })
     .toEqual({ available: true, active: true });
   // GNOME gives a key to a custom shortcut before the portal, so it is gone.
   expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
@@ -178,17 +178,36 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
   await allowMicrophone(app);
   const sends = await recordSends(app);
   const dictation = async () =>
-    (await sends()).filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel));
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
 
-  pressKeys("hold", "1.5", "ctrl+space");
-  await expect
-    .poll(async () => (await dictation()).map((m) => m.channel), { timeout: 5_000 })
-    .toEqual(["start-dictation", "stop-dictation"]);
-  const [start, stop] = await dictation();
+  // Hold the key without blocking this process, so the overlay can be watched
+  // while it is down.
+  const holding = spawn("sudo", ["-n", "python3", KEYS_SCRIPT, "hold", "2.5", "ctrl+space"], {
+    stdio: "inherit",
+  });
+  const released = new Promise((resolve) => holding.on("exit", resolve));
+  const pressedAt = Date.now();
+  await expect(recordingHalo(overlayWindow)).toBeVisible({ timeout: 2_500 });
+  console.log(`recording ${Date.now() - pressedAt - 1_000} ms after the key went down`);
+  expect(await dictation()).toEqual(["start-dictation"]);
+  await released;
   // GNOME repeats Activated about every 30 ms while the key is down; one hold
   // is still one recording, and it ends when the key comes up.
-  console.log(`held for ${stop.at - start.at} ms between start and stop`);
-  expect(stop.at - start.at).toBeGreaterThan(1_000);
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
+  await expect(recordingHalo(overlayWindow)).toBeHidden({ timeout: 10_000 });
+
+  // Switching the mode in Settings moves the key between the portal and the
+  // custom shortcut, with no restart.
+  await panel.getByRole("button", { name: "Dictation", exact: true }).click();
+  await panel.getByRole("button", { name: "Tap", exact: true }).click();
+  await expect.poll(holdState, { timeout: 10_000 }).toEqual({ available: true, active: false });
+  await expect.poll(() => gsettings("binding"), { timeout: 10_000 }).toBe("'<Control>space'");
+
+  await panel.getByRole("button", { name: "Hold", exact: true }).click();
+  await expect.poll(holdState, { timeout: 10_000 }).toEqual({ available: true, active: true });
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
 });
 
 test.describe("the Read Aloud key", () => {
