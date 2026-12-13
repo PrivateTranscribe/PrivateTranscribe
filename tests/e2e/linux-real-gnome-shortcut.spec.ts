@@ -101,6 +101,19 @@ function shareGnomeSettings(userDataDir: string) {
   if (!fs.existsSync(link)) fs.symlinkSync(path.join(os.homedir(), ".config", "dconf"), link);
 }
 
+/**
+ * GNOME remembers each shortcut it has allowed the app, in dconf, and asks
+ * again only about a new one. Forget them, so a test that needs GNOME's
+ * window gets it whatever ran before.
+ */
+function forgetGnomeApprovals() {
+  execFileSync("dconf", [
+    "reset",
+    "-f",
+    "/org/gnome/settings-daemon/global-shortcuts/privatetranscribe/",
+  ]);
+}
+
 /** Whether the app is waiting on a portal request, such as GNOME's window. */
 function portalRequestPending() {
   try {
@@ -270,6 +283,7 @@ test("a declined GNOME window keeps the key on tap until the user asks again", a
   relaunchElectronApp,
 }) => {
   test.setTimeout(240_000);
+  forgetGnomeApprovals();
   // A key GNOME hasn't approved for the app, so GNOME asks.
   await controlPanel.evaluate(() => {
     localStorage.setItem("activationMode", "push");
@@ -349,6 +363,98 @@ test("a declined GNOME window keeps the key on tap until the user asks again", a
   await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
 });
 
+/** Crash reports written since the test began; a portal crash leaves one. */
+function crashReportsSince(startedAt: number) {
+  try {
+    return fs
+      .readdirSync("/var/crash")
+      .filter((name) => fs.statSync(path.join("/var/crash", name)).mtimeMs >= startedAt);
+  } catch {
+    return [];
+  }
+}
+
+test("the key taps while GNOME's window waits, and quitting then leaves nothing stuck", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(240_000);
+  const startedAt = Date.now();
+  forgetGnomeApprovals();
+  // A key GNOME hasn't approved, so its window opens and stays unanswered.
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Alt+U");
+  });
+  shareGnomeSettings(userDataDir);
+  let { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+
+  await expect.poll(portalRequestPending, { timeout: 30_000 }).toBe(true);
+  await pause(1_500);
+  expect(await holdState()).toMatchObject({
+    available: true,
+    active: false,
+    declined: false,
+    deferred: false,
+  });
+  await panel.getByRole("button", { name: "Dictation", exact: true }).click();
+  await expect(panel.getByTestId("gnome-hold-note")).toContainText("Waiting for GNOME");
+
+  // Until GNOME answers, the key toggles dictation through the custom shortcut.
+  expect(gsettings("binding")).toBe("'<Control><Alt>u'");
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["toggle-dictation"]);
+  await pause(1_500);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["toggle-dictation", "toggle-dictation"]);
+  await pause(3_000); // Let the recording finish before the app quits.
+
+  // Quit with the window still open: the path that crashed GNOME's portal
+  // backend when the app closed its session itself.
+  let pendingWhileClosed: boolean | null = null;
+  ({ electronApp: app, controlPanel: panel } = await relaunchElectronApp({
+    whileClosed: async () => {
+      await pause(2_000);
+      pendingWhileClosed = portalRequestPending();
+    },
+  }));
+  console.log(`request still listed after quit: ${pendingWhileClosed}`);
+  expect(crashReportsSince(startedAt)).toEqual([]);
+
+  // The next start asks again. GNOME may still show the old window too.
+  await answerGnomeWindow("add");
+  const second = await answerGnomeWindow("add", { ifShown: true });
+  console.log(`a second window after restart: ${second}`);
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+  await allowMicrophone(app);
+  const after = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+alt+u");
+  await expect
+    .poll(
+      async () =>
+        (await after())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
+  await pause(3_000);
+  expect(crashReportsSince(startedAt)).toEqual([]);
+  expect(portalRequestPending()).toBe(false);
+});
+
 test("a key changed in the Settings field asks GNOME once and holds", async ({
   userDataDir,
   controlPanel,
@@ -404,6 +510,7 @@ test.describe("first-run setup", () => {
     relaunchElectronApp,
   }) => {
     test.setTimeout(180_000);
+    forgetGnomeApprovals();
     // A key GNOME hasn't approved for the app, so a bind would ask at once.
     await controlPanel.evaluate(() => {
       localStorage.setItem("activationMode", "push");
