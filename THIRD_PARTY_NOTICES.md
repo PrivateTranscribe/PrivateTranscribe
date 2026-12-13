@@ -19,7 +19,9 @@ licence requires.
 
 The Linux client for GNOME's GlobalShortcuts portal (`src/helpers/linuxPortal.js`
 and `linuxGlobalShortcutsPortal.js`) was adapted in December 2026 from
-OpenWhispr's `gnomeGlobalShortcutsPortal.js` at commit `670edcd`.
+OpenWhispr's `gnomeGlobalShortcutsPortal.js` at commit `670edcd`. The paste
+client for GNOME's RemoteDesktop portal (`linuxRemoteDesktopPaste.js`) follows
+the session flow of OpenWhispr's `linux-fast-paste.c` at the same commit.
 
 - Version: copy taken in early 2026; Linux portal code from commit 670edcd694dda32031ff0cc8749d41564d1d1f36 (12 December 2026)
 - Licence: `MIT`
