@@ -159,7 +159,11 @@ describe("pasting through the RemoteDesktop portal", () => {
     const bus = createBus(granted());
     const invoke = bus.invoke;
     bus.invoke = (message, callback) => {
-      if (message.member === "Register") return callback(new Error("No such interface"));
+      if (message.member === "Register")
+        return callback({
+          name: "org.freedesktop.DBus.Error.UnknownInterface",
+          message: "No such interface",
+        });
       return invoke.call(bus, message, callback);
     };
     expect(await pasterOn(bus).paste()).toBe(OUTCOME.PASTED);
