@@ -30,6 +30,7 @@ afterAll(() => {
 function managerWithRuntime(updateRuntime: {
   isDevelopment: boolean;
   manualInstallRequired: boolean;
+  systemUpdates?: boolean;
 }) {
   const manager = Object.create(UpdateManager.prototype);
   manager.updateRuntime = updateRuntime;
@@ -51,6 +52,16 @@ describe("UpdateManager app version metadata", () => {
     {
       name: "installed",
       runtime: { isDevelopment: false, manualInstallRequired: false },
+      buildType: "installed",
+    },
+    {
+      name: "unpacked Linux",
+      runtime: { isDevelopment: false, manualInstallRequired: false, systemUpdates: false },
+      buildType: "unpacked",
+    },
+    {
+      name: "installed Linux",
+      runtime: { isDevelopment: false, manualInstallRequired: false, systemUpdates: true },
       buildType: "installed",
     },
   ])("reports an $name build", async ({ runtime, buildType }) => {

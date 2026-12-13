@@ -305,7 +305,8 @@ class UpdateManager {
       const { app } = require("electron");
       const buildType = this.updateRuntime?.isDevelopment
         ? "development"
-        : this.updateRuntime?.manualInstallRequired
+        : // On Linux, a copy outside the .deb (systemUpdates false) is unpacked too.
+          this.updateRuntime?.manualInstallRequired || this.updateRuntime?.systemUpdates === false
           ? "unpacked"
           : "installed";
 
