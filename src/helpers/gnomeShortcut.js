@@ -27,15 +27,18 @@ const ELECTRON_TO_GNOME_KEY_MAP = {
   arrowright: "right",
 };
 
-let dbus = null;
+// DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER and _ALREADY_OWNER.
+const NAME_OWNED_REPLIES = new Set([1, 4]);
+const NAME_REQUEST_TIMEOUT_MS = 5000;
 
+// Loaded only here, on Linux, so the Windows start path never loads it. This
+// used to require dbus-next, which was never a dependency, so the service never
+// started and the GNOME shortcut's dbus-send reached nothing (#195).
 function getDBus() {
-  if (dbus) return dbus;
   try {
-    dbus = require("dbus-next");
-    return dbus;
+    return require("@homebridge/dbus-native");
   } catch (err) {
-    debugLogger.log("[GnomeShortcut] Failed to load dbus-next:", err.message);
+    debugLogger.log("[GnomeShortcut] Failed to load dbus-native:", err.message);
     return null;
   }
 }
@@ -60,55 +63,57 @@ class GnomeShortcutManager {
     return process.env.XDG_SESSION_TYPE === "wayland";
   }
 
-  async initDBusService(callback) {
+  async initDBusService(callback, { loadDbus = getDBus } = {}) {
     this.callback = callback;
 
-    const dbusModule = getDBus();
+    const dbusModule = loadDbus();
     if (!dbusModule) {
       return false;
     }
 
+    let bus = null;
     try {
-      this.bus = dbusModule.sessionBus();
-      await this.bus.requestName(DBUS_SERVICE_NAME, 0);
+      bus = dbusModule.sessionBus();
+      bus.connection.on("error", (err) => {
+        debugLogger.log("[GnomeShortcut] D-Bus connection error:", err.message);
+      });
+      const reply = await new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error("D-Bus name request timed out")),
+          NAME_REQUEST_TIMEOUT_MS
+        );
+        timer.unref?.();
+        bus.requestName(DBUS_SERVICE_NAME, 0, (err, result) => {
+          clearTimeout(timer);
+          if (err) reject(err);
+          else resolve(result);
+        });
+      });
+      if (!NAME_OWNED_REPLIES.has(reply)) {
+        throw new Error(`D-Bus name request returned ${reply}`);
+      }
 
-      const InterfaceClass = this._createInterfaceClass(dbusModule, callback);
-      const iface = new InterfaceClass();
-      this.bus.export(DBUS_OBJECT_PATH, iface);
+      bus.exportInterface(
+        {
+          Toggle: () => {
+            this.callback?.();
+          },
+        },
+        DBUS_OBJECT_PATH,
+        { name: DBUS_INTERFACE, methods: { Toggle: ["", ""] } }
+      );
 
+      this.bus = bus;
       debugLogger.log("[GnomeShortcut] D-Bus service initialized successfully");
       return true;
     } catch (err) {
       debugLogger.log("[GnomeShortcut] Failed to initialize D-Bus service:", err.message);
-      if (this.bus) {
-        this.bus.disconnect();
-        this.bus = null;
-      }
+      try {
+        bus?.connection.end();
+      } catch {}
+      this.bus = null;
       return false;
     }
-  }
-
-  _createInterfaceClass(dbusModule, callback) {
-    class PrivateTranscribeInterface extends dbusModule.interface.Interface {
-      constructor() {
-        super(DBUS_INTERFACE);
-        this._callback = callback;
-      }
-
-      Toggle() {
-        if (this._callback) {
-          this._callback();
-        }
-      }
-    }
-
-    PrivateTranscribeInterface.configureMembers({
-      methods: {
-        Toggle: { inSignature: "", outSignature: "" },
-      },
-    });
-
-    return PrivateTranscribeInterface;
   }
 
   static isValidShortcut(shortcut) {
@@ -309,7 +314,9 @@ class GnomeShortcutManager {
 
   close() {
     if (this.bus) {
-      this.bus.disconnect();
+      try {
+        this.bus.connection.end();
+      } catch {}
       this.bus = null;
     }
   }
