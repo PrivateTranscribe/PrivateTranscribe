@@ -20,7 +20,7 @@ No microphone, clipboard or Wi-Fi switch is involved. Chromium's fake capture de
 
 ## What it does
 
-1. **Starts the watcher first.** A separate Node process (`fixtures/connection-sampler.cjs`) tracks every process under the test runner, so it sees the app from its first instant. It reads the connection table back to back, about every 30 to 40 ms. Windows reuses process ids, so each process is tracked by its id plus its start time (`fixtures/process-tree.cjs`); otherwise an unrelated program could inherit a place in the tree.
+1. **Starts the watcher first.** A separate Node process (`fixtures/connection-sampler.cjs`) tracks every process under the test runner, so it sees the app from its first instant. It reads the connection table back to back, about every 30 to 40 ms, at high priority so a busy engine cannot starve it. Windows reuses process ids, so each process is tracked by its id plus its start time (`fixtures/process-tree.cjs`); otherwise an unrelated program could inherit a place in the tree.
 2. **Starts the app** through the e2e fixture. Analytics are denied, API keys are blank, AI cleanup is off.
 3. **Waits 15 seconds**, as anyone does between opening the app and speaking.
 4. **Dictates** for 8 seconds, then waits for the text to land in History.
@@ -29,7 +29,7 @@ No microphone, clipboard or Wi-Fi switch is involved. Chromium's fake capture de
 
 A run **passes** when the dictation window has no connection to any address outside the PC, the text arrived, and no gap between two looks reached 250 ms. Loopback (`127.0.0.0/8`, `::1`) is the PC talking to itself: Whisper runs as a second program that the app reaches on `127.0.0.1`.
 
-Each run writes a record to `test-results/local-only-network/`: `whisper.json`, `parakeet.json` and `control.json`. A record holds two windows. **dictation** runs from the first press to the text in History. **session** runs from launch to quit and lists every outside connection, including ones that have nothing to do with dictation.
+Each run writes a record to `test-results/local-only-network/`: `whisper.json`, `parakeet.json` and `control.json`. The records behind privatetranscribe.com/proof are kept in `local-only-network-results/<version>/`, with other programs' short-lived connections reduced to a count. A record holds two windows. **dictation** runs from the first press to the text in History. **session** runs from launch to quit and lists every outside connection, including ones that have nothing to do with dictation.
 
 ## What you will see in the session window
 

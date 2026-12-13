@@ -25,8 +25,9 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
-const { execFileSync, spawn } = require("child_process");
+const { spawn } = require("child_process");
 const { keyOf, instanceAt, treeOf } = require("./process-tree.cjs");
 
 const [rootPid, outDir] = [Number(process.argv[2]), process.argv[3]];
@@ -91,12 +92,36 @@ ps.stdout.on("data", (chunk) => {
   }
 });
 
-function sampleConnections() {
-  const raw = execFileSync("netstat", ["-ano"], {
-    encoding: "utf8",
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024,
+/**
+ * A busy engine competes with the watcher for the CPU, and every millisecond
+ * netstat waits is a millisecond nobody is looking. The watcher and each
+ * netstat run at high priority, which Windows allows without elevation.
+ */
+function raisePriority(pid) {
+  try {
+    os.setPriority(pid, os.constants.priority.PRIORITY_HIGH);
+  } catch {
+    // Not allowed on this machine: the gaps in the record will show it.
+  }
+}
+
+function runNetstat() {
+  return new Promise((resolve, reject) => {
+    const child = spawn("netstat", ["-ano"], { windowsHide: true });
+    if (child.pid) raisePriority(child.pid);
+    const chunks = [];
+    child.stdout.on("data", (chunk) => chunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(Buffer.concat(chunks).toString("utf8"))
+        : reject(new Error(`netstat ${code}`))
+    );
   });
+}
+
+async function sampleConnections() {
+  const raw = await runNetstat();
   const rows = [];
   for (const line of raw.split(/\r?\n/)) {
     const parts = line.trim().split(/\s+/);
@@ -127,6 +152,7 @@ process.on("SIGINT", stop);
 process.on("message", (m) => m === "stop" && stop());
 
 async function main() {
+  raisePriority(process.pid);
   // Wait for the first process table, so the very first sample can be filtered.
   const deadline = Date.now() + 20_000;
   while (snapshots === 0) {
@@ -139,7 +165,7 @@ async function main() {
     const at = Date.now();
     let rows;
     try {
-      rows = sampleConnections();
+      rows = await sampleConnections();
     } catch {
       await new Promise((r) => setImmediate(r));
       continue;
