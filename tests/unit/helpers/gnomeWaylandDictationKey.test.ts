@@ -110,15 +110,19 @@ describe("GnomeWaylandDictationKey", () => {
     expect(key.getHoldState()).toMatchObject({ available: false, active: false });
   });
 
-  it("removes the custom shortcut before the portal binds, since GNOME gives it the key", async () => {
+  it("keeps the key on tap while GNOME asks, then binds again without the custom shortcut", async () => {
     const phases: string[] = [];
     const { key, steps, portal } = keyWith({}, phases);
     await key.registerKeybinding("<Control>space");
     key.setWantsHold(true);
 
     expect(await key.updateKeybinding("<Control>space")).toBe(true);
+    // GNOME gives the key to the custom shortcut if it is there when the
+    // portal binds, so the approved id is bound a second time without it.
     expect(steps).toEqual([
       "tap:register <Control>space",
+      "tap:update <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
       "tap:unregister",
       "portal:bind CTRL+space as dictation-control-space",
     ]);
@@ -171,9 +175,9 @@ describe("GnomeWaylandDictationKey", () => {
     key.setWantsHold(true);
     expect(await key.registerKeybinding("<Control>space")).toBe(true);
     expect(steps).toEqual([
-      "tap:unregister",
-      "portal:bind CTRL+space as dictation-control-space",
       "tap:register <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
+      "tap:update <Control>space",
     ]);
     expect(key.getHoldState()).toMatchObject({ available: true, active: false, declined: false });
   });
@@ -206,7 +210,12 @@ describe("GnomeWaylandDictationKey", () => {
     steps.length = 0;
 
     await key.askAgain();
-    expect(steps).toEqual(["tap:unregister", "portal:bind CTRL+space as dictation-control-space"]);
+    expect(steps).toEqual([
+      "tap:update <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
+      "tap:unregister",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
     expect(declined.set.size).toBe(0);
     expect(key.getHoldState()).toMatchObject({ active: true, declined: false });
   });
@@ -222,7 +231,8 @@ describe("GnomeWaylandDictationKey", () => {
     const { key, steps } = keyWith();
     key.setWantsHold(true);
     await Promise.all([key.registerKeybinding("<Control>space"), key.askAgain()]);
-    expect(steps.filter((step) => step.startsWith("portal:bind"))).toHaveLength(1);
+    // One request that shows the window, and the second bind once it's allowed.
+    expect(steps.filter((step) => step.startsWith("portal:bind"))).toHaveLength(2);
   });
 
   it("holds GNOME's dialog back until setup has explained it", async () => {
@@ -236,17 +246,22 @@ describe("GnomeWaylandDictationKey", () => {
 
     await key.askAgain();
     expect(steps.slice(2)).toEqual([
+      "tap:update <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
       "tap:unregister",
       "portal:bind CTRL+space as dictation-control-space",
     ]);
     expect(key.getHoldState()).toMatchObject({ active: true, deferred: false });
   });
 
-  it("adds no tap shortcut when a newer bind took over", async () => {
+  it("leaves the custom shortcut to a newer bind that took over", async () => {
     const { key, steps } = keyWith({ outcome: REGISTRATION.SUPERSEDED });
     key.setWantsHold(true);
     await key.registerKeybinding("<Control>space");
-    expect(steps).not.toContain("tap:register <Control>space");
+    expect(steps).toEqual([
+      "tap:register <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
   });
 
   it("releases the portal when the user goes back to tap", async () => {

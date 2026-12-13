@@ -9,7 +9,15 @@
  * Measured on Ubuntu 26.04 (GNOME Shell 50.1, xdg-desktop-portal 1.21.1,
  * GlobalShortcuts version 1) in December 2026, and the reason for each step:
  * - A custom shortcut on the same key beats the portal, and removing it after
- *   the portal bound does not hand the key over. So it goes first.
+ *   the portal bound does not hand the key over. GNOME's window can wait as
+ *   long as the user likes, and the key should work meanwhile, so the custom
+ *   shortcut stays until GNOME approves. Then it goes, and the approved id is
+ *   bound again, which GNOME allows without a window.
+ * - The app can't close GNOME's window: closing the portal session while it
+ *   is open crashes xdg-desktop-portal-gnome 50.0 once the user presses Add.
+ *   A session closes only after its window is answered. A quit while it waits
+ *   leaves the window on screen with nothing behind it, and the next start
+ *   asks again in a new window.
  * - GNOME keeps the key it approved for a shortcut id and ignores a new
  *   preferred trigger. The id therefore carries the key, so a changed key is a
  *   new id that GNOME asks about with the new key.
@@ -248,12 +256,27 @@ class GnomeWaylandDictationKey {
     if (!GnomeShortcutManager.isValidShortcut(shortcut)) return "invalid";
     if (!(await this.probeHold())) return "unavailable";
 
-    await this.tap.unregisterKeybinding();
-    const outcome = await this.portal.registerKeybinding(
-      toPortalTrigger(shortcut),
-      (_event, phase) => this.onKey?.(phase),
-      { shortcutId: shortcutIdFor(shortcut) }
-    );
+    // The key keeps working as Tap while GNOME's window waits for an answer,
+    // which can take as long as the user likes.
+    if (this.tap.isRegistered) await this.tap.updateKeybinding(shortcut);
+    else await this.tap.registerKeybinding(shortcut);
+    const bind = () =>
+      this.portal.registerKeybinding(
+        toPortalTrigger(shortcut),
+        (_event, phase) => this.onKey?.(phase),
+        { shortcutId: shortcutIdFor(shortcut) }
+      );
+    let outcome = await bind();
+    if (outcome === REGISTRATION.BOUND) {
+      // GNOME 50.1 gives the key to whichever shortcut held it when the portal
+      // bound, and removing the custom shortcut later doesn't hand it over.
+      // So drop the custom shortcut and bind again: GNOME has approved the id
+      // now, so the second bind shows no window and gets the key.
+      await this.tap.unregisterKeybinding();
+      // A second bind that fails falls back to tap in _bind.
+      outcome = await bind();
+    }
+    // SUPERSEDED: a newer bind owns the custom shortcut now, so leave it.
     this.holdActive = outcome === REGISTRATION.BOUND;
     return outcome;
   }
