@@ -6,13 +6,20 @@
  * - Hold modes use the GlobalShortcuts portal, which reports the key going
  *   down and up. GNOME asks the user once per shortcut id.
  *
- * Measured on Ubuntu 26.04 (GNOME 50, portal version 1), and the reason for
- * each step below:
+ * Measured on Ubuntu 26.04 (GNOME Shell 50.1, xdg-desktop-portal 1.21.1,
+ * GlobalShortcuts version 1) in December 2026, and the reason for each step:
  * - A custom shortcut on the same key beats the portal, and removing it after
  *   the portal bound does not hand the key over. So it goes first.
  * - GNOME keeps the key it approved for a shortcut id and ignores a new
  *   preferred trigger. The id therefore carries the key, so a changed key is a
  *   new id that GNOME asks about with the new key.
+ * - GNOME keeps one approved list per app: binding from another session
+ *   replaces it, and a declined bind keeps the old one.
+ * - Cancel in GNOME's dialog answers 2, not the spec's 1 (see the portal
+ *   client). A declined key is remembered, so the dialog doesn't come back at
+ *   every launch; only askAgain(), from Settings or setup, asks again.
+ * - A held key repeats Activated about every 30 ms; the portal client reports
+ *   one down per hold.
  * - The portal needs an installed privatetranscribe.desktop to know the app.
  *   Without it, on a GNOME without the portal (Ubuntu 24.04), or when the user
  *   declines, the key stays a tap-mode custom shortcut.
@@ -27,6 +34,51 @@ const LinuxGlobalShortcutsPortal = require("./linuxGlobalShortcutsPortal");
 const { APP_ID_REGISTRATION } = require("./linuxPortal");
 
 const { REGISTRATION } = LinuxGlobalShortcutsPortal;
+const DECLINED_FILE = "gnome-hold-declined.json";
+
+/**
+ * The shortcut ids the user declined in GNOME's dialog, kept in userData so a
+ * declined key stays on tap after a restart.
+ */
+function createDeclinedStore({ file } = {}) {
+  const fs = require("fs");
+  const path = require("path");
+  let target = file;
+  const where = () => {
+    if (!target) {
+      const { app } = require("electron");
+      target = path.join(app.getPath("userData"), DECLINED_FILE);
+    }
+    return target;
+  };
+  const read = () => {
+    try {
+      const ids = JSON.parse(fs.readFileSync(where(), "utf8"));
+      return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []);
+    } catch {
+      return new Set();
+    }
+  };
+  const write = (ids) => {
+    try {
+      fs.writeFileSync(where(), JSON.stringify([...ids]));
+    } catch (err) {
+      debugLogger.warn("[GnomeWaylandKey] Could not save the declined shortcut:", err.message);
+    }
+  };
+  return {
+    has: (id) => read().has(id),
+    add(id) {
+      const ids = read();
+      ids.add(id);
+      write(ids);
+    },
+    delete(id) {
+      const ids = read();
+      if (ids.delete(id)) write(ids);
+    },
+  };
+}
 const PORTAL_MODIFIERS = { control: "CTRL", alt: "ALT", shift: "SHIFT", super: "LOGO" };
 
 /** "<Control><Shift>space" -> "CTRL+SHIFT+space", the portal's trigger form. */
@@ -60,12 +112,16 @@ class GnomeWaylandDictationKey {
     onKey = null,
     tap = new GnomeShortcutManager(),
     createPortal = (onLost) => new LinuxGlobalShortcutsPortal({ logger: debugLogger, onLost }),
+    declined = createDeclinedStore(),
     logger = debugLogger,
   } = {}) {
     this.onKey = onKey;
     this.tap = tap;
     this.createPortal = createPortal;
     this.logger = logger;
+    this.declined = declined;
+    /** Setup holds the portal back until it has said GNOME will ask. */
+    this.holdDeferred = false;
     this.portal = null;
     this.wantsHold = false;
     /** The portal can bind here: it exists and knows the app. */
@@ -92,6 +148,22 @@ class GnomeWaylandDictationKey {
     this.wantsHold = Boolean(wantsHold);
   }
 
+  /** While true, hold modes bind as tap and GNOME's dialog stays shut. */
+  setHoldDeferred(deferred) {
+    this.holdDeferred = Boolean(deferred);
+  }
+
+  /**
+   * Forget a declined or deferred hold shortcut and bind again, which shows
+   * GNOME's dialog. Settings' "Ask GNOME again" and setup's hotkey step.
+   */
+  askAgain() {
+    this.holdDeferred = false;
+    if (!this.shortcut) return Promise.resolve(false);
+    this.declined.delete(shortcutIdFor(this.shortcut));
+    return this._bind(this.shortcut);
+  }
+
   /** Connect to the portal once, so Settings can offer the hold modes. */
   async probeHold() {
     const portal = this._getPortal();
@@ -101,7 +173,13 @@ class GnomeWaylandDictationKey {
   }
 
   getHoldState() {
-    return { available: this.holdAvailable, active: this.holdActive };
+    const waiting = this.holdAvailable && this.wantsHold && !this.holdActive && this.shortcut;
+    return {
+      available: this.holdAvailable,
+      active: this.holdActive,
+      declined: Boolean(waiting && this.declined.has(shortcutIdFor(this.shortcut))),
+      deferred: Boolean(waiting && this.holdDeferred),
+    };
   }
 
   registerKeybinding(shortcut) {
@@ -126,8 +204,16 @@ class GnomeWaylandDictationKey {
 
   async _bind(shortcut) {
     this.shortcut = shortcut;
-    if (this.wantsHold) {
+    if (this.wantsHold && this.holdDeferred) {
+      this.logger.log("[GnomeWaylandKey] Hold waits for setup to explain GNOME's dialog");
+      await this._releaseHold();
+    } else if (this.wantsHold && this.declined.has(shortcutIdFor(shortcut))) {
+      this.logger.log("[GnomeWaylandKey] The user declined the hold shortcut, so it stays on tap");
+      await this._releaseHold();
+    } else if (this.wantsHold) {
       const outcome = await this._bindHold(shortcut);
+      if (outcome === REGISTRATION.DECLINED) this.declined.add(shortcutIdFor(shortcut));
+      if (outcome === REGISTRATION.BOUND) this.declined.delete(shortcutIdFor(shortcut));
       // SUPERSEDED: a newer bind owns the key, and a tap shortcut here would
       // toggle dictation beside it.
       if (outcome === REGISTRATION.BOUND || outcome === REGISTRATION.SUPERSEDED) return true;
@@ -179,4 +265,4 @@ class GnomeWaylandDictationKey {
   }
 }
 
-module.exports = { GnomeWaylandDictationKey, toPortalTrigger, shortcutIdFor };
+module.exports = { GnomeWaylandDictationKey, toPortalTrigger, shortcutIdFor, createDeclinedStore };

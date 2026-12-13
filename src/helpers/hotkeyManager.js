@@ -319,6 +319,13 @@ class HotkeyManager {
     return this.gnomeManager.updateKeybinding(gnomeHotkey);
   }
 
+  /** Show GNOME's hold dialog again, after a decline or from setup. */
+  async askGnomeHoldAgain() {
+    if (!this.useGnome || !this.gnomeManager?.askAgain) return false;
+    if (!this.sessionHotkeyEnabled || this.isListeningMode) return false;
+    return this.gnomeManager.askAgain();
+  }
+
   /** Whether the GNOME Wayland key can report a hold, and does now. */
   getGnomeHoldState() {
     if (!this.useGnome || !this.gnomeManager?.getHoldState) {
@@ -698,6 +705,11 @@ class HotkeyManager {
                 `localStorage.getItem("activationMode") || "tap"`
               )
             );
+            // GNOME's dialog waits until setup has said it is coming.
+            const onboarded = await mainWindow.webContents.executeJavaScript(
+              `localStorage.getItem("onboardingCompleted") === "true"`
+            );
+            this.gnomeManager.setHoldDeferred?.(!onboarded);
 
             if (!this.sessionHotkeyEnabled) {
               this.currentHotkey = hotkey;

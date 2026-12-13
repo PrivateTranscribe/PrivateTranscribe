@@ -25,6 +25,8 @@ const {
 } = require("./linuxPortal");
 
 const GLOBAL_SHORTCUTS_INTERFACE = "org.freedesktop.portal.GlobalShortcuts";
+// What GNOME 50.1 answers when the user presses Cancel in its shortcuts dialog.
+const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
 const DBUS_CALL_TIMEOUT_MS = 5000;
 // The first bind shows GNOME's dialog, which waits on the user.
 const PORTAL_REQUEST_TIMEOUT_MS = 120000;
@@ -158,6 +160,7 @@ class LinuxGlobalShortcutsPortal {
     if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
     this.callback = callback;
     if (shortcutId) this.shortcutId = shortcutId;
+    let askedUser = false;
 
     try {
       const sessionToken = this._newToken();
@@ -185,6 +188,7 @@ class LinuxGlobalShortcutsPortal {
       // The unregister that superseded this registration already closed its session.
       if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
       const bindRequestToken = this._newToken();
+      askedUser = true;
       const result = await this._request(
         "BindShortcuts",
         "oa(sa{sv})sa{sv}",
@@ -223,9 +227,13 @@ class LinuxGlobalShortcutsPortal {
       );
       if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
       await this.unregisterKeybinding();
-      return err.portalResponse === USER_CANCELLED_RESPONSE
-        ? REGISTRATION.DECLINED
-        : REGISTRATION.FAILED;
+      // GNOME 50.1 (portal 1.21.1) answers Cancel in its "Add Keyboard
+      // Shortcuts" dialog with 2, "other", where the spec says 1. Only
+      // BindShortcuts shows that dialog, so there 2 means declined too.
+      const declined =
+        err.portalResponse === USER_CANCELLED_RESPONSE ||
+        (askedUser && err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE);
+      return declined ? REGISTRATION.DECLINED : REGISTRATION.FAILED;
     }
   }
 

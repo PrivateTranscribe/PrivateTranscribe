@@ -83,6 +83,7 @@ import {
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
 import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
 import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import type { GnomeHoldState } from "../types/electron";
 
 /**
  * The Settings tabs, and nothing else.
@@ -2189,9 +2190,9 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
   // GNOME on Wayland can report a hold, but has not approved the shortcut yet.
-  const [gnomeHoldWaiting, setGnomeHoldWaiting] = useState(false);
-  // Re-renders the page once main says whether GNOME can report a hold.
-  const [, setGnomeHoldKnown] = useState(false);
+  // GNOME Wayland's hold shortcut, as main reports it.
+  const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
+  const [gnomeHoldAsking, setGnomeHoldAsking] = useState(false);
 
   const platform = useMemo(() => {
     if (typeof window !== "undefined" && window.electronAPI?.getPlatform) {
@@ -2330,8 +2331,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           setActivationMode("tap");
         }
         setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
-        setGnomeHoldKnown(Boolean(info?.gnomeHold?.available));
-        setGnomeHoldWaiting(Boolean(info?.gnomeHold?.available && !info.gnomeHold.active));
+        setGnomeHold(info?.gnomeHold ?? null);
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
@@ -3110,11 +3110,35 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                       Activation Mode
                     </p>
                     <ActivationModeSelector value={activationMode} onChange={setActivationMode} />
-                    {gnomeHoldWaiting && activationMode !== "tap" && (
-                      <p className="mt-2 text-[11px] text-muted-foreground/80">
-                        GNOME hasn't allowed the hold shortcut, so the key starts and stops
-                        dictation. Switch to Tap and back to get GNOME's prompt again.
-                      </p>
+                    {gnomeHold?.available && !gnomeHold.active && activationMode !== "tap" && (
+                      <div
+                        className="mt-2 flex items-center justify-between gap-3"
+                        data-testid="gnome-hold-note"
+                      >
+                        <p className="text-[11px] text-muted-foreground/80">
+                          {gnomeHold.declined || gnomeHold.deferred
+                            ? "Tap only for now: GNOME hasn't allowed the hold shortcut, so a press starts dictation and the next press stops it."
+                            : "Waiting for GNOME. Choose Add in its Add Keyboard Shortcuts window to use Hold."}
+                        </p>
+                        {(gnomeHold.declined || gnomeHold.deferred) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={gnomeHoldAsking}
+                            onClick={async () => {
+                              setGnomeHoldAsking(true);
+                              try {
+                                const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                                if (state) setGnomeHold(state);
+                              } finally {
+                                setGnomeHoldAsking(false);
+                              }
+                            }}
+                          >
+                            Ask GNOME again
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </SettingsPanelRow>
                 )}

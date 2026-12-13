@@ -61,13 +61,24 @@ function fakePortal(
   };
 }
 
-function keyWith(portalOptions = {}, phases: string[] = []) {
+function fakeDeclined(ids: string[] = []) {
+  const set = new Set(ids);
+  return {
+    set,
+    has: (id: string) => set.has(id),
+    add: (id: string) => void set.add(id),
+    delete: (id: string) => void set.delete(id),
+  };
+}
+
+function keyWith(portalOptions = {}, phases: string[] = [], declined = fakeDeclined()) {
   const steps: string[] = [];
   const tap = fakeTap(steps);
   let onLost: (reason: string) => void = () => {};
   const portal = fakePortal(steps, portalOptions);
   const key = new GnomeWaylandDictationKey({
     tap,
+    declined,
     logger: silent,
     onKey: (phase: string) => phases.push(phase),
     createPortal: (lost: (reason: string) => void) => {
@@ -75,7 +86,7 @@ function keyWith(portalOptions = {}, phases: string[] = []) {
       return portal;
     },
   });
-  return { key, steps, tap, portal, lose: (reason: string) => onLost(reason) };
+  return { key, steps, tap, portal, declined, lose: (reason: string) => onLost(reason) };
 }
 
 describe("GnomeWaylandDictationKey", () => {
@@ -96,7 +107,7 @@ describe("GnomeWaylandDictationKey", () => {
     const { key, steps } = keyWith();
     expect(await key.registerKeybinding("<Control>space")).toBe(true);
     expect(steps).toEqual(["tap:register <Control>space"]);
-    expect(key.getHoldState()).toEqual({ available: false, active: false });
+    expect(key.getHoldState()).toMatchObject({ available: false, active: false });
   });
 
   it("removes the custom shortcut before the portal binds, since GNOME gives it the key", async () => {
@@ -111,7 +122,12 @@ describe("GnomeWaylandDictationKey", () => {
       "tap:unregister",
       "portal:bind CTRL+space as dictation-control-space",
     ]);
-    expect(key.getHoldState()).toEqual({ available: true, active: true });
+    expect(key.getHoldState()).toEqual({
+      available: true,
+      active: true,
+      declined: false,
+      deferred: false,
+    });
 
     portal.callback!(undefined, "down");
     portal.callback!(undefined, "up");
@@ -123,7 +139,7 @@ describe("GnomeWaylandDictationKey", () => {
     key.setWantsHold(true);
     expect(await key.registerKeybinding("<Control>space")).toBe(true);
     expect(steps).toEqual(["tap:register <Control>space"]);
-    expect(key.getHoldState()).toEqual({ available: false, active: false });
+    expect(key.getHoldState()).toMatchObject({ available: false, active: false });
   });
 
   it("stays on tap where GNOME has no shortcuts portal", async () => {
@@ -133,7 +149,7 @@ describe("GnomeWaylandDictationKey", () => {
     expect(steps).toEqual(["tap:register <Control>space"]);
   });
 
-  it("goes back to tap when the user declines GNOME's dialog", async () => {
+  it("goes back to tap when GNOME's dialog fails", async () => {
     const { key, steps } = keyWith({ outcome: REGISTRATION.FAILED });
     key.setWantsHold(true);
     expect(await key.registerKeybinding("<Control>space")).toBe(true);
@@ -142,7 +158,63 @@ describe("GnomeWaylandDictationKey", () => {
       "portal:bind CTRL+space as dictation-control-space",
       "tap:register <Control>space",
     ]);
-    expect(key.getHoldState()).toEqual({ available: true, active: false });
+    expect(key.getHoldState()).toMatchObject({ available: true, active: false, declined: false });
+  });
+
+  it("remembers a declined key, so the next launch binds tap without asking", async () => {
+    const first = keyWith({ outcome: REGISTRATION.DECLINED });
+    first.key.setWantsHold(true);
+    await first.key.registerKeybinding("<Control>space");
+    expect(first.declined.set.has("dictation-control-space")).toBe(true);
+    expect(first.key.getHoldState()).toMatchObject({ active: false, declined: true });
+
+    const next = keyWith({}, [], first.declined);
+    next.key.setWantsHold(true);
+    await next.key.probeHold();
+    expect(await next.key.registerKeybinding("<Control>space")).toBe(true);
+    expect(next.steps).toEqual(["portal:unregister", "tap:register <Control>space"]);
+    expect(next.key.getHoldState()).toEqual({
+      available: true,
+      active: false,
+      declined: true,
+      deferred: false,
+    });
+  });
+
+  it("asks GNOME again when the user asks, and forgets the decline once allowed", async () => {
+    const { key, steps, declined } = keyWith({}, [], fakeDeclined(["dictation-control-space"]));
+    key.setWantsHold(true);
+    await key.registerKeybinding("<Control>space");
+    steps.length = 0;
+
+    await key.askAgain();
+    expect(steps).toEqual(["tap:unregister", "portal:bind CTRL+space as dictation-control-space"]);
+    expect(declined.set.size).toBe(0);
+    expect(key.getHoldState()).toMatchObject({ active: true, declined: false });
+  });
+
+  it("asks about a changed key even after the old key was declined", async () => {
+    const { key, steps } = keyWith({}, [], fakeDeclined(["dictation-control-space"]));
+    key.setWantsHold(true);
+    await key.registerKeybinding("<Control><Alt>j");
+    expect(steps).toContain("portal:bind CTRL+ALT+j as dictation-control-alt-j");
+  });
+
+  it("holds GNOME's dialog back until setup has explained it", async () => {
+    const { key, steps } = keyWith();
+    key.setWantsHold(true);
+    key.setHoldDeferred(true);
+    await key.probeHold();
+    await key.registerKeybinding("<Control>space");
+    expect(steps).toEqual(["portal:unregister", "tap:register <Control>space"]);
+    expect(key.getHoldState()).toMatchObject({ active: false, deferred: true });
+
+    await key.askAgain();
+    expect(steps.slice(2)).toEqual([
+      "tap:unregister",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
+    expect(key.getHoldState()).toMatchObject({ active: true, deferred: false });
   });
 
   it("adds no tap shortcut when a newer bind took over", async () => {

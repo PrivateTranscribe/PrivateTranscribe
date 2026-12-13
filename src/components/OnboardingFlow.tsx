@@ -55,6 +55,7 @@ import {
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
 import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import type { GnomeHoldState } from "../types/electron";
 import type { HardwareDetectionResult } from "../types/electron";
 
 /** What setup keeps from the hardware check, so a resumed setup still knows it. */
@@ -202,8 +203,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const engineCardRef = useRef<HTMLDivElement | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
-  // Re-renders setup once main says whether GNOME can report a hold.
-  const [, setGnomeHoldKnown] = useState(false);
+  // GNOME Wayland's hold shortcut. Its dialog waits until this step says so.
+  const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
@@ -300,7 +301,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
         setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
-        setGnomeHoldKnown(Boolean(info?.gnomeHold?.available));
+        setGnomeHold(info?.gnomeHold ?? null);
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
@@ -621,6 +622,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     // Last, once the keys are saved: a failed save must leave setup open, or
     // the next launch skips it with the keys never written.
     localStorage.setItem("onboardingCompleted", "true");
+    // GNOME Wayland: the hotkey step said GNOME asks when setup ends.
+    void window.electronAPI?.gnomeHoldAskAgain?.({ ifDeferred: true });
     return true;
   }, [
     hotkey,
@@ -1311,6 +1314,28 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                     onChange={setActivationMode}
                     variant="compact"
                   />
+                </div>
+              )}
+              {gnomeHold?.available && !gnomeHold.active && activationMode !== "tap" && (
+                <div
+                  className="px-4 pb-4 flex items-center justify-between gap-4"
+                  data-testid="onboarding-gnome-hold"
+                >
+                  <p className="text-xs text-muted-foreground/70">
+                    {gnomeHold.declined
+                      ? "GNOME's window was cancelled, so the key works as Tap for now."
+                      : "GNOME asks once before it shows PrivateTranscribe the key held down. Its Add Keyboard Shortcuts window opens when you press Allow or finish setup. Choose Add there."}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                      if (state) setGnomeHold(state);
+                    }}
+                  >
+                    {gnomeHold.declined ? "Ask again" : "Allow"}
+                  </Button>
                 </div>
               )}
 

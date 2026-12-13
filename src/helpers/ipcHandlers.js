@@ -2007,6 +2007,17 @@ class IPCHandlers {
       return { success: true };
     });
 
+    // GNOME Wayland: show GNOME's "Add Keyboard Shortcuts" dialog for the
+    // hold shortcut again, from Settings after a decline or from setup.
+    // ifDeferred: setup's end asks only if setup held the dialog back.
+    ipcMain.handle("gnome-hold-ask-again", async (_event, { ifDeferred = false } = {}) => {
+      const hotkeyManager = this.windowManager.hotkeyManager;
+      if (!ifDeferred || hotkeyManager.getGnomeHoldState().deferred) {
+        await hotkeyManager.askGnomeHoldAgain();
+      }
+      return hotkeyManager.getGnomeHoldState();
+    });
+
     ipcMain.handle("get-hotkey-mode-info", async () => {
       const gnomeHold = this.windowManager.hotkeyManager.getGnomeHoldState();
       return {

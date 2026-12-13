@@ -238,10 +238,12 @@ describe("binding the key", () => {
     expect(portal.getBoundTrigger()).toBeNull();
   });
 
-  it("calls a dismissed dialog declined and any other refusal failed", async () => {
+  it("calls a dismissed dialog declined, GNOME's Cancel included, and other refusals failed", async () => {
     for (const [code, expected] of [
       [1, REGISTRATION.DECLINED],
-      [2, REGISTRATION.FAILED],
+      // GNOME 50.1 answers Cancel in its dialog with 2.
+      [2, REGISTRATION.DECLINED],
+      [3, REGISTRATION.FAILED],
     ] as const) {
       const bus = createBus();
       const portal = portalOn(bus);

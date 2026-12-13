@@ -1,3 +1,11 @@
+/** GNOME Wayland's hold shortcut: whether the portal can bind it, and why not. */
+export type GnomeHoldState = {
+  available: boolean;
+  active: boolean;
+  declined?: boolean;
+  deferred?: boolean;
+};
+
 export type LocalTranscriptionProvider = "whisper" | "nvidia";
 
 export type {
@@ -1092,7 +1100,7 @@ declare global {
       ) => Promise<{ success: boolean }>;
       getHotkeyModeInfo?: () => Promise<{
         isUsingGnome: boolean;
-        gnomeHold?: { available: boolean; active: boolean };
+        gnomeHold?: GnomeHoldState;
       }>;
 
       // Voice-call mute - holds a voice app's push-to-mute key while dictating
@@ -1184,6 +1192,7 @@ declare global {
 
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push" | "tapHold") => void;
+      gnomeHoldAskAgain?: (options?: { ifDeferred?: boolean }) => Promise<GnomeHoldState>;
       notifyHotkeyChanged?: (hotkey: string) => void;
       notifyTranscriptionSettingsChanged?: (settings: TranscriptionSettingsBroadcast) => void;
       onTranscriptionSettingsChanged?: (
