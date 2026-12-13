@@ -1193,6 +1193,7 @@ declare global {
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push" | "tapHold") => void;
       gnomeHoldAskAgain?: (options?: { ifDeferred?: boolean }) => Promise<GnomeHoldState>;
+      gnomeKeyOwner?: (accelerator: string) => Promise<string | null>;
       notifyHotkeyChanged?: (hotkey: string) => void;
       notifyTranscriptionSettingsChanged?: (settings: TranscriptionSettingsBroadcast) => void;
       onTranscriptionSettingsChanged?: (

@@ -160,6 +160,74 @@ class GnomeShortcutRegistry {
   }
 }
 
+// GNOME's own key settings. A key bound here or in another custom shortcut
+// runs that binding, and the app's shortcut never fires.
+const KEYBINDING_SCHEMAS = [
+  "org.gnome.desktop.wm.keybindings",
+  "org.gnome.shell.keybindings",
+  "org.gnome.mutter.keybindings",
+  "org.gnome.mutter.wayland.keybindings",
+  MEDIA_KEYS_SCHEMA,
+];
+
+/** "<Primary><Alt>D" and "<Alt><Control>d" -> "alt+control+d". */
+function canonicalBinding(binding) {
+  const modifiers = new Set();
+  const key = String(binding || "")
+    .replace(/<(\w+)>/g, (_match, name) => {
+      const lower = name.toLowerCase();
+      modifiers.add(lower === "primary" || lower === "ctrl" ? "control" : lower);
+      return "";
+    })
+    .trim()
+    .toLowerCase();
+  if (!key) return "";
+  return [...[...modifiers].sort(), key].join("+");
+}
+
+/** The bindings in one gsettings value: 'a', ['a', 'b'] or @as []. */
+function bindingsIn(value) {
+  return [...String(value || "").matchAll(/'([^']*)'/g)].map((m) => m[1]).filter(Boolean);
+}
+
+/**
+ * What GNOME already runs on this key, as a name a person reads, or null.
+ * The app's own custom shortcuts don't count.
+ */
+function findGnomeKeyOwner(accelerator, { run = runGsettings } = {}) {
+  const wanted = canonicalBinding(GnomeShortcutManager.convertToGnomeFormat(accelerator));
+  if (!wanted) return null;
+  for (const schema of KEYBINDING_SCHEMAS) {
+    let output = "";
+    try {
+      output = run(["list-recursively", schema]);
+    } catch {
+      continue; // This GNOME has no such schema.
+    }
+    for (const line of output.split("\n")) {
+      const [, key, value] = line.match(/^\S+\s+(\S+)\s+(.*)$/) || [];
+      if (!key || key === "custom-keybindings") continue;
+      if (bindingsIn(value).some((binding) => canonicalBinding(binding) === wanted)) {
+        return key.replace(/-/g, " ");
+      }
+    }
+  }
+  try {
+    const paths = parseList(run(["get", MEDIA_KEYS_SCHEMA, "custom-keybindings"]));
+    for (const path of paths) {
+      if (path.includes("/PrivateTranscribe")) continue;
+      const binding = bindingsIn(run(["get", `${KEYBINDING_SCHEMA}:${path}`, "binding"]))[0];
+      if (binding && canonicalBinding(binding) === wanted) {
+        const name = bindingsIn(run(["get", `${KEYBINDING_SCHEMA}:${path}`, "name"]))[0];
+        return name ? `the custom shortcut "${name}"` : "a custom shortcut";
+      }
+    }
+  } catch {
+    // No custom shortcuts to compare.
+  }
+  return null;
+}
+
 let shared = null;
 
 /** The one registry the app's D-Bus service and the key owners share. */
@@ -178,6 +246,8 @@ function usesGnomeShortcuts() {
 }
 
 module.exports = {
+  findGnomeKeyOwner,
+  canonicalBinding,
   GnomeShortcutRegistry,
   getGnomeShortcutRegistry,
   usesGnomeShortcuts,

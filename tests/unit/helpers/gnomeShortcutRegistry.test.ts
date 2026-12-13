@@ -5,6 +5,8 @@ const require = createRequire(import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const {
   GnomeShortcutRegistry,
+  canonicalBinding,
+  findGnomeKeyOwner,
   keyIdFor,
   PATH_PREFIX,
 } = require("../../../src/helpers/gnomeShortcutRegistry");
@@ -112,5 +114,54 @@ describe("GnomeShortcutRegistry", () => {
 
     registry.register("Ctrl+Alt+R", () => undefined);
     expect(gsettings.list()).toEqual(["/other/app/", pathFor("Ctrl+Alt+R")]);
+  });
+});
+
+describe("what GNOME already runs on a key", () => {
+  const CUSTOM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
+  const OTHER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/";
+  const OURS = `${PATH_PREFIX}ctrl-alt-j/`;
+  const run = (args: string[]) => {
+    const [verb, schema, key] = args;
+    if (verb === "list-recursively" && schema === "org.gnome.desktop.wm.keybindings") {
+      return [
+        "org.gnome.desktop.wm.keybindings switch-to-workspace-down ['<Control><Alt>Down']",
+        "org.gnome.desktop.wm.keybindings minimize ['<Super>h']",
+        "org.gnome.desktop.wm.keybindings show-desktop @as []",
+      ].join("\n");
+    }
+    if (verb === "list-recursively" && schema === "org.gnome.mutter.wayland.keybindings") {
+      throw new Error("No such schema");
+    }
+    if (verb === "list-recursively") return "";
+    if (verb === "get" && key === "custom-keybindings") return `['${OTHER}', '${OURS}']`;
+    if (verb === "get" && schema === `${CUSTOM}:${OTHER}` && key === "binding") {
+      return "'<Primary><Shift>t'";
+    }
+    if (verb === "get" && schema === `${CUSTOM}:${OTHER}` && key === "name") return "'Terminal'";
+    if (verb === "get" && schema === `${CUSTOM}:${OURS}` && key === "binding") {
+      return "'<Control><Alt>j'";
+    }
+    return "";
+  };
+
+  it("matches a key whatever the modifier order or spelling", () => {
+    expect(canonicalBinding("<Primary><Alt>D")).toBe(canonicalBinding("<Alt><Control>d"));
+  });
+
+  it("names a GNOME setting that uses the key", () => {
+    expect(findGnomeKeyOwner("Control+Alt+Down", { run })).toBe("switch to workspace down");
+    expect(findGnomeKeyOwner("Super+H", { run })).toBe("minimize");
+  });
+
+  it("names another custom shortcut on the key", () => {
+    expect(findGnomeKeyOwner("CommandOrControl+Shift+T", { run })).toBe(
+      'the custom shortcut "Terminal"'
+    );
+  });
+
+  it("ignores the app's own shortcuts and free keys", () => {
+    expect(findGnomeKeyOwner("Control+Alt+J", { run })).toBeNull();
+    expect(findGnomeKeyOwner("Control+Alt+K", { run })).toBeNull();
   });
 });

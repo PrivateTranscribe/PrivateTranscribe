@@ -14,7 +14,11 @@ const { isOfficialBuild } = require("./officialBuild");
 const { getSystemPrompt } = require("./prompts");
 const { buildAnthropicRequestBody, readAnthropicText } = require("./anthropicReasoning");
 const GnomeShortcutManager = require("./gnomeShortcut");
-const { getGnomeShortcutRegistry, usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
+const {
+  findGnomeKeyOwner,
+  getGnomeShortcutRegistry,
+  usesGnomeShortcuts,
+} = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
 const ReadAloudHotkey = require("./readAloudHotkey");
 const AgentModeHotkey = require("./agentModeHotkey");
@@ -2009,6 +2013,16 @@ class IPCHandlers {
 
     // GNOME Wayland: show GNOME's "Add Keyboard Shortcuts" dialog for the
     // hold shortcut again, from Settings after a decline or from setup.
+    // GNOME Wayland: what GNOME already runs on a key, so Settings can say so.
+    ipcMain.handle("gnome-key-owner", async (_event, accelerator) => {
+      if (!usesGnomeShortcuts() || typeof accelerator !== "string" || !accelerator) return null;
+      try {
+        return findGnomeKeyOwner(accelerator);
+      } catch {
+        return null;
+      }
+    });
+
     // ifDeferred: setup's end asks only if setup held the dialog back.
     ipcMain.handle("gnome-hold-ask-again", async (_event, { ifDeferred = false } = {}) => {
       const hotkeyManager = this.windowManager.hotkeyManager;

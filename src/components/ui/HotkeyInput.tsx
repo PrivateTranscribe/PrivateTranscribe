@@ -259,7 +259,7 @@ export interface HotkeyInputVariant {
   variant?: "default" | "hero" | "shortcut";
 }
 
-export function HotkeyInput({
+function HotkeyInputField({
   value,
   onChange,
   onBlur,
@@ -780,6 +780,48 @@ export function HotkeyInput({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * On GNOME Wayland the app's keys are GNOME custom shortcuts, and GNOME runs
+ * its own binding for a key first, so a key GNOME already uses never reaches
+ * the app. Main names the owner; everywhere else it answers null.
+ */
+function useGnomeKeyOwner(value: string): string | null {
+  const [owner, setOwner] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(window.electronAPI?.gnomeKeyOwner?.(value) ?? null)
+      .then((name) => {
+        if (live) setOwner(name ?? null);
+      })
+      .catch(() => {
+        if (live) setOwner(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  return owner;
+}
+
+export function HotkeyInput(props: HotkeyInputProps & HotkeyInputVariant) {
+  const gnomeOwner = useGnomeKeyOwner(props.value);
+  const field = <HotkeyInputField {...props} />;
+  if (!gnomeOwner) return field;
+  return (
+    <div className="flex flex-col gap-1">
+      {field}
+      <span
+        role="status"
+        data-testid="hotkey-gnome-owner"
+        className="text-[11px] font-medium text-destructive"
+      >
+        GNOME already uses this key for {gnomeOwner}, so it won't reach PrivateTranscribe. Pick
+        another key.
+      </span>
     </div>
   );
 }
