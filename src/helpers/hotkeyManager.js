@@ -641,7 +641,9 @@ class HotkeyManager {
         this.gnomeManager.setWantsHold(this.activationMode !== "tap");
         this.gnomeManager.setPressHandler((keyId) => getGnomeShortcutRegistry().dispatch(keyId));
 
-        const dbusOk = await this.gnomeManager.initDBusService(callback);
+        // GNOME runs the custom shortcut once per press, so the press skips the
+        // X11 repeat guard that Electron's own shortcuts need (#194).
+        const dbusOk = await this.gnomeManager.initDBusService(() => callback({ source: "gnome" }));
         if (dbusOk) {
           this.useGnome = true;
           this.hotkeyCallback = callback;

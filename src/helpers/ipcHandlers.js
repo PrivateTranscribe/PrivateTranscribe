@@ -1944,7 +1944,11 @@ class IPCHandlers {
       } else if (hotkeyManager.isSessionHotkeyEnabled()) {
         // Exiting capture mode - re-register globalShortcut if not already registered
         // (Skip native-listener hotkeys: mouse buttons and modifier-only combos like Control+Super)
+        // GNOME Wayland binds the key through GNOME below. Electron's own
+        // shortcut there goes to the portal under a second id, which shows
+        // another dialog and replaces the app's approved list (#195).
         if (
+          !hotkeyManager.isUsingGnome() &&
           !hotkeyManager.areGlobalShortcutsDisabled() &&
           effectiveHotkey &&
           effectiveHotkey !== "GLOBE" &&

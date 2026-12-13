@@ -975,8 +975,10 @@ class WindowManager {
       void readRepeatDelayMs().then((ms) => repeatGuard.setRepeatDelay(ms));
     }
 
-    return async () => {
-      if (repeatGuard && !repeatGuard.accept()) {
+    // GNOME's custom shortcut sends { source: "gnome" }: GNOME runs it once
+    // per press, so only Electron's shortcuts need the repeat guard.
+    return async (trigger) => {
+      if (repeatGuard && trigger?.source !== "gnome" && !repeatGuard.accept()) {
         return;
       }
 
