@@ -60,6 +60,10 @@ function wrapLinuxBinary(appOutDir, binaryName) {
   if (!fs.existsSync(binaryPath)) {
     throw new Error(`[linux-launcher] Executable not found: ${binaryPath}`);
   }
+  // Already wrapped: renaming again would put the script where the binary goes.
+  if (fs.existsSync(realBinaryPath)) {
+    throw new Error(`[linux-launcher] ${realBinaryPath} exists; the binary is already wrapped`);
+  }
   fs.renameSync(binaryPath, realBinaryPath);
   fs.writeFileSync(binaryPath, buildLinuxWrapperScript(binaryName), { mode: 0o755 });
   fs.chmodSync(binaryPath, 0o755);

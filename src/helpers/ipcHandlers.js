@@ -1885,11 +1885,12 @@ class IPCHandlers {
       // file, and start again. setImmediate lets this reply reach the renderer.
       setImmediate(() => {
         // On Linux through the launcher, which picks XWayland on GNOME (#196).
-        // An AppImage relaunches its own file, which runs the launcher too.
+        // An AppImage starts its own file again: execPath lies inside a mount
+        // that goes away when this process exits.
         const launcher =
-          process.platform === "linux" && !process.env.APPIMAGE
-            ? linuxAutoStart.launcherPath(process.execPath)
-            : process.execPath;
+          process.platform !== "linux"
+            ? process.execPath
+            : process.env.APPIMAGE || linuxAutoStart.launcherPath(process.execPath);
         app.relaunch(launcher === process.execPath ? undefined : { execPath: launcher });
         app.quit();
       });
