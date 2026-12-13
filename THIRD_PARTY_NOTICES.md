@@ -17,7 +17,11 @@ are developed separately, but code may still derive from that origin, so the
 OpenWhispr notice below ships with every copy of PrivateTranscribe as the MIT
 licence requires.
 
-- Version: copy taken in early 2026
+The Linux client for GNOME's GlobalShortcuts portal (`src/helpers/linuxPortal.js`
+and `linuxGlobalShortcutsPortal.js`) was adapted in December 2026 from
+OpenWhispr's `gnomeGlobalShortcutsPortal.js` at commit `670edcd`.
+
+- Version: copy taken in early 2026; Linux portal code from commit 670edcd694dda32031ff0cc8749d41564d1d1f36 (12 December 2026)
 - Licence: `MIT`
 - Copyright (c) 2024 OpenWhispr Team
 - Source: <https://github.com/OpenWhispr/openwhispr>
