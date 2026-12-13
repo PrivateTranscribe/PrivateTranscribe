@@ -117,6 +117,24 @@ describe("GnomeShortcutRegistry", () => {
   });
 });
 
+describe("key ids", () => {
+  it("keeps punctuation keys apart, within what the D-Bus Press method accepts", () => {
+    const ids = ["Ctrl+.", "Ctrl+/", "Ctrl+=", "Ctrl+;", "Ctrl+[", "Ctrl++", "Ctrl+Alt+R"].map(
+      keyIdFor
+    );
+    expect(ids).toEqual([
+      "ctrl-period",
+      "ctrl-slash",
+      "ctrl-equal",
+      "ctrl-semicolon",
+      "ctrl-bracketleft",
+      "ctrl-plus",
+      "ctrl-alt-r",
+    ]);
+    for (const id of ids) expect(id).toMatch(/^[a-z0-9-]{1,48}$/);
+  });
+});
+
 describe("what GNOME already runs on a key", () => {
   const CUSTOM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
   const OTHER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/";

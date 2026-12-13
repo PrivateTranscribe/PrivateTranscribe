@@ -29,12 +29,36 @@ function runGsettings(args) {
   return execFileSync("gsettings", args, { encoding: "utf-8", stdio: "pipe" });
 }
 
-/** "Ctrl+Alt+R" -> "ctrl-alt-r", safe in a dconf path and a D-Bus string. */
+// A key that is punctuation gets its name, so "Ctrl+." and "Ctrl+/" stay two
+// entries. Anything else outside [a-z0-9] becomes its char code.
+const KEY_NAMES = {
+  ".": "period",
+  ",": "comma",
+  "/": "slash",
+  "\\": "backslash",
+  ";": "semicolon",
+  "'": "quote",
+  "`": "grave",
+  "-": "minus",
+  "=": "equal",
+  "+": "plus",
+  "[": "bracketleft",
+  "]": "bracketright",
+};
+
+/** "Ctrl+Alt+R" -> "ctrl-alt-r", "Ctrl+." -> "ctrl-period". */
 function keyIdFor(accelerator) {
-  return String(accelerator || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  const text = String(accelerator || "");
+  // "Ctrl++" ends in the plus key itself.
+  const parts = text.endsWith("++") ? [...text.slice(0, -2).split("+"), "+"] : text.split("+");
+  return parts
+    .map((part) =>
+      (KEY_NAMES[part] ?? part)
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, (char) => `u${char.charCodeAt(0).toString(16)}`)
+    )
+    .filter(Boolean)
+    .join("-");
 }
 
 function parseList(output) {
