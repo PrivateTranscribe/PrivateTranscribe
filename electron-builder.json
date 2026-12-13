@@ -214,6 +214,10 @@
           "libggml-base.so.0",
           "libggml-cpu-*.so"
         ]
+      },
+      {
+        "from": "resources/linux/privatetranscribe-archive-keyring.asc",
+        "to": "privatetranscribe-archive-keyring.asc"
       }
     ]
   },
@@ -237,6 +241,7 @@
     ]
   },
   "deb": {
+    "afterInstall": "resources/linux/after-install.sh",
     "afterRemove": "resources/linux/after-remove.sh",
     "fpm": ["--deb-recommends", "xdotool", "--deb-recommends", "wtype"]
   },
