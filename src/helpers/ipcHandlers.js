@@ -2042,8 +2042,10 @@ class IPCHandlers {
       const gnomeHold = this.windowManager.hotkeyManager.getGnomeHoldState();
       return {
         // True where the key reaches the app only as a press, so tap mode is
-        // all it can do. GNOME's shortcuts portal lifts that.
-        isUsingGnome: this.windowManager.isUsingGnomeHotkeys() && !gnomeHold.available,
+        // all it can do. GNOME's shortcuts portal lifts that, so this waits
+        // until the portal check has ended.
+        isUsingGnome:
+          this.windowManager.isUsingGnomeHotkeys() && gnomeHold.probed && !gnomeHold.available,
         gnomeHold,
       };
     });

@@ -2323,6 +2323,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
   }, [activeSection, checkPasteToolsAvailability]);
 
   useEffect(() => {
+    let probeRecheck: number | undefined;
+    let tries = 0;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
@@ -2332,6 +2334,10 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
         }
         setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
         setGnomeHold(info?.gnomeHold ?? null);
+        // GNOME's portal check runs at launch; ask again until it has ended.
+        if (info?.gnomeHold?.probed === false && tries++ < 20) {
+          probeRecheck = window.setTimeout(checkHotkeyMode, 500);
+        }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
@@ -2343,6 +2349,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
     window.addEventListener("focus", checkHotkeyMode);
     return () => {
       window.clearTimeout(recheck);
+      window.clearTimeout(probeRecheck);
       window.removeEventListener("focus", checkHotkeyMode);
     };
   }, [setActivationMode, activationMode]);

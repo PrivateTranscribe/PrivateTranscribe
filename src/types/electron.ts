@@ -1,5 +1,7 @@
 /** GNOME Wayland's hold shortcut: whether the portal can bind it, and why not. */
 export type GnomeHoldState = {
+  /** False until the portal check ends; until then "not available" isn't known. */
+  probed?: boolean;
   available: boolean;
   active: boolean;
   declined?: boolean;

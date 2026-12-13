@@ -123,6 +123,7 @@ describe("GnomeWaylandDictationKey", () => {
       "portal:bind CTRL+space as dictation-control-space",
     ]);
     expect(key.getHoldState()).toEqual({
+      probed: true,
       available: true,
       active: true,
       declined: false,
@@ -140,6 +141,13 @@ describe("GnomeWaylandDictationKey", () => {
     expect(await key.registerKeybinding("<Control>space")).toBe(true);
     expect(steps).toEqual(["tap:register <Control>space"]);
     expect(key.getHoldState()).toMatchObject({ available: false, active: false });
+  });
+
+  it("says hold is unknown until the portal check ends", async () => {
+    const { key } = keyWith({ available: false });
+    expect(key.getHoldState()).toMatchObject({ probed: false, available: false });
+    await key.probeHold();
+    expect(key.getHoldState()).toMatchObject({ probed: true, available: false });
   });
 
   it("stays on tap where GNOME has no shortcuts portal", async () => {
@@ -174,6 +182,7 @@ describe("GnomeWaylandDictationKey", () => {
     expect(await next.key.registerKeybinding("<Control>space")).toBe(true);
     expect(next.steps).toEqual(["portal:unregister", "tap:register <Control>space"]);
     expect(next.key.getHoldState()).toEqual({
+      probed: true,
       available: true,
       active: false,
       declined: true,

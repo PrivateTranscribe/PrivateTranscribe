@@ -169,12 +169,15 @@ class GnomeWaylandDictationKey {
     const portal = this._getPortal();
     const available = await portal.init();
     this.holdAvailable = available && portal.appIdRegistration !== APP_ID_REGISTRATION.FAILED;
+    this.holdProbed = true;
     return this.holdAvailable;
   }
 
   getHoldState() {
     const waiting = this.holdAvailable && this.wantsHold && !this.holdActive && this.shortcut;
     return {
+      // Until the portal check ends, "not available" is not known yet.
+      probed: Boolean(this.holdProbed),
       available: this.holdAvailable,
       active: this.holdActive,
       declined: Boolean(waiting && this.declined.has(shortcutIdFor(this.shortcut))),

@@ -298,6 +298,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   );
 
   useEffect(() => {
+    let recheck: number | undefined;
+    let tries = 0;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
@@ -307,11 +309,16 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
         }
+        // GNOME's portal check runs at launch; ask again until it has ended.
+        if (info?.gnomeHold?.probed === false && tries++ < 20) {
+          recheck = window.setTimeout(checkHotkeyMode, 500);
+        }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
     };
     checkHotkeyMode();
+    return () => window.clearTimeout(recheck);
   }, [setActivationMode]);
 
   useEffect(() => {

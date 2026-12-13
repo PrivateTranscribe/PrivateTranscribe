@@ -329,7 +329,7 @@ class HotkeyManager {
   /** Whether the GNOME Wayland key can report a hold, and does now. */
   getGnomeHoldState() {
     if (!this.useGnome || !this.gnomeManager?.getHoldState) {
-      return { available: false, active: false };
+      return { probed: false, available: false, active: false };
     }
     return this.gnomeManager.getHoldState();
   }
