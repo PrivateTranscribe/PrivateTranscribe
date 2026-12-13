@@ -14,8 +14,7 @@ import { test, expect } from "./fixtures/electron-app";
  *   D-Bus service in the app toggles dictation.
  * - Hold mode, where the portal exists (Ubuntu 26.04): the portal reports the
  *   key going down and up. GNOME asks once per key before it gives the app a
- *   held key, so approve "Start and stop dictation" on the VM before the
- *   first run, and again after deleting the app's shortcuts in Settings.
+ *   held key; the tests answer its window with keys.py.
  * - Read Aloud's key is a custom shortcut too, since under XWayland Electron's
  *   own shortcuts fire only while the app's window has focus.
  *
@@ -55,11 +54,19 @@ const customKeybindings = () =>
 
 type Sent = { channel: string; at: number };
 
-/** Note each message the main process sends a window, with its time. */
+/**
+ * Note each message the main process sends a window, with its time. A later
+ * call clears the list; the windows are watched once, so nothing counts twice.
+ */
 async function recordSends(app: ElectronApplication): Promise<() => Promise<Sent[]>> {
   await app.evaluate(({ BrowserWindow, app: electronApp }) => {
-    const g = globalThis as unknown as { __ptSent?: Array<{ channel: string; at: number }> };
+    const g = globalThis as unknown as {
+      __ptSent?: Array<{ channel: string; at: number }>;
+      __ptSendsWatched?: boolean;
+    };
     g.__ptSent = [];
+    if (g.__ptSendsWatched) return;
+    g.__ptSendsWatched = true;
     const watch = (win: Electron.BrowserWindow) => {
       const contents = win.webContents;
       const original = contents.send.bind(contents);
@@ -89,6 +96,44 @@ function shareGnomeSettings(userDataDir: string) {
   fs.mkdirSync(configDir, { recursive: true });
   const link = path.join(configDir, "dconf");
   if (!fs.existsSync(link)) fs.symlinkSync(path.join(os.homedir(), ".config", "dconf"), link);
+}
+
+/** Whether the app is waiting on a portal request, such as GNOME's window. */
+function portalRequestPending() {
+  try {
+    const tree = execFileSync("busctl", ["--user", "tree", "org.freedesktop.portal.Desktop"], {
+      encoding: "utf8",
+    });
+    return /\/request\/\S*\/privatetranscribe_/.test(tree);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Answer GNOME's "Add Keyboard Shortcuts" window. It opens with the shortcut
+ * row focused, where Enter edits the key, so Add is Shift+Tab then Enter and
+ * Cancel is Esc. With `ifShown`, a window that never opens is fine: GNOME
+ * only asks about a key it hasn't approved.
+ */
+async function answerGnomeWindow(answer: "add" | "cancel", { ifShown = false } = {}) {
+  const deadline = Date.now() + (ifShown ? 8_000 : 30_000);
+  while (!portalRequestPending()) {
+    if (Date.now() > deadline) {
+      if (ifShown) return false;
+      throw new Error("GNOME's Add Keyboard Shortcuts window never opened");
+    }
+    await pause(250);
+  }
+  await pause(1_500); // The window animates in before it takes keys.
+  if (answer === "add") {
+    pressKeys("tap", "shift+tab");
+    pressKeys("tap", "enter");
+  } else {
+    pressKeys("tap", "esc");
+  }
+  await expect.poll(portalRequestPending, { timeout: 10_000 }).toBe(false);
+  return true;
 }
 
 async function allowMicrophone(app: ElectronApplication) {
@@ -165,13 +210,11 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
   const holdState = async () =>
     (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
 
-  // The portal answers within a second once GNOME has approved the key.
+  // A run after the decline test asks about Ctrl+Space again.
+  await answerGnomeWindow("add", { ifShown: true });
   await expect
-    .poll(holdState, {
-      // Time for someone at the VM to approve GNOME's dialog on a first run.
-      timeout: 90_000,
-    })
-    .toEqual({ available: true, active: true });
+    .poll(holdState, { timeout: 30_000 })
+    .toMatchObject({ available: true, active: true });
   // GNOME gives a key to a custom shortcut before the portal, so it is gone.
   expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
 
@@ -202,12 +245,109 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
   // custom shortcut, with no restart.
   await panel.getByRole("button", { name: "Dictation", exact: true }).click();
   await panel.getByRole("button", { name: "Tap", exact: true }).click();
-  await expect.poll(holdState, { timeout: 10_000 }).toEqual({ available: true, active: false });
+  await expect
+    .poll(holdState, { timeout: 10_000 })
+    .toMatchObject({ available: true, active: false });
   await expect.poll(() => gsettings("binding"), { timeout: 10_000 }).toBe("'<Control>space'");
 
   await panel.getByRole("button", { name: "Hold", exact: true }).click();
-  await expect.poll(holdState, { timeout: 10_000 }).toEqual({ available: true, active: true });
+  await expect
+    .poll(holdState, { timeout: 10_000 })
+    .toMatchObject({ available: true, active: true });
   expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+});
+
+test("a declined GNOME window keeps the key on tap until the user asks again", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(240_000);
+  // A key GNOME hasn't approved for the app, so GNOME asks.
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Alt+J");
+  });
+  shareGnomeSettings(userDataDir);
+  let { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+
+  await answerGnomeWindow("cancel");
+  await expect
+    .poll(holdState, { timeout: 10_000 })
+    .toMatchObject({ available: true, active: false, declined: true });
+  await expect.poll(() => gsettings("binding"), { timeout: 10_000 }).toBe("'<Control><Alt>j'");
+
+  // The key still works as Tap, one toggle per press.
+  await allowMicrophone(app);
+  let sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  pressKeys("tap", "ctrl+alt+j");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["toggle-dictation"]);
+  await pause(1_000);
+  expect(await dictation()).toEqual(["toggle-dictation"]);
+  pressKeys("tap", "ctrl+alt+j");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["toggle-dictation", "toggle-dictation"]);
+
+  // A restart remembers the decline and doesn't open GNOME's window again.
+  ({ electronApp: app, controlPanel: panel } = await relaunchElectronApp());
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ declined: true });
+  await pause(3_000);
+  expect(portalRequestPending()).toBe(false);
+
+  // Settings says so, and its button asks again.
+  await panel.getByRole("button", { name: "Dictation", exact: true }).click();
+  const note = panel.getByTestId("gnome-hold-note");
+  await expect(note).toContainText("Tap only for now");
+  await panel.getByRole("button", { name: "Ask GNOME again" }).click();
+  await answerGnomeWindow("add");
+  await expect
+    .poll(holdState, { timeout: 10_000 })
+    .toMatchObject({ active: true, declined: false });
+  await expect(note).toBeHidden();
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+
+  // Two holds in a row are two recordings.
+  await allowMicrophone(app);
+  sends = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+alt+j");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
+  await pause(1_500);
+  pressKeys("hold", "1.5", "ctrl+alt+j");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["start-dictation", "stop-dictation", "start-dictation", "stop-dictation"]);
+  await pause(3_000); // Let the second recording finish before the key changes.
+
+  // A new key in Hold goes to GNOME under a new id; the old key goes quiet.
+  // The update resolves once GNOME's window is answered, so answer it first.
+  const updating = panel.evaluate(() => {
+    localStorage.setItem("dictationKey", "CommandOrControl+Space");
+    return window.electronAPI.updateHotkey("CommandOrControl+Space");
+  });
+  await answerGnomeWindow("add", { ifShown: true });
+  expect(await updating).toMatchObject({ success: true });
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  sends = await recordSends(app);
+  pressKeys("tap", "ctrl+alt+j");
+  await pause(1_500);
+  expect(await dictation()).toEqual([]);
+  pressKeys("hold", "1.5", "ctrl+space");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["start-dictation", "stop-dictation"]);
+});
+
+test("names what GNOME already runs on a key", async ({ controlPanel }) => {
+  const owner = (key: string) =>
+    controlPanel.evaluate((k) => window.electronAPI?.gnomeKeyOwner?.(k), key);
+  expect(await owner("Control+Alt+D")).toBe("show desktop");
+  expect(await owner("Super+H")).toBe("minimize");
+  expect(await owner("Control+Alt+J")).toBeNull();
 });
 
 test.describe("the Read Aloud key", () => {
