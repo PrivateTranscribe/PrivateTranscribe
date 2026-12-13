@@ -1,0 +1,169 @@
+import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+
+const require = createRequire(import.meta.url);
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const RemoteDesktopPaste = require("../../../src/helpers/linuxRemoteDesktopPaste");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { requestPath } = require("../../../src/helpers/linuxPortal");
+const { OUTCOME, KEYSYM } = RemoteDesktopPaste;
+
+type Message = { member: string; path?: string; body?: any[] };
+const SESSION = "/org/freedesktop/portal/desktop/session/7";
+
+// A session bus whose portal answers each request through its Response signal.
+function createBus(responses: Record<string, [number, unknown[]]>) {
+  const calls: Message[] = [];
+  const connection = Object.assign(new EventEmitter(), { ended: false, end() {} });
+  connection.end = () => {
+    connection.ended = true;
+  };
+  const bus = {
+    calls,
+    connection,
+    name: ":1.42",
+    signals: new EventEmitter(),
+    invokeDbus: (_m: Message, callback: (err: null, id: string) => void) => callback(null, "id"),
+    mangle: (path: string, iface: string, member: string) => `${path}|${iface}|${member}`,
+    addMatch: (_m: string, callback: (err: null) => void) => callback(null),
+    removeMatch: (_m: string, callback?: (err: null) => void) => callback?.(null),
+    invoke(message: Message, callback: (err: Error | null) => void) {
+      calls.push(message);
+      callback(null);
+      const response = responses[message.member];
+      if (!response) return;
+      const options = message.member === "CreateSession" ? message.body![0] : message.body!.at(-1);
+      const token = options.find(([key]: [string]) => key === "handle_token")[1][1];
+      const signal = bus.mangle(
+        requestPath(bus, token),
+        "org.freedesktop.portal.Request",
+        "Response"
+      );
+      setImmediate(() => bus.signals.emit(signal, response));
+    },
+  };
+  return bus;
+}
+
+const granted = (token = "token-2"): Record<string, [number, unknown[]]> => ({
+  CreateSession: [0, [["session_handle", ["o", [SESSION]]]]],
+  SelectDevices: [0, []],
+  Start: [
+    0,
+    [
+      ["devices", ["u", [1]]],
+      ["restore_token", ["s", [token]]],
+    ],
+  ],
+});
+
+function memoryStore(initial: string | null) {
+  const store = {
+    token: initial,
+    read: () => store.token,
+    write: (token: string | null) => {
+      store.token = token;
+    },
+  };
+  return store;
+}
+
+function pasterOn(bus: ReturnType<typeof createBus>, store = memoryStore(null)) {
+  return new RemoteDesktopPaste({
+    tokenStore: store,
+    loadDbus: () => ({ sessionBus: () => bus }),
+    keyGapMs: 0,
+  });
+}
+
+const keyEvents = (bus: ReturnType<typeof createBus>) =>
+  bus.calls
+    .filter(({ member }) => member === "NotifyKeyboardKeysym")
+    .map(({ body }) => [body![2], body![3]]);
+
+describe("pasting through the RemoteDesktop portal", () => {
+  it("presses Ctrl+V and lets go in reverse order", async () => {
+    const bus = createBus(granted());
+    expect(await pasterOn(bus).paste()).toBe(OUTCOME.PASTED);
+    expect(keyEvents(bus)).toEqual([
+      [KEYSYM.Control_L, 1],
+      [KEYSYM.v, 1],
+      [KEYSYM.v, 0],
+      [KEYSYM.Control_L, 0],
+    ]);
+  });
+
+  it("presses Ctrl+Shift+V for a terminal", async () => {
+    const bus = createBus(granted());
+    await pasterOn(bus).paste("ctrl+shift+v");
+    expect(keyEvents(bus).map(([key]) => key)).toEqual([
+      KEYSYM.Control_L,
+      KEYSYM.Shift_L,
+      KEYSYM.v,
+      KEYSYM.v,
+      KEYSYM.Shift_L,
+      KEYSYM.Control_L,
+    ]);
+  });
+
+  it("asks for a keyboard that stays allowed, and keeps the new token", async () => {
+    const bus = createBus(granted("token-2"));
+    const store = memoryStore(null);
+    await pasterOn(bus, store).paste();
+    const select = bus.calls.find(({ member }) => member === "SelectDevices")!;
+    const options = Object.fromEntries(select.body![1].map(([k, v]: [string, any]) => [k, v[1]]));
+    expect(options.types).toBe(1);
+    expect(options.persist_mode).toBe(2);
+    expect(options.restore_token).toBeUndefined();
+    expect(store.token).toBe("token-2");
+  });
+
+  it("restores with the saved token, which GNOME answers without a dialog", async () => {
+    const bus = createBus(granted("token-3"));
+    const store = memoryStore("token-2");
+    await pasterOn(bus, store).paste();
+    const select = bus.calls.find(({ member }) => member === "SelectDevices")!;
+    const token = select.body![1].find(([k]: [string]) => k === "restore_token");
+    expect(token[1][1]).toBe("token-2");
+    expect(store.token).toBe("token-3");
+  });
+
+  it("closes the session after the paste, so GNOME's indicator goes away", async () => {
+    const bus = createBus(granted());
+    await pasterOn(bus).paste();
+    const last = bus.calls.at(-1)!;
+    expect(last.member).toBe("Close");
+    expect(last.path).toBe(SESSION);
+    expect(bus.connection.ended).toBe(true);
+  });
+
+  it("forgets the token and presses nothing when the user says no", async () => {
+    const bus = createBus({ ...granted(), Start: [1, []] });
+    const store = memoryStore("old-token");
+    expect(await pasterOn(bus, store).paste()).toBe(OUTCOME.DECLINED);
+    expect(store.token).toBeNull();
+    expect(keyEvents(bus)).toEqual([]);
+  });
+
+  it("fails without pressing keys when the portal grants no keyboard", async () => {
+    const bus = createBus({
+      ...granted(),
+      Start: [0, [["devices", ["u", [2]]]]],
+    });
+    expect(await pasterOn(bus).paste()).toBe(OUTCOME.FAILED);
+    expect(keyEvents(bus)).toEqual([]);
+  });
+
+  it("reports the portal unavailable when there is no session bus", async () => {
+    const paster = new RemoteDesktopPaste({
+      tokenStore: memoryStore(null),
+      loadDbus: () => ({
+        sessionBus: () => {
+          throw new Error("DBUS_SESSION_BUS_ADDRESS not set");
+        },
+      }),
+    });
+    expect(await paster.paste()).toBe(OUTCOME.UNAVAILABLE);
+  });
+});
