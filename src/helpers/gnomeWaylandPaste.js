@@ -12,9 +12,8 @@
 // serial the app doesn't have after a global key). The launcher runs the app
 // under XWayland on GNOME for that reason.
 //
-// Both selections go back to what they held once the target has read them,
-// each only while it still holds the dictated text. A Firefox still loading
-// can read late: at the 200 ms the other Linux paths wait, it pasted the old
+// Both selections go back once the target has read them (see
+// linuxSelectionPaste.js). A Firefox still loading can read late: at the 200 ms the other Linux paths wait, it pasted the old
 // text in about one run in six, so this path waits longer.
 // A paste that can't be sent leaves the text in both selections, and the app
 // says why and to press Shift+Insert.
@@ -22,6 +21,7 @@
 const fs = require("fs");
 const path = require("path");
 const LinuxRemoteDesktopPaste = require("./linuxRemoteDesktopPaste");
+const LinuxSelectionPaste = require("./linuxSelectionPaste");
 
 const { OUTCOME } = LinuxRemoteDesktopPaste;
 const STATE_FILE = "gnome-remote-desktop.json";
@@ -67,7 +67,7 @@ function createStateStore(file) {
   };
 }
 
-class GnomeWaylandPaste {
+class GnomeWaylandPaste extends LinuxSelectionPaste {
   /**
    * @param {object} options
    * @param {string} options.stateFile where the restore token is kept
@@ -89,21 +89,11 @@ class GnomeWaylandPaste {
     logger = { log() {}, warn() {} },
     createPaster = (tokenStore) => new LinuxRemoteDesktopPaste({ tokenStore, logger }),
   }) {
+    super({ clipboard, restoreDelayMs, restoreClipboard, logger, logTag: "[GnomeWaylandPaste]" });
     this.isXWayland = isXWayland;
     this.hasXServer = hasXServer;
     this.state = createStateStore(stateFile);
-    this.clipboard = clipboard;
-    this.restoreDelayMs = restoreDelayMs;
-    this.restoreClipboard = restoreClipboard;
-    this.logger = logger;
     this.paster = createPaster(this.state.tokenStore);
-    // The restore still waiting, if a paste was sent less than
-    // restoreDelayMs ago.
-    this._pending = null;
-    // A restore beforePaste stopped, for the paste that follows to take over.
-    this._held = null;
-    // A restore under way: it reads and writes both selections.
-    this._restoring = null;
   }
 
   /** What Settings and setup show: allowed, cancelled, or not asked yet. */
@@ -125,19 +115,6 @@ class GnomeWaylandPaste {
     if (outcome === OUTCOME.ALLOWED) this.state.setDeclined(false);
     if (outcome === OUTCOME.DECLINED) this.state.setDeclined(true);
     return { ...this.getState(), outcome };
-  }
-
-  /**
-   * The primary selection as it is now, or null. Read it before writing the
-   * clipboard: on X11 Chromium copies every clipboard write into the primary.
-   */
-  async readPrimary() {
-    try {
-      return await this.clipboard.selection.readText();
-    } catch (err) {
-      this.logger.log("[GnomeWaylandPaste] Primary selection not read:", err.message);
-      return null;
-    }
   }
 
   /**
@@ -166,23 +143,8 @@ class GnomeWaylandPaste {
       };
     }
 
-    // A dictation inside the previous one's wait: beforePaste stopped that
-    // restore, or it could fire before this target reads. What the user had
-    // before the first dictation goes back instead of its text.
-    this._stopPending();
-    const held = this._held;
-    this._held = null;
-    if (held) {
-      if (snapshot && snapshot.text === held.text) snapshot = held.snapshot;
-      if (primaryBefore === held.text) primaryBefore = held.primaryBefore;
-    }
-
-    try {
-      // Chromium's clipboard write already did this on X11; it costs nothing.
-      await this.clipboard.selection.writeText(text);
-    } catch (err) {
-      this.logger.log("[GnomeWaylandPaste] Primary selection not written:", err.message);
-    }
+    ({ snapshot, primaryBefore } = this._takeHeld(snapshot, primaryBefore));
+    await this._writePrimary(text);
 
     const outcome = await this.paster.paste("shift+insert");
     if (outcome !== OUTCOME.PASTED) {
@@ -199,8 +161,6 @@ class GnomeWaylandPaste {
       };
     }
 
-    // The target reads the selections after the keys arrive, so they go back
-    // only after restoreDelayMs.
     this._arm({ text, snapshot, primaryBefore, timer: null });
     return {
       delivered: true,
@@ -208,69 +168,6 @@ class GnomeWaylandPaste {
       method: "gnome-remote-desktop",
       enterSent: false,
     };
-  }
-
-  /**
-   * Call before the clipboard is snapshotted for the next paste. A restore
-   * still waiting is stopped and held for that paste, and one under way is
-   * waited out, so the snapshot sees neither half-restored selections nor a
-   * restore that lands after the new text is written. Back-to-back
-   * dictations wait for no timer.
-   */
-  async beforePaste() {
-    this._stopPending();
-    if (this._restoring) await this._restoring;
-  }
-
-  /** The paste beforePaste prepared for never came: the held restore goes ahead. */
-  resumeHeld() {
-    const held = this._held;
-    this._held = null;
-    if (held) this._arm(held);
-  }
-
-  _stopPending() {
-    const pending = this._pending;
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this._pending = null;
-    // A restore stopped earlier for the same text keeps its older snapshot.
-    if (!this._held) this._held = pending;
-  }
-
-  _arm(record) {
-    record.timer = setTimeout(() => {
-      if (this._pending === record) this._pending = null;
-      const run = this._restore(record).finally(() => {
-        if (this._restoring === run) this._restoring = null;
-      });
-      this._restoring = run;
-    }, this.restoreDelayMs);
-    this._pending = record;
-  }
-
-  /**
-   * Gives each selection back, but only while it still holds the dictated
-   * text: something the user copied or selected since then stays.
-   */
-  async _restore(record) {
-    const { text, snapshot, primaryBefore } = record;
-    try {
-      const clipboardNow = await this.clipboard.readText();
-      const primaryNow = await this.clipboard.selection.readText();
-      if (clipboardNow === text) {
-        await this.restoreClipboard(snapshot);
-        // On X11 that write replaced the primary selection too, so the primary
-        // gets back what it held a moment ago: the user's own selection, or
-        // what it held before the dictation.
-        const primary = primaryNow === text ? primaryBefore : primaryNow;
-        if (primary !== null) await this.clipboard.selection.writeText(primary);
-      } else if (primaryNow === text && primaryBefore !== null) {
-        await this.clipboard.selection.writeText(primaryBefore);
-      }
-    } catch (err) {
-      this.logger.log("[GnomeWaylandPaste] Selections not restored:", err.message);
-    }
   }
 }
 

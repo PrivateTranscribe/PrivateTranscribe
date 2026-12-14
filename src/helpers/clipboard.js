@@ -5,6 +5,7 @@ const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
 const GnomeWaylandPaste = require("./gnomeWaylandPaste");
+const X11Paste = require("./x11Paste");
 const { WindowsPasteDiagnostics, STAGES } = require("./windowsPasteDiagnostics");
 const path = require("path");
 const {
@@ -69,6 +70,8 @@ const RESTORE_DELAYS = {
   // right. The restore skips any selection the user changed meanwhile, so a
   // long wait is safe.
   linux_gnome_wayland: 1000,
+  // X11's Shift+Insert paste waits as long, with the same skip-if-changed.
+  linux_x11: 1000,
 };
 
 // Legacy constant for backward compatibility (used by macOS)
@@ -218,6 +221,22 @@ class ClipboardManager {
     return this.gnomeWaylandPaste;
   }
 
+  /** The X11 paste, or null off an X11 session or without xdotool. */
+  getX11Paste() {
+    if (process.platform !== "linux" || !X11Paste.isX11Session(process.env)) return null;
+    // Without xdotool the old routing names the tool to install.
+    if (!this.commandExists("xdotool")) return null;
+    if (!this.x11Paste) {
+      this.x11Paste = new X11Paste({
+        clipboard,
+        restoreDelayMs: RESTORE_DELAYS.linux_x11,
+        restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        logger: debugLogger,
+      });
+    }
+    return this.x11Paste;
+  }
+
   _restoreClipboard(snapshot) {
     return restoreClipboard(clipboard, ClipboardItem, snapshot);
   }
@@ -247,12 +266,15 @@ class ClipboardManager {
     // Stage boundaries for the dictation timing log, on performance.now().
     const marks = { started: performance.now() };
     const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
-    let gnomePasteCalled = false;
+    const x11Paste = platform === "linux" && !gnomePaste ? this.getX11Paste() : null;
+    // The pastes that put the text in both selections and restore both later.
+    const selectionPaste = gnomePaste || x11Paste;
+    let selectionPasteCalled = false;
 
     try {
-      // The previous GNOME paste's restore must not run between the snapshot
-      // and this paste, or the old text would land after the new one.
-      if (gnomePaste) await gnomePaste.beforePaste();
+      // The previous paste's restore must not run between the snapshot and
+      // this paste, or the old text would land after the new one.
+      if (selectionPaste) await selectionPaste.beforePaste();
 
       // Save original clipboard content first
       const originalClipboard = await this._snapshotClipboard();
@@ -263,8 +285,8 @@ class ClipboardManager {
       });
 
       // On X11 Chromium copies every clipboard write into the primary
-      // selection too, so the GNOME path reads the primary before the write.
-      const primaryBefore = gnomePaste ? await gnomePaste.readPrimary() : null;
+      // selection too, so the primary is read before the write.
+      const primaryBefore = selectionPaste ? await selectionPaste.readPrimary() : null;
 
       // Copy text to clipboard first - this always works
       await clipboard.writeText(text);
@@ -300,8 +322,12 @@ class ClipboardManager {
         // xdotool reports success on GNOME Wayland while nothing arrives, so
         // GNOME's own portal is the only way in.
         method = "gnome-remote-desktop";
-        gnomePasteCalled = true;
+        selectionPasteCalled = true;
         deliveryResult = await gnomePaste.paste(text, originalClipboard, primaryBefore);
+      } else if (x11Paste) {
+        method = "xdotool-shift-insert";
+        selectionPasteCalled = true;
+        deliveryResult = await x11Paste.paste(text, originalClipboard, primaryBefore);
       } else {
         method = "linux-tools";
         await this.pasteLinux(originalClipboard);
@@ -327,7 +353,7 @@ class ClipboardManager {
       return deliveryResult || { delivered: true, method, enterSent: false };
     } catch (error) {
       // The paste beforePaste prepared for never came.
-      if (gnomePaste && !gnomePasteCalled) gnomePaste.resumeHeld();
+      if (selectionPaste && !selectionPasteCalled) selectionPaste.resumeHeld();
       this.safeLog("❌ Paste operation failed", {
         platform,
         method,
@@ -855,7 +881,7 @@ class ClipboardManager {
             clearTimeout(timeoutId);
 
             if (code === 0) {
-              debugLogger.debug("Paste successful", { cmd: tool.cmd }, "clipboard");
+              debugLogger.debug("Paste keys sent", { cmd: tool.cmd }, "clipboard");
               // Restore original clipboard after successful paste
               // Delay allows time for X11 to process paste event before clipboard is overwritten
               setTimeout(() => this._restoreClipboard(originalClipboard), RESTORE_DELAYS.linux);
@@ -902,8 +928,9 @@ class ClipboardManager {
     for (const tool of available) {
       try {
         await pasteWith(tool);
-        this.safeLog(`✅ Paste successful using ${tool.cmd}`);
-        debugLogger.info("Paste successful", { tool: tool.cmd }, "clipboard");
+        // Exit 0 means the keys went out, not that the target pasted.
+        this.safeLog(`✅ Paste keys sent using ${tool.cmd}`);
+        debugLogger.info("Paste keys sent", { tool: tool.cmd }, "clipboard");
         return; // Success!
       } catch (error) {
         const failureInfo = {
@@ -920,40 +947,9 @@ class ClipboardManager {
 
     debugLogger.error("All paste tools failed", { failedAttempts }, "clipboard");
 
-    // Fallback for terminals: use xdotool type to directly input text
-    // This bypasses clipboard paste entirely and is more reliable for terminal emulators
-    // that may have issues with Ctrl+Shift+V keystroke simulation
-    if (inTerminal && xdotoolExists && !isWayland) {
-      const textToType = await clipboard.readText(); // Read what we put in clipboard
-      debugLogger.debug(
-        "Trying xdotool type fallback for terminal",
-        {
-          textLength: textToType.length,
-          targetWindowId,
-        },
-        "clipboard"
-      );
-      this.safeLog("🔄 Trying xdotool type fallback for terminal...");
-      const typeArgs = targetWindowId
-        ? ["windowactivate", "--sync", targetWindowId, "type", "--clearmodifiers", "--", textToType]
-        : ["type", "--clearmodifiers", "--", textToType];
-
-      try {
-        await pasteWith({ cmd: "xdotool", args: typeArgs });
-        this.safeLog("✅ Paste successful using xdotool type fallback");
-        debugLogger.info("Terminal paste successful via xdotool type", {}, "clipboard");
-        return;
-      } catch (error) {
-        const fallbackFailure = {
-          tool: "xdotool type",
-          args: typeArgs,
-          error: error?.message || String(error),
-        };
-        failedAttempts.push(fallbackFailure);
-        this.safeLog(`⚠️ xdotool type fallback failed:`, error?.message || error);
-        debugLogger.warn("xdotool type fallback failed", fallbackFailure, "clipboard");
-      }
-    }
+    // No `xdotool type` fallback: it typed each newline as Enter, so a
+    // multi-line dictation ran line by line at a shell prompt. X11 with
+    // xdotool takes the Shift+Insert paste (x11Paste.js) and never gets here.
 
     // All tools failed - create specific error for renderer to handle
     const failureSummary =

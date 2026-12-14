@@ -10,6 +10,7 @@ import {
 import { isFeatureUnlocked } from "../utils/betaFeatures";
 import { areExperimentalFeaturesEnabled, isAgentModeActive } from "../utils/experimentalFeatures";
 import { deliverDictation } from "../utils/dictationDelivery";
+import { pasteFallbackDescription } from "../utils/pasteFallbackMessage";
 import { readSpokenLanguages } from "../utils/spokenLanguages";
 import { formatHotkeyLabel, readStoredHotkey } from "../utils/hotkeys";
 
@@ -717,15 +718,7 @@ export const useAudioRecording = (toast, options = {}) => {
             // reformatted, truncated, or unchanged by replacing the selection.
             // Only report a fallback when dispatch itself failed. Unconfirmed
             // attempts still keep the transcript on the clipboard and in History.
-            const pasteKey =
-              (window.electronAPI?.getPlatform?.() ?? "win32") === "darwin" ? "Cmd+V" : "Ctrl+V";
-            // On GNOME Wayland the text is in both selections, so Shift+Insert
-            // pastes it everywhere; Ctrl+V is quoted-insert in its terminal.
             const reason = delivery.pasteFallbackReason;
-            const gnomeKeys =
-              "Click your text field and press Shift+Insert, or Ctrl+Shift+V in a terminal.";
-            const allowHint =
-              "To paste for you, allow it under Settings, Microphone & Permissions.";
             // A paste that failed before GNOME's portal ran has no reason,
             // but on GNOME Wayland the keys are still GNOME's.
             const gnomeSession =
@@ -734,19 +727,11 @@ export const useAudioRecording = (toast, options = {}) => {
                 ?.checkPasteTools?.()
                 .then((tools) => tools?.method === "gnome-remote-desktop")
                 .catch(() => false));
-            const description = gnomeSession
-              ? `Automatic paste was unavailable. ${gnomeKeys}`
-              : reason === "gnome-permission"
-                ? `${gnomeKeys} ${allowHint}`
-                : reason === "gnome-declined"
-                  ? `Pasting was cancelled in GNOME's Remote Desktop window. ${gnomeKeys} ${allowHint}`
-                  : reason === "gnome-unavailable"
-                    ? `GNOME's remote control isn't available, so nothing was pasted. ${gnomeKeys}`
-                    : reason === "gnome-late"
-                      ? `GNOME was too slow, so nothing was pressed. ${gnomeKeys}`
-                      : reason === "gnome-failed"
-                        ? `GNOME didn't send the paste. ${gnomeKeys}`
-                        : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
+            const description = pasteFallbackDescription({
+              reason,
+              gnomeSession,
+              platform: window.electronAPI?.getPlatform?.() ?? "win32",
+            });
             toastRef.current?.({
               title: "Text copied",
               description,
