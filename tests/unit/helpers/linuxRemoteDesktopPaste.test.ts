@@ -141,12 +141,22 @@ describe("pasting through the RemoteDesktop portal", () => {
     expect(bus.connection.ended).toBe(true);
   });
 
-  it("forgets the token and presses nothing when the user says no", async () => {
+  it("keeps the permission when a paste's request fails: a paste asks nobody", async () => {
+    // The spec's 2 is "ended some other way": from a paste, a portal error.
+    for (const response of [1, 2]) {
+      const bus = createBus({ ...granted(), Start: [response, []] });
+      const store = memoryStore("token-1");
+      expect(await pasterOn(bus, store).paste()).toBe(OUTCOME.FAILED);
+      expect(store.token).toBe("token-1");
+      expect(keyEvents(bus)).toEqual([]);
+    }
+  });
+
+  it("forgets the token when the user cancels GNOME's window", async () => {
     const bus = createBus({ ...granted(), Start: [1, []] });
     const store = memoryStore("old-token");
-    expect(await pasterOn(bus, store).paste()).toBe(OUTCOME.DECLINED);
+    expect(await pasterOn(bus, store).requestPermission()).toBe(OUTCOME.DECLINED);
     expect(store.token).toBeNull();
-    expect(keyEvents(bus)).toEqual([]);
   });
 
   it("reads GNOME's Cancel, which answers 2, as a no", async () => {
@@ -219,6 +229,117 @@ describe("pasting through the RemoteDesktop portal", () => {
     });
     expect(await pasterOn(bus).paste()).toBe(OUTCOME.FAILED);
     expect(keyEvents(bus)).toEqual([]);
+  });
+
+  it("never keeps a grant without a keyboard, so Settings can't show it as allowed", async () => {
+    const bus = createBus({
+      ...granted(),
+      Start: [
+        0,
+        [
+          ["devices", ["u", [2]]],
+          ["restore_token", ["s", ["pointer-only"]]],
+        ],
+      ],
+    });
+    const store = memoryStore(null);
+    expect(await pasterOn(bus, store).requestPermission()).toBe(OUTCOME.FAILED);
+    expect(store.token).toBeNull();
+  });
+
+  it("keeps the token when the whole portal is slow, not just Start", async () => {
+    // A slow SelectDevices says the portal is busy; GNOME's window hangs only Start.
+    const { Start: _start, ...noStart } = granted();
+    const bus = createBus(noStart);
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "SelectDevices")
+        return void setTimeout(() => invoke.call(bus, message, callback), 30);
+      return invoke.call(bus, message, callback);
+    };
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      restoreTimeoutMs: 50,
+      responsiveMs: 20,
+      deadlineMs: 5000,
+    });
+    expect(await paster.paste()).toBe(OUTCOME.FAILED);
+    expect(store.token).toBe("token-1");
+  });
+
+  it("presses nothing once the deadline passes, and still keeps GNOME's new token", async () => {
+    const bus = createBus(granted("token-2"));
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Start")
+        return void setTimeout(() => invoke.call(bus, message, callback), 60);
+      return invoke.call(bus, message, callback);
+    };
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      restoreTimeoutMs: 500,
+      deadlineMs: 20,
+    });
+    expect(await paster.paste("shift+insert")).toBe(OUTCOME.LATE);
+    // The session runs on to keep the token: the one it sent is spent.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(keyEvents(bus)).toEqual([]);
+    expect(store.token).toBe("token-2");
+    expect(bus.calls.at(-1)!.member).toBe("Close");
+  });
+
+  it("counts time spent queued behind another session toward the deadline", async () => {
+    const bus = createBus(granted("token-2"));
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      deadlineMs: 30,
+      askTimeoutMs: 1000,
+    });
+    // GNOME's window waits on the user for a while.
+    const invoke = bus.invoke;
+    let starts = 0;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Start" && ++starts === 1)
+        return void setTimeout(() => invoke.call(bus, message, callback), 80);
+      return invoke.call(bus, message, callback);
+    };
+    const asking = paster.requestPermission();
+    expect(await paster.paste()).toBe(OUTCOME.LATE);
+    await asking;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(keyEvents(bus)).toEqual([]);
+  });
+
+  it("lets go of every key that went down when a press fails", async () => {
+    const bus = createBus(granted());
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (
+        message.member === "NotifyKeyboardKeysym" &&
+        message.body![2] === KEYSYM.Insert &&
+        message.body![3] === 1
+      ) {
+        bus.calls.push(message);
+        return callback(new Error("No reply"));
+      }
+      return invoke.call(bus, message, callback);
+    };
+    expect(await pasterOn(bus).paste("shift+insert")).toBe(OUTCOME.FAILED);
+    expect(keyEvents(bus)).toEqual([
+      [KEYSYM.Shift_L, 1],
+      [KEYSYM.Insert, 1],
+      [KEYSYM.Insert, 0],
+      [KEYSYM.Shift_L, 0],
+    ]);
   });
 
   it("pastes where the portal is older than 1.21 and has no Registry", async () => {

@@ -19,9 +19,16 @@
 // - Closing the session while the window is open closes the window, with no
 //   crash (unlike the GlobalShortcuts window, see linuxGlobalShortcutsPortal).
 // - Cancel answers 2, like GNOME's other portal windows.
+// - With a token a whole session takes about 25 ms. A portal not yet running
+//   adds 200 to 330 ms, all before Start; Start itself answers in about 6 ms.
+//   So a Start that hangs while SelectDevices answered at once is GNOME's
+//   window: the token was not accepted.
+// - An unsupported request is a D-Bus error, not a response code.
 // So a paste never opens the window: without an accepted token it reports
 // NEEDS_PERMISSION, and only requestPermission(), from a button the user
 // pressed after reading what GNOME will ask, may open it.
+// A paste presses nothing after PASTE_DEADLINE_MS from the call: a slow
+// portal must not land Shift+Insert in whatever window has focus by then.
 const {
   PORTAL_PATH,
   PORTAL_SERVICE,
@@ -58,6 +65,11 @@ const REQUEST_TIMEOUT_WITH_TOKEN_MS = 2500;
 // How long the window may wait on the user when they asked for it.
 const REQUEST_TIMEOUT_ASKING_MS = 5 * 60 * 1000;
 const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
+// After this, counted from the paste call, nothing is pressed.
+const PASTE_DEADLINE_MS = 1500;
+// SelectDevices answered within this: the portal was responsive, so a Start
+// that then hangs is GNOME's window, not a slow portal.
+const RESPONSIVE_MS = 1000;
 // Lets the compositor see a modifier before the key that needs it.
 const KEY_GAP_MS = 20;
 
@@ -65,6 +77,8 @@ const OUTCOME = Object.freeze({
   PASTED: "pasted",
   /** No token GNOME accepts: the user has to allow pasting first. */
   NEEDS_PERMISSION: "needs-permission",
+  /** The deadline passed before the keys could go: nothing was pressed. */
+  LATE: "late",
   /** requestPermission() got the keyboard; nothing was pressed. */
   ALLOWED: "allowed",
   DECLINED: "declined",
@@ -98,7 +112,11 @@ class LinuxRemoteDesktopPaste {
     keyGapMs = KEY_GAP_MS,
     restoreTimeoutMs = REQUEST_TIMEOUT_WITH_TOKEN_MS,
     askTimeoutMs = REQUEST_TIMEOUT_ASKING_MS,
+    deadlineMs = PASTE_DEADLINE_MS,
+    responsiveMs = RESPONSIVE_MS,
   }) {
+    this.deadlineMs = deadlineMs;
+    this.responsiveMs = responsiveMs;
     this.restoreTimeoutMs = restoreTimeoutMs;
     this.askTimeoutMs = askTimeoutMs;
     this.tokenStore = tokenStore;
@@ -124,7 +142,22 @@ class LinuxRemoteDesktopPaste {
     const keys = CHORDS[chord];
     if (!keys) throw new Error(`Unknown paste chord "${chord}"`);
     if (!this.hasPermission()) return Promise.resolve(OUTCOME.NEEDS_PERMISSION);
-    return this._serial(() => this._session({ keys, asking: false }));
+    // The clock starts here, so time spent queued behind another session
+    // counts. At the deadline the paste reports LATE and the session, still
+    // running, presses nothing; it finishes only to keep GNOME's new token,
+    // since the one it sent is spent.
+    const gate = { state: "waiting" };
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        if (gate.state !== "waiting") return;
+        gate.state = "late";
+        this.logger.log("[RemoteDesktopPaste] Too slow: nothing will be pressed");
+        resolve(OUTCOME.LATE);
+      }, this.deadlineMs);
+    });
+    const session = this._serial(() => this._session({ keys, asking: false, gate }));
+    return Promise.race([session, late]).finally(() => clearTimeout(timer));
   }
 
   /**
@@ -143,7 +176,7 @@ class LinuxRemoteDesktopPaste {
     return next;
   }
 
-  async _session({ keys, asking }) {
+  async _session({ keys, asking, gate = null }) {
     let bus;
     try {
       bus = this.loadDbus().sessionBus();
@@ -192,6 +225,7 @@ class LinuxRemoteDesktopPaste {
       if (!sessionHandle) throw new Error("Portal did not return a session handle");
 
       const selectToken = newToken();
+      const selectSent = Date.now();
       await request(
         "SelectDevices",
         "oa{sv}",
@@ -206,6 +240,7 @@ class LinuxRemoteDesktopPaste {
         ],
         selectToken
       );
+      const selectMs = Date.now() - selectSent;
 
       const startToken = newToken();
       let started;
@@ -218,31 +253,47 @@ class LinuxRemoteDesktopPaste {
         );
       } catch (err) {
         if (!asking && err.timedOut) {
-          // No answer in time: GNOME opened its window instead of restoring.
-          // Closing the session below closes that window again.
-          this.logger.log("[RemoteDesktopPaste] GNOME did not accept the saved permission");
-          this.tokenStore.write(null);
-          return OUTCOME.NEEDS_PERMISSION;
+          // Closing the session below closes GNOME's window again.
+          if (selectMs < this.responsiveMs) {
+            // The portal answered at once, then Start hung: GNOME opened its
+            // window instead of restoring, so the token is not accepted.
+            this.logger.log("[RemoteDesktopPaste] GNOME did not accept the saved permission");
+            this.tokenStore.write(null);
+            return OUTCOME.NEEDS_PERMISSION;
+          }
+          // A slow portal all along says nothing about the token: keep it.
+          this.logger.log("[RemoteDesktopPaste] The portal is slow; the permission is kept");
+          return OUTCOME.FAILED;
         }
         throw err;
       }
       const results = readDict(started);
+      const devices = results.get("devices");
+      if (devices !== undefined && (Number(devices) & DEVICE_KEYBOARD) === 0) {
+        // A grant without a keyboard can never paste, so it is not kept.
+        this.tokenStore.write(null);
+        throw new Error("The portal granted no keyboard");
+      }
       // A token is good for one restore; keep the new one for the next paste.
       const nextToken = results.get("restore_token");
       if (nextToken) this.tokenStore.write(nextToken);
-      const devices = results.get("devices");
-      if (devices !== undefined && (Number(devices) & DEVICE_KEYBOARD) === 0) {
-        throw new Error("The portal granted no keyboard");
-      }
 
       if (!keys) return OUTCOME.ALLOWED;
+      if (gate) {
+        if (gate.state === "late") return OUTCOME.LATE;
+        gate.state = "pressing";
+      }
       await this._pressChord(bus, sessionHandle, keys);
       return OUTCOME.PASTED;
     } catch (err) {
       this.logger.log("[RemoteDesktopPaste] Session failed:", err.message);
+      // Only GNOME's window is a question to the user, and its Cancel answers
+      // 2. A paste asks nobody, so there any response is the portal failing,
+      // and the permission stays.
       if (
-        err.portalResponse === USER_CANCELLED_RESPONSE ||
-        err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE
+        asking &&
+        (err.portalResponse === USER_CANCELLED_RESPONSE ||
+          err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE)
       ) {
         this.tokenStore.write(null);
         return OUTCOME.DECLINED;
@@ -257,12 +308,23 @@ class LinuxRemoteDesktopPaste {
   }
 
   async _pressChord(bus, sessionHandle, keys) {
-    for (const key of keys) {
-      await this._key(bus, sessionHandle, KEYSYM[key], 1);
-      await pause(this.keyGapMs);
-    }
-    for (const key of [...keys].reverse()) {
-      await this._key(bus, sessionHandle, KEYSYM[key], 0);
+    const down = [];
+    try {
+      for (const key of keys) {
+        down.push(key);
+        await this._key(bus, sessionHandle, KEYSYM[key], 1);
+        await pause(this.keyGapMs);
+      }
+    } finally {
+      // Every key that went down comes up, even after a failed press: a held
+      // Shift would change what the user types next.
+      for (const key of down.reverse()) {
+        try {
+          await this._key(bus, sessionHandle, KEYSYM[key], 0);
+        } catch (err) {
+          this.logger.log("[RemoteDesktopPaste] Key not released:", err.message);
+        }
+      }
     }
   }
 
