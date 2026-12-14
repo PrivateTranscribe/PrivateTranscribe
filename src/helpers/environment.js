@@ -478,6 +478,31 @@ class EnvironmentManager {
   }
 
   /**
+   * How well the saved keys are kept on this PC: "none" (no key saved),
+   * "protected", "obfuscated" or "plain".
+   *
+   * On Linux a session with no keyring password still encrypts, but with
+   * Chromium's fixed fallback key, which only obfuscates. Such a store starts
+   * "v10", where a keyring key writes "v11". Windows and macOS write "v10"
+   * for every store, so the prefix means something only on Linux.
+   */
+  async getKeyProtection() {
+    await this.ready;
+    if (!this._hasSavedKey()) return "none";
+    if (process.platform !== "linux") return "protected";
+    if (!fs.existsSync(this._encryptedStorePath)) return "plain";
+    try {
+      const fd = fs.openSync(this._encryptedStorePath, "r");
+      const head = Buffer.alloc(3);
+      fs.readSync(fd, head, 0, 3, 0);
+      fs.closeSync(fd);
+      return head.toString("latin1") === "v10" ? "obfuscated" : "protected";
+    } catch {
+      return "protected";
+    }
+  }
+
+  /**
    * Persist all current keys.  Called by IPC handlers that bulk-save settings.
    * Replaces the old saveAllKeysToEnvFile().
    */

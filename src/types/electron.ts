@@ -689,6 +689,7 @@ declare global {
       submitFeedback?: (payload: FeedbackSubmitPayload) => Promise<FeedbackSubmitResult>;
       getOpenAIKey: () => Promise<string>;
       saveOpenAIKey: (key: string) => Promise<ApiKeySaveResult>;
+      getKeyProtection?: () => Promise<"none" | "protected" | "obfuscated" | "plain">;
       createProductionEnvFile: (key: string) => Promise<ApiKeySaveResult & { path: string }>;
       getAnthropicKey: () => Promise<string | null>;
       saveAnthropicKey: (key: string) => Promise<ApiKeySaveResult>;
