@@ -65,7 +65,7 @@ type KeyProtection = "none" | "protected" | "obfuscated" | "plain";
  */
 const PROTECTION_NOTES: Partial<Record<KeyProtection, string>> = {
   obfuscated:
-    "This PC's keyring has no password, so the key is only lightly protected. Set a password on the login keyring in Passwords and Keys, then restart PrivateTranscribe and enter the key again.",
+    "This PC has no keyring password, so the key is only lightly protected. To protect it, restart PrivateTranscribe, choose a password when asked for a new keyring, then enter the key again.",
   plain:
     "This PC has no keyring, so the key is saved unencrypted in PrivateTranscribe's settings folder.",
 };
