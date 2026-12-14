@@ -14,8 +14,8 @@
 //
 // Both selections go back to what they held once the target has read them,
 // each only while it still holds the dictated text. A Firefox still loading
-// read 159 ms after the key press, and once more than 200 ms, so the wait is
-// longer than the other Linux paths use.
+// can read late: at the 200 ms the other Linux paths wait, it pasted the old
+// text in about one run in six, so this path waits longer.
 // A paste that can't be sent leaves the text on the clipboard, and the app
 // says "Text copied, press Ctrl+V".
 

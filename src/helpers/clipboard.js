@@ -63,9 +63,11 @@ const RESTORE_DELAYS = {
   win32_fastpaste: 80, // Windows native helper: allow time for paste processing
   win32_terminal: 250, // Terminal hosts process bracketed paste asynchronously
   linux: 200, // Linux: X11 event queue processing takes longer
-  // GNOME Wayland portal paste: a Firefox still loading read up to 159 ms after
-  // the key press over 58 pastes on Ubuntu 26.04, and once past 200 ms. The
-  // restore skips any selection the user changed meanwhile, so a long wait is safe.
+  // GNOME Wayland portal paste. On Ubuntu 26.04 a Firefox still loading got
+  // the restored old text in about one run in six at 200 ms; its text landed up
+  // to 180 ms after the key press over 32 runs, and 1,000 ms got every paste
+  // right. The restore skips any selection the user changed meanwhile, so a
+  // long wait is safe.
   linux_gnome_wayland: 1000,
 };
 
