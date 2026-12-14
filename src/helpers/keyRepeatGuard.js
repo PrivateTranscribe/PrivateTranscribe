@@ -1,5 +1,6 @@
 /**
- * Tells a real press of the dictation key from the repeats of a held one.
+ * Tells a real press of a shortcut key from the repeats of a held one: the
+ * dictation key, Read Aloud's key and its playback keys.
  *
  * Electron's globalShortcut on Linux sees key presses only. X11 repeats a held
  * key, and every repeat arrives as one more press, so a 1.5 second press in Tap
@@ -58,6 +59,29 @@ function readRepeatDelayMs() {
   return repeatDelayRead;
 }
 
+/**
+ * A guard for one key that repeats while held, or null where presses don't
+ * repeat. X11 repeats a held key as more presses, and GNOME runs a custom
+ * shortcut's command again on every repeat tick (#214): during a 2 s hold on
+ * Ubuntu 26.04, 52 calls, the first at the press, the next 500 ms later, then
+ * one every 30 ms. Each key needs its own guard.
+ */
+function createRepeatGuard({ ozonePlatform = "", gnomeShortcuts = false, platform, env } = {}) {
+  if (!gnomeShortcuts && !takesKeysFromX11({ platform, env, ozonePlatform })) return null;
+  const guard = new KeyRepeatGuard();
+  void readRepeatDelayMs().then((ms) => guard.setRepeatDelay(ms));
+  return guard;
+}
+
+/** Wraps a key handler so a held key runs it once; with no guard, unchanged. */
+function onePerHold(guard, handler) {
+  if (!guard) return handler;
+  return (...args) => {
+    if (!guard.accept()) return undefined;
+    return handler(...args);
+  };
+}
+
 class KeyRepeatGuard {
   constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now } = {}) {
     this.quietMs = repeatDelayMs + MARGIN_MS;
@@ -87,6 +111,8 @@ module.exports = KeyRepeatGuard;
 module.exports.parseXsetRepeatDelay = parseXsetRepeatDelay;
 module.exports.readRepeatDelayMs = readRepeatDelayMs;
 module.exports.takesKeysFromX11 = takesKeysFromX11;
+module.exports.createRepeatGuard = createRepeatGuard;
+module.exports.onePerHold = onePerHold;
 module.exports.DEFAULT_REPEAT_DELAY_MS = DEFAULT_REPEAT_DELAY_MS;
 module.exports.MARGIN_MS = MARGIN_MS;
 module.exports.REPEAT_STREAM_MS = REPEAT_STREAM_MS;

@@ -22,6 +22,7 @@ const {
 } = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
 const ReadAloudHotkey = require("./readAloudHotkey");
+const { createRepeatGuard } = require("./keyRepeatGuard");
 const AgentModeHotkey = require("./agentModeHotkey");
 const { AgentPromptRewriter } = require("./agentPromptRewriter");
 const ReadAloudPlaybackKeys = require("./readAloudPlaybackKeys");
@@ -293,8 +294,16 @@ class IPCHandlers {
     // On GNOME Wayland, Electron's global keys fire only while one of the app's
     // windows has focus, so Read Aloud's keys are GNOME custom shortcuts there.
     const appShortcuts = usesGnomeShortcuts() ? getGnomeShortcutRegistry() : undefined;
+    // Where a held key repeats (X11, GNOME's custom shortcuts), each key gets
+    // a guard so a hold counts once (#214).
+    const keyRepeatGuard = () =>
+      createRepeatGuard({
+        ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+        gnomeShortcuts: usesGnomeShortcuts(),
+      });
     this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak(), {
       shortcuts: appShortcuts,
+      repeatGuard: keyRepeatGuard(),
     });
     // Agent Mode's hold-to-talk key. Same reason the registration is renderer
     // driven: the toggle and the key live in localStorage.
@@ -328,6 +337,7 @@ class IPCHandlers {
     // playback, so a press is forwarded to it rather than acted on here.
     this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op), {
       shortcuts: appShortcuts,
+      createRepeatGuard: keyRepeatGuard,
     });
     // Quiet every OTHER app while a read is on screen. Deliberately NOT
     // audioDuckingManager: that one moves the master volume, which sits above
