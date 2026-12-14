@@ -122,8 +122,13 @@ describe("the key store and the desktop keyring", () => {
     await manager.saveAllKeysToEnvFile();
     expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-while-asking");
 
+    // A second key saved meanwhile waits for the same answer.
+    const second = manager.saveGroqKey("gsk-test-only-while-asking");
     answer(true);
     expect(await save).toEqual({ success: true });
+    expect(await second).toEqual({ success: true });
+    expect(checks).toBe(1);
+    expect(fs.readFileSync(storePath(), "utf8")).toContain("gsk-test-only-while-asking");
     expect(fs.readFileSync(storePath(), "utf8")).toContain("sk-test-only-while-asking");
     expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-while-asking");
   });

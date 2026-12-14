@@ -398,8 +398,9 @@ class EnvironmentManager {
     }
     // The keyring was left alone at start because no key existed. It is asked
     // before the key enters memory, so nothing written while GNOME's window is
-    // open can hold the key. A cleared key leaves nothing to write.
-    if (!this._encryptionCheck && (key || this._hasSavedKey())) await this._checkEncryption();
+    // open can hold the key; a save made meanwhile waits for the same answer.
+    // A cleared key leaves nothing to write.
+    if (key || this._hasSavedKey()) await this._checkEncryption();
     this._secrets.set(envVarName, key);
     if (!this._encryptionChecked) return { success: true };
     // Without encryption the plain file is the store.
