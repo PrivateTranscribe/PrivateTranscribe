@@ -480,11 +480,24 @@ ${rows}`;
           } else if (line.includes("Intel")) {
             gpu.vendor = "intel";
             gpu.available = true;
+          } else if (line.trim()) {
+            // Another vendor's card, such as a virtual machine's display adapter
+            // (QXL, VirtIO, VMware SVGA). The check worked and found no NVIDIA
+            // card, which is a different answer from a check that failed, so
+            // the GPU engine card stops offering its download first (#204).
+            gpu.vendor = "other";
+            gpu.available = true;
           }
 
           const match = line.match(/\[([^\]]+)\]/);
           if (match) {
             gpu.model = match[1];
+          } else if (gpu.vendor === "other") {
+            gpu.model =
+              line
+                .replace(/^.*?controller:\s*/i, "")
+                .replace(/\s*\(rev [^)]*\)\s*$/i, "")
+                .trim() || null;
           }
         }
       } catch (error) {
