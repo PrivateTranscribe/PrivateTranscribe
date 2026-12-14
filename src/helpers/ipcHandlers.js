@@ -14,6 +14,12 @@ const { isOfficialBuild } = require("./officialBuild");
 const { getSystemPrompt } = require("./prompts");
 const { buildAnthropicRequestBody, readAnthropicText } = require("./anthropicReasoning");
 const GnomeShortcutManager = require("./gnomeShortcut");
+const {
+  findGnomeKeyOwner,
+  getGnomeShortcutRegistry,
+  readGnomeKeyOwners,
+  usesGnomeShortcuts,
+} = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
 const ReadAloudHotkey = require("./readAloudHotkey");
 const AgentModeHotkey = require("./agentModeHotkey");
@@ -284,7 +290,12 @@ class IPCHandlers {
     // The Read Aloud global shortcut. Registration is driven by the renderer
     // (readaloud-sync-hotkey) because the toggle and the accelerator live in
     // localStorage, which the main process cannot read.
-    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak());
+    // On GNOME Wayland, Electron's global keys fire only while one of the app's
+    // windows has focus, so Read Aloud's keys are GNOME custom shortcuts there.
+    const appShortcuts = usesGnomeShortcuts() ? getGnomeShortcutRegistry() : undefined;
+    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak(), {
+      shortcuts: appShortcuts,
+    });
     // Agent Mode's hold-to-talk key. Same reason the registration is renderer
     // driven: the toggle and the key live in localStorage.
     this.agentModeHoldActive = false;
@@ -315,7 +326,9 @@ class IPCHandlers {
     });
     // Pause and skip, held only while a read is on screen. The overlay owns
     // playback, so a press is forwarded to it rather than acted on here.
-    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op));
+    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op), {
+      shortcuts: appShortcuts,
+    });
     // Quiet every OTHER app while a read is on screen. Deliberately NOT
     // audioDuckingManager: that one moves the master volume, which sits above
     // our own playback and would quiet the voice along with everything else.
@@ -1936,7 +1949,11 @@ class IPCHandlers {
       } else if (hotkeyManager.isSessionHotkeyEnabled()) {
         // Exiting capture mode - re-register globalShortcut if not already registered
         // (Skip native-listener hotkeys: mouse buttons and modifier-only combos like Control+Super)
+        // GNOME Wayland binds the key through GNOME below. Electron's own
+        // shortcut there goes to the portal under a second id, which shows
+        // another dialog and replaces the app's approved list (#195).
         if (
+          !hotkeyManager.isUsingGnome() &&
           !hotkeyManager.areGlobalShortcutsDisabled() &&
           effectiveHotkey &&
           effectiveHotkey !== "GLOBE" &&
@@ -1995,9 +2012,41 @@ class IPCHandlers {
       return { success: true };
     });
 
+    // GNOME Wayland: show GNOME's "Add Keyboard Shortcuts" dialog for the
+    // hold shortcut again, from Settings after a decline or from setup.
+    // GNOME Wayland: what GNOME already runs on a key, so Settings can say so.
+    // Read once for every hotkey field on a page, not once per field.
+    let gnomeKeyOwners = null;
+    ipcMain.handle("gnome-key-owner", async (_event, accelerator) => {
+      if (!usesGnomeShortcuts() || typeof accelerator !== "string" || !accelerator) return null;
+      try {
+        if (!gnomeKeyOwners || Date.now() - gnomeKeyOwners.at > 10_000) {
+          gnomeKeyOwners = { at: Date.now(), owners: readGnomeKeyOwners() };
+        }
+        return findGnomeKeyOwner(accelerator, { owners: gnomeKeyOwners.owners });
+      } catch {
+        return null;
+      }
+    });
+
+    // ifDeferred: setup's end asks only if setup held the dialog back.
+    ipcMain.handle("gnome-hold-ask-again", async (_event, { ifDeferred = false } = {}) => {
+      const hotkeyManager = this.windowManager.hotkeyManager;
+      if (!ifDeferred || hotkeyManager.getGnomeHoldState().deferred) {
+        await hotkeyManager.askGnomeHoldAgain();
+      }
+      return hotkeyManager.getGnomeHoldState();
+    });
+
     ipcMain.handle("get-hotkey-mode-info", async () => {
+      const gnomeHold = this.windowManager.hotkeyManager.getGnomeHoldState();
       return {
-        isUsingGnome: this.windowManager.isUsingGnomeHotkeys(),
+        // True where the key reaches the app only as a press, so tap mode is
+        // all it can do. GNOME's shortcuts portal lifts that, so this waits
+        // until the portal check has ended.
+        isUsingGnome:
+          this.windowManager.isUsingGnomeHotkeys() && gnomeHold.probed && !gnomeHold.available,
+        gnomeHold,
       };
     });
 

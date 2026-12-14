@@ -1,4 +1,4 @@
-import defaultReadAloudPlaybackHotkeys from "../config/readAloudPlaybackHotkeys.json";
+import { defaultReadAloudPlaybackHotkeys } from "../config/readAloudPlaybackDefaults";
 import { canHoldToTalk } from "../utils/holdToTalk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "./useLocalStorage";
@@ -968,7 +968,7 @@ export function useSettings() {
   // it live in src/helpers/readAloudHotkey.js.
   const [readAloudPlaybackHotkeys, setReadAloudPlaybackHotkeys] = useLocalStorage(
     "readAloudPlaybackHotkeys",
-    defaultReadAloudPlaybackHotkeys
+    defaultReadAloudPlaybackHotkeys()
   );
   const [readAloudHotkey, setReadAloudHotkey] = useLocalStorage(
     "readAloudHotkey",

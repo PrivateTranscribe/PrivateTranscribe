@@ -54,7 +54,8 @@ import {
   pickSetupWhisperModel,
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
-import { canHoldToTalk } from "../utils/holdToTalk";
+import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import type { GnomeHoldState } from "../types/electron";
 import type { HardwareDetectionResult } from "../types/electron";
 
 /** What setup keeps from the hardware check, so a resumed setup still knows it. */
@@ -202,6 +203,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const engineCardRef = useRef<HTMLDivElement | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
+  // GNOME Wayland's hold shortcut. Its dialog waits until this step says so.
+  const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
+  const [gnomeHoldAsking, setGnomeHoldAsking] = useState(false);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
@@ -294,18 +298,27 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   );
 
   useEffect(() => {
+    let recheck: number | undefined;
+    let tries = 0;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
+        setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
+        setGnomeHold(info?.gnomeHold ?? null);
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
+        }
+        // GNOME's portal check runs at launch; ask again until it has ended.
+        if (info?.gnomeHold?.probed === false && tries++ < 20) {
+          recheck = window.setTimeout(checkHotkeyMode, 500);
         }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
     };
     checkHotkeyMode();
+    return () => window.clearTimeout(recheck);
   }, [setActivationMode]);
 
   useEffect(() => {
@@ -617,6 +630,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     // Last, once the keys are saved: a failed save must leave setup open, or
     // the next launch skips it with the keys never written.
     localStorage.setItem("onboardingCompleted", "true");
+    // GNOME Wayland: the hotkey step said GNOME asks when setup ends.
+    void window.electronAPI?.gnomeHoldAskAgain?.({ ifDeferred: true });
     return true;
   }, [
     hotkey,
@@ -1307,6 +1322,38 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                     onChange={setActivationMode}
                     variant="compact"
                   />
+                </div>
+              )}
+              {gnomeHold?.available && !gnomeHold.active && activationMode !== "tap" && (
+                <div
+                  className="px-4 pb-4 flex items-center justify-between gap-4"
+                  data-testid="onboarding-gnome-hold"
+                >
+                  <p className="text-xs text-muted-foreground/70">
+                    {gnomeHold.declined
+                      ? "GNOME's window was cancelled, so the key works as Tap for now."
+                      : gnomeHold.failed
+                        ? "GNOME didn't set up the hold shortcut, so the key works as Tap for now."
+                        : gnomeHold.asking
+                          ? "GNOME's Add Keyboard Shortcuts window is open. Choose Add there."
+                          : "GNOME asks once before it shows PrivateTranscribe the key held down. Its Add Keyboard Shortcuts window opens when you press Allow or finish setup. Choose Add there."}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={gnomeHoldAsking || gnomeHold.asking}
+                    onClick={async () => {
+                      setGnomeHoldAsking(true);
+                      try {
+                        const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                        if (state) setGnomeHold(state);
+                      } finally {
+                        setGnomeHoldAsking(false);
+                      }
+                    }}
+                  >
+                    {gnomeHold.declined ? "Ask again" : gnomeHold.failed ? "Try again" : "Allow"}
+                  </Button>
                 </div>
               )}
 

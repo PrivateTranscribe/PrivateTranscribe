@@ -12,7 +12,7 @@ const KEYBINDING_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys.custom-k
 // Valid pattern for GNOME shortcut format (e.g., "<Alt>r", "<Control><Shift>space")
 // Supports: letters/digits, function keys (F1-F24), navigation, and special keys
 const VALID_SHORTCUT_PATTERN =
-  /^(<(Control|Alt|Shift|Super)>)*(F([1-9]|1[0-9]|2[0-4])|[a-z0-9]|space|escape|tab|backspace|grave|pause|scroll_lock|insert|delete|home|end|page_up|page_down|up|down|left|right|return|print)$/i;
+  /^(<(Control|Alt|Shift|Super)>)*(F([1-9]|1[0-9]|2[0-4])|[a-z0-9]|space|escape|tab|backspace|grave|pause|scroll_lock|insert|delete|home|end|page_up|page_down|up|down|left|right|return|print|comma|period)$/i;
 
 // Map Electron key names to GNOME keysym names
 const ELECTRON_TO_GNOME_KEY_MAP = {
@@ -25,25 +25,42 @@ const ELECTRON_TO_GNOME_KEY_MAP = {
   arrowdown: "down",
   arrowleft: "left",
   arrowright: "right",
+  // Read Aloud's Linux playback keys are Ctrl+Alt+Comma and Period.
+  ",": "comma",
+  ".": "period",
 };
 
-let dbus = null;
+// DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER and _ALREADY_OWNER.
+const NAME_OWNED_REPLIES = new Set([1, 4]);
+const NAME_REQUEST_TIMEOUT_MS = 5000;
 
+// Loaded only here, on Linux, so the Windows start path never loads it. This
+// used to require dbus-next, which was never a dependency, so the service never
+// started and the GNOME shortcut's dbus-send reached nothing (#195).
 function getDBus() {
-  if (dbus) return dbus;
   try {
-    dbus = require("dbus-next");
-    return dbus;
+    return require("@homebridge/dbus-native");
   } catch (err) {
-    debugLogger.log("[GnomeShortcut] Failed to load dbus-next:", err.message);
+    debugLogger.log("[GnomeShortcut] Failed to load dbus-native:", err.message);
     return null;
   }
 }
 
+function runGsettings(args) {
+  return execFileSync("gsettings", args, { encoding: "utf-8", stdio: "pipe" });
+}
+
 class GnomeShortcutManager {
-  constructor() {
+  /**
+   * @param {object} [options]
+   * @param {(args: string[]) => string} [options.run] runs gsettings
+   */
+  constructor({ run = runGsettings } = {}) {
+    this.run = run;
     this.bus = null;
     this.callback = null;
+    /** Gets the id a custom shortcut from gnomeShortcutRegistry.js sends. */
+    this.onPress = null;
     this.isRegistered = false;
   }
 
@@ -60,55 +77,64 @@ class GnomeShortcutManager {
     return process.env.XDG_SESSION_TYPE === "wayland";
   }
 
-  async initDBusService(callback) {
+  async initDBusService(callback, { loadDbus = getDBus } = {}) {
     this.callback = callback;
 
-    const dbusModule = getDBus();
+    const dbusModule = loadDbus();
     if (!dbusModule) {
       return false;
     }
 
+    let bus = null;
     try {
-      this.bus = dbusModule.sessionBus();
-      await this.bus.requestName(DBUS_SERVICE_NAME, 0);
+      bus = dbusModule.sessionBus();
+      bus.connection.on("error", (err) => {
+        debugLogger.log("[GnomeShortcut] D-Bus connection error:", err.message);
+      });
+      const reply = await new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error("D-Bus name request timed out")),
+          NAME_REQUEST_TIMEOUT_MS
+        );
+        timer.unref?.();
+        bus.requestName(DBUS_SERVICE_NAME, 0, (err, result) => {
+          clearTimeout(timer);
+          if (err) reject(err);
+          else resolve(result);
+        });
+      });
+      if (!NAME_OWNED_REPLIES.has(reply)) {
+        throw new Error(`D-Bus name request returned ${reply}`);
+      }
 
-      const InterfaceClass = this._createInterfaceClass(dbusModule, callback);
-      const iface = new InterfaceClass();
-      this.bus.export(DBUS_OBJECT_PATH, iface);
+      bus.exportInterface(
+        {
+          Toggle: () => {
+            this.callback?.();
+          },
+          // Triggers only: the one argument is the id of a key the app bound
+          // itself (gnomeShortcutRegistry), never text, a path or a command.
+          // Anything else is ignored.
+          Press: (keyId) => {
+            if (typeof keyId !== "string" || !/^[a-z0-9-]{1,48}$/.test(keyId)) return;
+            this.onPress?.(keyId);
+          },
+        },
+        DBUS_OBJECT_PATH,
+        { name: DBUS_INTERFACE, methods: { Toggle: ["", ""], Press: ["s", ""] } }
+      );
 
+      this.bus = bus;
       debugLogger.log("[GnomeShortcut] D-Bus service initialized successfully");
       return true;
     } catch (err) {
       debugLogger.log("[GnomeShortcut] Failed to initialize D-Bus service:", err.message);
-      if (this.bus) {
-        this.bus.disconnect();
-        this.bus = null;
-      }
+      try {
+        bus?.connection.end();
+      } catch {}
+      this.bus = null;
       return false;
     }
-  }
-
-  _createInterfaceClass(dbusModule, callback) {
-    class PrivateTranscribeInterface extends dbusModule.interface.Interface {
-      constructor() {
-        super(DBUS_INTERFACE);
-        this._callback = callback;
-      }
-
-      Toggle() {
-        if (this._callback) {
-          this._callback();
-        }
-      }
-    }
-
-    PrivateTranscribeInterface.configureMembers({
-      methods: {
-        Toggle: { inSignature: "", outSignature: "" },
-      },
-    });
-
-    return PrivateTranscribeInterface;
   }
 
   static isValidShortcut(shortcut) {
@@ -135,35 +161,24 @@ class GnomeShortcutManager {
 
       const command = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.Toggle`;
 
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name", "PrivateTranscribe Toggle"],
-        { stdio: "pipe" }
-      );
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut],
-        { stdio: "pipe" }
-      );
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command", command],
-        { stdio: "pipe" }
-      );
+      this.run([
+        "set",
+        `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`,
+        "name",
+        "PrivateTranscribe Toggle",
+      ]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command", command]);
 
       if (!alreadyRegistered) {
         const newBindings = [...existing, KEYBINDING_PATH];
         const bindingsStr = "['" + newBindings.join("', '") + "']";
-        execFileSync(
-          "gsettings",
-          [
-            "set",
-            "org.gnome.settings-daemon.plugins.media-keys",
-            "custom-keybindings",
-            bindingsStr,
-          ],
-          { stdio: "pipe" }
-        );
+        this.run([
+          "set",
+          "org.gnome.settings-daemon.plugins.media-keys",
+          "custom-keybindings",
+          bindingsStr,
+        ]);
       }
 
       this.isRegistered = true;
@@ -186,11 +201,7 @@ class GnomeShortcutManager {
     }
 
     try {
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut],
-        { stdio: "pipe" }
-      );
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut]);
       debugLogger.log(`[GnomeShortcut] Keybinding updated to "${shortcut}"`);
       return true;
     } catch (err) {
@@ -199,40 +210,29 @@ class GnomeShortcutManager {
     }
   }
 
+  /** Whether GNOME's list holds this app's dictation entry, from any run. */
+  hasKeybinding() {
+    return this.getExistingKeybindings().includes(KEYBINDING_PATH);
+  }
+
   async unregisterKeybinding() {
     try {
       const existing = this.getExistingKeybindings();
-      const filtered = existing.filter((p) => p !== KEYBINDING_PATH);
-
-      if (filtered.length === 0) {
-        execFileSync(
-          "gsettings",
-          ["set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", "[]"],
-          { stdio: "pipe" }
-        );
-      } else {
-        const bindingsStr = "['" + filtered.join("', '") + "']";
-        execFileSync(
-          "gsettings",
-          [
-            "set",
-            "org.gnome.settings-daemon.plugins.media-keys",
-            "custom-keybindings",
-            bindingsStr,
-          ],
-          { stdio: "pipe" }
-        );
+      // Only our own entry leaves the list; the user's shortcuts stay.
+      if (existing.includes(KEYBINDING_PATH)) {
+        const filtered = existing.filter((p) => p !== KEYBINDING_PATH);
+        const bindingsStr = filtered.length ? "['" + filtered.join("', '") + "']" : "[]";
+        this.run([
+          "set",
+          "org.gnome.settings-daemon.plugins.media-keys",
+          "custom-keybindings",
+          bindingsStr,
+        ]);
       }
 
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name"], {
-        stdio: "pipe",
-      });
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding"], {
-        stdio: "pipe",
-      });
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command"], {
-        stdio: "pipe",
-      });
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name"]);
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding"]);
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command"]);
 
       this.isRegistered = false;
       debugLogger.log("[GnomeShortcut] Keybinding unregistered successfully");
@@ -243,27 +243,24 @@ class GnomeShortcutManager {
     }
   }
 
+  /**
+   * GNOME's list of custom shortcuts. Throws when it can't be read, so a
+   * register or unregister never writes a list that has lost the user's own
+   * shortcuts.
+   */
   getExistingKeybindings() {
-    try {
-      const output = execFileSync(
-        "gsettings",
-        ["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"],
-        { encoding: "utf-8" }
-      );
-      const match = output.match(/\[([^\]]*)\]/);
-      if (!match) return [];
-
-      const content = match[1];
-      if (!content.trim()) return [];
-
-      return content
-        .split(",")
-        .map((s) => s.trim().replace(/'/g, ""))
-        .filter(Boolean);
-    } catch (err) {
-      debugLogger.log("[GnomeShortcut] Failed to read existing keybindings:", err.message);
-      return [];
-    }
+    const output = this.run([
+      "get",
+      "org.gnome.settings-daemon.plugins.media-keys",
+      "custom-keybindings",
+    ]);
+    // "@as []" when empty, "['/a/', '/b/']" otherwise.
+    const match = String(output).match(/\[([^\]]*)\]/);
+    if (!match) throw new Error(`Unexpected custom-keybindings value: ${String(output).trim()}`);
+    return match[1]
+      .split(",")
+      .map((s) => s.trim().replace(/'/g, ""))
+      .filter(Boolean);
   }
 
   static convertToGnomeFormat(hotkey) {
@@ -309,7 +306,9 @@ class GnomeShortcutManager {
 
   close() {
     if (this.bus) {
-      this.bus.disconnect();
+      try {
+        this.bus.connection.end();
+      } catch {}
       this.bus = null;
     }
   }

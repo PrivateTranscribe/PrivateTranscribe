@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const register = vi.fn(() => true);
 const unregister = vi.fn();
@@ -131,6 +132,101 @@ describe("HotkeyManager Windows native routing", () => {
     await manager.setSessionHotkeyEnabled(true);
     expect(manager.isSessionHotkeyEnabled()).toBe(true);
   });
+});
+
+describe("HotkeyManager GNOME hold state", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("reports no check to wait for off GNOME, so Settings asks once", async () => {
+    const mod = await loadHotkeyManager("win32");
+    const HotkeyManager = mod.default ?? mod;
+    expect(new HotkeyManager().getGnomeHoldState()).toEqual({
+      probed: true,
+      available: false,
+      active: false,
+    });
+  });
+
+  it("waits for GNOME's check on GNOME Wayland until the setup has ended", async () => {
+    vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+    vi.stubEnv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    expect(manager.getGnomeHoldState().probed).toBe(false);
+    manager.gnomeCheckDone = true;
+    expect(manager.getGnomeHoldState().probed).toBe(true);
+  });
+
+  it("hands a held key the screen lock interrupted to the lock handler, not the gesture", async () => {
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    const gesture = { keyDown: vi.fn(), keyUp: vi.fn() };
+    const onLock = vi.fn();
+    manager.setGnomeHoldHandler(gesture);
+    manager.setGnomeLockHandler(onLock);
+    manager._handleGnomeHoldKey("down");
+    manager._handleGnomeHoldKey("locked");
+    expect(onLock).toHaveBeenCalledTimes(1);
+    expect(gesture.keyUp).not.toHaveBeenCalled();
+  });
+
+  it("leaves a mode change to the start-up bind until the saved key is read", async () => {
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    const updateKeybinding = vi.fn(async () => true);
+    manager.useGnome = true;
+    manager.gnomeManager = { updateKeybinding };
+
+    // Still the default: binding it now would bind a key the user doesn't use.
+    expect(await manager.applyGnomeActivationMode()).toBe(false);
+    expect(updateKeybinding).not.toHaveBeenCalled();
+
+    manager.gnomeHotkeyRead = true;
+    manager.currentHotkey = "Control+Alt+J";
+    expect(await manager.applyGnomeActivationMode()).toBe(true);
+    expect(updateKeybinding).toHaveBeenCalledWith("<Control><Alt>j");
+  });
+});
+
+describe("HotkeyManager without the app's D-Bus service on GNOME", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["answers false", () => Promise.resolve(false)],
+    ["throws", () => Promise.reject(new Error("no session bus"))],
+  ])(
+    "moves the app's other keys to Electron's shortcuts when the service %s",
+    async (_label, init) => {
+      vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+      vi.stubEnv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+      const mod = await loadHotkeyManager("linux");
+      const HotkeyManager = mod.default ?? mod;
+      const requireHelper = createRequire(import.meta.url);
+      const { GnomeWaylandDictationKey: DictationKey } = requireHelper(
+        "../../../src/helpers/gnomeWaylandDictationKey.js"
+      );
+      const { getGnomeShortcutRegistry } = requireHelper(
+        "../../../src/helpers/gnomeShortcutRegistry.js"
+      );
+      vi.spyOn(DictationKey.prototype, "initDBusService").mockImplementation(init);
+      const fallBackTo = vi
+        .spyOn(getGnomeShortcutRegistry(), "fallBackTo")
+        .mockImplementation(() => {});
+
+      expect(await new HotkeyManager().initializeGnomeShortcuts(vi.fn())).toBe(false);
+      expect(fallBackTo).toHaveBeenCalledTimes(1);
+      // The argument is Electron's globalShortcut, which the electron mock can't
+    // reach inside a CommonJS helper; the registry's own test covers the move.
+    }
+  );
 });
 
 describe("TrayManager hotkey toggle", () => {

@@ -1,3 +1,17 @@
+/** GNOME Wayland's hold shortcut: whether the portal can bind it, and why not. */
+export type GnomeHoldState = {
+  /** False until the portal check ends; until then "not available" isn't known. */
+  probed?: boolean;
+  available: boolean;
+  active: boolean;
+  declined?: boolean;
+  deferred?: boolean;
+  /** GNOME's bind failed or the shortcut was lost; the key taps until asked again. */
+  failed?: boolean;
+  /** GNOME's Add Keyboard Shortcuts window is open now. */
+  asking?: boolean;
+};
+
 export type LocalTranscriptionProvider = "whisper" | "nvidia";
 
 export type {
@@ -1090,7 +1104,10 @@ declare global {
         enabled: boolean,
         newHotkey?: string | null
       ) => Promise<{ success: boolean }>;
-      getHotkeyModeInfo?: () => Promise<{ isUsingGnome: boolean }>;
+      getHotkeyModeInfo?: () => Promise<{
+        isUsingGnome: boolean;
+        gnomeHold?: GnomeHoldState;
+      }>;
 
       // Voice-call mute - holds a voice app's push-to-mute key while dictating
       voiceMuteStart?: (options: {
@@ -1181,6 +1198,8 @@ declare global {
 
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push" | "tapHold") => void;
+      gnomeHoldAskAgain?: (options?: { ifDeferred?: boolean }) => Promise<GnomeHoldState>;
+      gnomeKeyOwner?: (accelerator: string) => Promise<string | null>;
       notifyHotkeyChanged?: (hotkey: string) => void;
       notifyTranscriptionSettingsChanged?: (settings: TranscriptionSettingsBroadcast) => void;
       onTranscriptionSettingsChanged?: (

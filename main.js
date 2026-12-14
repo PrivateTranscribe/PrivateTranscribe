@@ -143,6 +143,7 @@ const ActivationGestureController = require("./src/helpers/activationGestureCont
 const {
   createWindowsHoldDictation,
   discardDictationOnLock,
+  discardHeldDictation,
 } = require("./src/helpers/windowsHoldDictation");
 const {
   normalizeActivationMode,
@@ -750,6 +751,10 @@ async function startApp() {
     }
   }
 
+  if (process.platform === "linux") {
+    setUpLinuxHoldModes();
+  }
+
   // Watch which voice apps are live on the microphone, so auto-mute only fires
   // when a call is actually happening. Only for someone who turned that on: the
   // helper polls the audio sessions every second, and its setting can only be
@@ -866,6 +871,36 @@ async function startApp() {
 
     globeKeyManager.start();
   }
+}
+
+/**
+ * GNOME on Wayland: in a hold mode the portal reports the dictation key going
+ * down and up, and the same gesture controller as on Windows turns that into a
+ * tap, a hold or both. Other Linux desktops keep the key in tap mode.
+ */
+function setUpLinuxHoldModes() {
+  const gestureController = new ActivationGestureController({
+    mode: "tap",
+    ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
+  });
+  hotkeyManager.setGnomeHoldHandler(gestureController);
+  // Electron reports no screen lock on Linux, and GNOME sends no key-up for a
+  // key held across one, so the portal client reports the lock itself.
+  hotkeyManager.setGnomeLockHandler(() =>
+    discardHeldDictation({ gestureController, windowManager, logger: debugLogger })
+  );
+  windowManager
+    .getActivationMode()
+    .then((mode) => gestureController.setMode(mode))
+    .catch(() => {});
+
+  ipcMain.on("activation-mode-changed", async (_event, mode) => {
+    const activationMode = normalizeActivationMode(mode);
+    windowManager.setActivationMode(activationMode);
+    hotkeyManager.setActivationMode(activationMode);
+    gestureController.setMode(activationMode);
+    await hotkeyManager.applyGnomeActivationMode();
+  });
 }
 
 /**

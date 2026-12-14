@@ -2,11 +2,15 @@ const { globalShortcut } = require("electron");
 const debugLogger = require("./debugLogger");
 const { markLaunchStage } = require("./launchTiming");
 const GnomeShortcutManager = require("./gnomeShortcut");
+const { GnomeWaylandDictationKey } = require("./gnomeWaylandDictationKey");
+const { getGnomeShortcutRegistry, usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
 
 // GNOME on Wayland still waits this long after the window loads before it reads
 // the saved key from the page. No release builds or tests that path, so it keeps
 // the delay it was written with.
 const GNOME_HOTKEY_REGISTRATION_DELAY_MS = 1000;
+// The dictation key a new install starts with, outside macOS.
+const DEFAULT_DICTATION_HOTKEY = "CommandOrControl+Space";
 
 // Suggested alternative hotkeys when registration fails
 const SUGGESTED_HOTKEYS = {
@@ -271,6 +275,8 @@ class HotkeyManager {
     this.useGnome = false;
     this.hotkeyCallback = null;
     this.activationMode = "tap";
+    /** Turns the portal's key down and up into a tap or a hold (main.js). */
+    this.gnomeHoldHandler = null;
     this.windowsNativeListenerActive = false;
     this.sessionHotkeyEnabled = true;
     /** The app's EnvironmentManager, which persists DICTATION_KEY. */
@@ -283,7 +289,67 @@ class HotkeyManager {
 
   setActivationMode(mode) {
     this.activationMode = normalizeActivationMode(mode);
+    this.gnomeManager?.setWantsHold?.(this.activationMode !== "tap");
     debugLogger.log(`[HotkeyManager] Activation mode set to: ${this.activationMode}`);
+  }
+
+  setGnomeHoldHandler(handler) {
+    this.gnomeHoldHandler = handler;
+  }
+
+  /** GNOME locked the screen while the held key was down. */
+  setGnomeLockHandler(handler) {
+    this.gnomeLockHandler = handler;
+  }
+
+  // GNOME on Wayland, in a hold mode: the portal reports the key going down
+  // and up. A key-up always goes through, so a press that started before the
+  // key was paused cannot leave a hold running.
+  _handleGnomeHoldKey(phase) {
+    const handler = this.gnomeHoldHandler;
+    if (phase === "locked") {
+      this.gnomeLockHandler?.();
+      return;
+    }
+    if (phase === "up") {
+      handler?.keyUp();
+      return;
+    }
+    if (this.isListeningMode || !this.sessionHotkeyEnabled) return;
+    if (handler) handler.keyDown();
+    else this.hotkeyCallback?.();
+  }
+
+  /** Bind the GNOME Wayland key again after the activation mode changed. */
+  async applyGnomeActivationMode() {
+    if (!this.useGnome || !this.gnomeManager) return false;
+    // Until the saved key is read, the start-up bind applies the mode itself.
+    if (!this.gnomeHotkeyRead) return false;
+    if (!this.sessionHotkeyEnabled || this.isListeningMode) return false;
+    const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(this.currentHotkey);
+    return this.gnomeManager.updateKeybinding(gnomeHotkey);
+  }
+
+  /** Show GNOME's hold dialog again, after a decline or from setup. */
+  async askGnomeHoldAgain() {
+    if (!this.useGnome || !this.gnomeManager?.askAgain) return false;
+    if (!this.sessionHotkeyEnabled || this.isListeningMode) return false;
+    return this.gnomeManager.askAgain();
+  }
+
+  /** Whether the GNOME Wayland key can report a hold, and does now. */
+  getGnomeHoldState() {
+    if (!this.useGnome || !this.gnomeManager?.getHoldState) {
+      // Only GNOME on Wayland has a check to wait for, and only until
+      // initializeGnomeShortcuts has ended.
+      const pending =
+        process.platform === "linux" &&
+        GnomeShortcutManager.isWayland() &&
+        GnomeShortcutManager.isGnome() &&
+        !this.gnomeCheckDone;
+      return { probed: !pending, available: false, active: false };
+    }
+    return this.gnomeManager.getHoldState();
   }
 
   setWindowsNativeListenerActive(active) {
@@ -594,22 +660,51 @@ class HotkeyManager {
 
     if (GnomeShortcutManager.isGnome()) {
       try {
-        this.gnomeManager = new GnomeShortcutManager();
+        this.gnomeManager = new GnomeWaylandDictationKey({
+          onKey: (phase) => this._handleGnomeHoldKey(phase),
+        });
+        this.gnomeManager.setWantsHold(this.activationMode !== "tap");
+        // GNOME's hold window waits until the saved setup state is read: a
+        // mode change can bind the key before registerGnomeHotkey runs.
+        this.gnomeManager.setHoldDeferred(true);
+        this.gnomeManager.setPressHandler((keyId) => getGnomeShortcutRegistry().dispatch(keyId));
 
-        const dbusOk = await this.gnomeManager.initDBusService(callback);
+        // GNOME runs the custom shortcut once per press, so the press skips the
+        // X11 repeat guard that Electron's own shortcuts need (#194).
+        const dbusOk = await this.gnomeManager.initDBusService(() => callback({ source: "gnome" }));
         if (dbusOk) {
           this.useGnome = true;
           this.hotkeyCallback = callback;
+          // The portal check can take a few timeouts on a GNOME without the
+          // portal, so startup doesn't wait for it; Settings shows it pending.
+          this.gnomeManager.probeHold().catch((err) => {
+            debugLogger.log("[HotkeyManager] GNOME shortcuts portal check failed:", err.message);
+          });
           return true;
         }
+        this._fallBackFromGnomeShortcuts();
       } catch (err) {
         debugLogger.log("[HotkeyManager] GNOME shortcut init failed:", err.message);
         this.gnomeManager = null;
         this.useGnome = false;
+        this._fallBackFromGnomeShortcuts();
+      } finally {
+        this.gnomeCheckDone = true;
       }
     }
 
     return false;
+  }
+
+  /**
+   * Without the app's D-Bus service a GNOME custom shortcut runs a dbus-send
+   * nobody answers, so Read Aloud's keys move to Electron's own shortcuts,
+   * which under XWayland fire while the app has focus.
+   */
+  _fallBackFromGnomeShortcuts() {
+    if (!usesGnomeShortcuts()) return;
+    debugLogger.log("[HotkeyManager] No D-Bus service: app keys use Electron's shortcuts");
+    getGnomeShortcutRegistry().fallBackTo(globalShortcut);
   }
 
   async initializeHotkey(mainWindow, callback) {
@@ -620,7 +715,13 @@ class HotkeyManager {
     this.mainWindow = mainWindow;
     this.hotkeyCallback = callback;
 
-    if (process.platform === "linux" && GnomeShortcutManager.isWayland()) {
+    // A test run takes no key from the desktop, so it skips GNOME's shortcuts
+    // and the portal's dialog as well.
+    if (
+      process.platform === "linux" &&
+      GnomeShortcutManager.isWayland() &&
+      !this.areGlobalShortcutsDisabled()
+    ) {
       const gnomeOk = await this.initializeGnomeShortcuts(callback);
 
       if (gnomeOk) {
@@ -629,17 +730,33 @@ class HotkeyManager {
             const savedHotkey = await mainWindow.webContents.executeJavaScript(`
               localStorage.getItem("dictationKey") || ""
             `);
-            const hotkey = savedHotkey && savedHotkey.trim() !== "" ? savedHotkey : "Alt+R";
+            // The same default as every other platform's path and the setup
+            // screens. This said Alt+R, so a new user on GNOME Wayland was
+            // shown Ctrl+Space while only Alt+R worked (#195).
+            const hotkey =
+              savedHotkey && savedHotkey.trim() !== "" ? savedHotkey : DEFAULT_DICTATION_HOTKEY;
             const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
+            // GNOME's dialog waits until setup has said it is coming.
+            const onboarded = await mainWindow.webContents.executeJavaScript(
+              `localStorage.getItem("onboardingCompleted") === "true"`
+            );
+            this.gnomeManager.setHoldDeferred?.(!onboarded);
+            // Read here rather than waiting for main.js, so a saved hold mode
+            // binds through the portal on the first try.
+            this.setActivationMode(
+              await mainWindow.webContents.executeJavaScript(
+                `localStorage.getItem("activationMode") || "tap"`
+              )
+            );
 
-            if (!this.sessionHotkeyEnabled) {
-              this.currentHotkey = hotkey;
-              return;
-            }
+            // Known before the bind, which can wait on GNOME's window: a mode
+            // change meanwhile binds this key, not the default.
+            this.currentHotkey = hotkey;
+            this.gnomeHotkeyRead = true;
+            if (!this.sessionHotkeyEnabled) return;
 
             const success = await this.gnomeManager.registerKeybinding(gnomeHotkey);
             if (success) {
-              this.currentHotkey = hotkey;
               debugLogger.log(`[HotkeyManager] GNOME hotkey "${hotkey}" registered successfully`);
             } else {
               debugLogger.log("[HotkeyManager] GNOME keybinding failed, falling back to X11");
@@ -714,7 +831,7 @@ class HotkeyManager {
         this.notifyHotkeyFailure(savedHotkey, result);
       }
 
-      const defaultHotkey = process.platform === "darwin" ? "GLOBE" : "CommandOrControl+Space";
+      const defaultHotkey = process.platform === "darwin" ? "GLOBE" : DEFAULT_DICTATION_HOTKEY;
 
       if (defaultHotkey === "GLOBE") {
         this.currentHotkey = "GLOBE";
@@ -893,6 +1010,7 @@ class HotkeyManager {
       this.gnomeManager = null;
       this.useGnome = false;
     }
+    if (usesGnomeShortcuts()) getGnomeShortcutRegistry().unregisterAll();
     globalShortcut.unregisterAll();
   }
 

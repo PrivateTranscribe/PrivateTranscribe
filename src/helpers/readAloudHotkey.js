@@ -32,9 +32,12 @@ const isDiagFlagEnabled = (name) => {
 class ReadAloudHotkey {
   /**
    * @param {() => Promise<unknown>|unknown} onTrigger Runs on every press.
+   * @param {{ shortcuts?: object }} [deps] globalShortcut, or on GNOME Wayland
+   *   the custom-shortcut registry with the same methods
    */
-  constructor(onTrigger) {
+  constructor(onTrigger, { shortcuts = globalShortcut } = {}) {
     this.onTrigger = onTrigger;
+    this.shortcuts = shortcuts;
     /** The accelerator currently held with the OS, or null. */
     this.registered = null;
     /** Last requested configuration, so reapply() has something to restore. */
@@ -60,14 +63,14 @@ class ReadAloudHotkey {
       return { registered: false, hotkey: accelerator, reason: "diagnostic-flag" };
     }
 
-    if (this.registered === accelerator && globalShortcut.isRegistered(accelerator)) {
+    if (this.registered === accelerator && this.shortcuts.isRegistered(accelerator)) {
       return { registered: true, hotkey: accelerator };
     }
 
     this.unregister();
 
     try {
-      const ok = globalShortcut.register(accelerator, () => {
+      const ok = this.shortcuts.register(accelerator, () => {
         Promise.resolve()
           .then(() => this.onTrigger?.())
           .catch((error) => {
@@ -92,7 +95,7 @@ class ReadAloudHotkey {
   /** Re-run the last apply(), for after something called unregisterAll(). */
   reapply() {
     const { enabled, hotkey } = this.lastRequest;
-    if (enabled && this.registered === hotkey && globalShortcut.isRegistered(hotkey)) {
+    if (enabled && this.registered === hotkey && this.shortcuts.isRegistered(hotkey)) {
       return { registered: true, hotkey };
     }
     // The OS no longer holds it, whatever this object believed.
@@ -103,7 +106,7 @@ class ReadAloudHotkey {
   unregister() {
     if (!this.registered) return;
     try {
-      globalShortcut.unregister(this.registered);
+      this.shortcuts.unregister(this.registered);
     } catch {
       // Already gone, or the app is shutting down.
     }
