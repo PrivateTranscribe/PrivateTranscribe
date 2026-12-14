@@ -105,6 +105,43 @@ describe("the key store and the desktop keyring", () => {
     expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-plain");
   });
 
+  it("never writes a key in clear text while the keyring window is open", async () => {
+    let answer: (available: boolean) => void = () => {};
+    const slowKeyring = runtime();
+    slowKeyring.safeStorage.isAsyncEncryptionAvailable = () =>
+      new Promise<boolean>((resolve) => {
+        checks += 1;
+        answer = resolve;
+      });
+    const manager = new EnvironmentManager(slowKeyring);
+    await manager.ready;
+
+    const save = manager.saveOpenAIKey("sk-test-only-while-asking");
+    await new Promise((r) => setTimeout(r, 10));
+    // A settings save lands while GNOME's window waits for the user.
+    await manager.saveAllKeysToEnvFile();
+    expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-while-asking");
+
+    answer(true);
+    expect(await save).toEqual({ success: true });
+    expect(fs.readFileSync(storePath(), "utf8")).toContain("sk-test-only-while-asking");
+    expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-while-asking");
+  });
+
+  it("keeps the key in the plain file when the user cancels the keyring window", async () => {
+    const noKeyring = runtime();
+    noKeyring.safeStorage.isAsyncEncryptionAvailable = async () => {
+      checks += 1;
+      return false;
+    };
+    const manager = new EnvironmentManager(noKeyring);
+    await manager.ready;
+
+    expect(await manager.saveOpenAIKey("sk-test-only-no-keyring")).toEqual({ success: true });
+    expect(fs.existsSync(storePath())).toBe(false);
+    expect(fs.readFileSync(plainPath(), "utf8")).toContain("sk-test-only-no-keyring");
+  });
+
   it("keeps asking at start on Windows, where no window opens for it", async () => {
     setPlatform("win32");
     const manager = new EnvironmentManager(runtime());

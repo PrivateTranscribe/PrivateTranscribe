@@ -55,6 +55,8 @@ class EnvironmentManager {
     this._encryptionAvailable = false;
     /** The one encryption check, started at boot or at the first key save. */
     this._encryptionCheck = null;
+    /** True once that check has answered. */
+    this._encryptionChecked = false;
     /** The keys saved in the app, by SECRET_ENV_KEYS name. */
     this._secrets = new Map();
     /** keys.enc writes, one at a time, each with the keys as they are then. */
@@ -166,6 +168,7 @@ class EnvironmentManager {
           console.warn("Could not check whether encryption is available:", err.message);
           this._encryptionAvailable = false;
         }
+        this._encryptionChecked = true;
       })();
     }
     return this._encryptionCheck;
@@ -319,8 +322,9 @@ class EnvironmentManager {
     }
 
     // Fallback: if encryption is unavailable, include secrets in the plain file
-    // so that API keys survive restarts even without OS-keychain support.
-    if (!this._encryptionAvailable) {
+    // so that API keys survive restarts even without OS-keychain support. Only
+    // a finished check says so; one not yet answered never writes a key here.
+    if (this._encryptionChecked && !this._encryptionAvailable) {
       for (const key of SECRET_ENV_KEYS) {
         const value = this._secrets.get(key);
         if (value) lines.push(`${key}=${sanitizeEnvValue(value)}`);
@@ -392,13 +396,12 @@ class EnvironmentManager {
       process.env[envVarName] = key;
       return { success: true };
     }
+    // The keyring was left alone at start because no key existed. It is asked
+    // before the key enters memory, so nothing written while GNOME's window is
+    // open can hold the key. A cleared key leaves nothing to write.
+    if (!this._encryptionCheck && (key || this._hasSavedKey())) await this._checkEncryption();
     this._secrets.set(envVarName, key);
-    if (!this._encryptionCheck) {
-      // The keyring was left alone at start because no key existed. A cleared
-      // key leaves nothing to write, so it still is not asked.
-      if (!this._hasSavedKey()) return { success: true };
-      await this._checkEncryption();
-    }
+    if (!this._encryptionChecked) return { success: true };
     // Without encryption the plain file is the store.
     const saved = this._encryptionAvailable
       ? await this._persistEncryptedStore()
