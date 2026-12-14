@@ -217,6 +217,8 @@ class GnomeWaylandDictationKey {
     const id = shortcutIdFor(this.shortcut);
     this.declined.delete(id);
     this.failed.delete(id);
+    // GNOME may have dropped it since: only its own record says it still has it.
+    this.allowed.delete(id);
     return this._bind(this.shortcut);
   }
 
@@ -333,6 +335,10 @@ class GnomeWaylandDictationKey {
       this.failed.add(id);
       return this._tapOn(shortcut);
     }
+    // The key taps while the window waits. An unbind or a newer bind that
+    // came meanwhile wins, before any window opens.
+    await this._tapOn(shortcut);
+    if (token !== this.token) return true;
     return { settled: this._ask(shortcut, id) };
   }
 
@@ -377,9 +383,8 @@ class GnomeWaylandDictationKey {
    */
   _ask(shortcut, id) {
     const window = { id, settled: null };
+    this.window = window;
     window.settled = (async () => {
-      await this._tapOn(shortcut);
-      this.window = window;
       let outcome;
       try {
         outcome = await this._portalBind(shortcut, id);
@@ -437,7 +442,12 @@ class GnomeWaylandDictationKey {
     const id = this.holdId;
     this.holdActive = false;
     this.holdId = null;
-    if (id) this.failed.add(id);
+    if (id) {
+      this.failed.add(id);
+      // Removed in GNOME's Settings, it is no longer allowed: binding it as
+      // allowed would open GNOME's window inside the bind queue.
+      this.allowed.delete(id);
+    }
     this.logger.warn(`[GnomeWaylandKey] Hold shortcut lost (${reason}), back to tap`);
     const token = this.token;
     this._queued(async () => {

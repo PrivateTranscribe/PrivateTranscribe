@@ -522,4 +522,58 @@ describe("GnomeWaylandDictationKey", () => {
     await key.askAgain();
     expect(key.getHoldState()).toMatchObject({ active: true, failed: false });
   });
+
+  it("opens no window for a key unbound before the window could open", async () => {
+    const { key, steps, tap } = keyWithWindow();
+    // gsettings takes a moment, and the field's unbind arrives during it.
+    const register = tap.registerKeybinding.bind(tap);
+    let unbind: Promise<unknown> | undefined;
+    tap.registerKeybinding = async (shortcut: string) => {
+      unbind ??= key.unregisterKeybinding();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return register(shortcut);
+    };
+    key.setWantsHold(true);
+    const bind = key.registerKeybinding("<Control>space");
+    await Promise.all([bind, unbind]);
+    expect(steps.filter((step) => step.startsWith("portal:bind"))).toEqual([]);
+    expect(key.getHoldState()).toMatchObject({ asking: false });
+  });
+
+  it("asks through GNOME's window again after GNOME dropped a key it had allowed", async () => {
+    const steps: string[] = [];
+    const approved: string[] = [];
+    const tap = fakeTap(steps);
+    const { portal, answer, windows } = windowPortal(steps, approved);
+    let lose: (reason: string) => void = () => {};
+    const key = new GnomeWaylandDictationKey({
+      tap,
+      declined: fakeDeclined(),
+      logger: silent,
+      isApproved: async (id: string) => approved.includes(id),
+      releaseWaitMs: 0,
+      createPortal: (onLost: (reason: string) => void) => {
+        lose = onLost;
+        return portal;
+      },
+    });
+    key.setWantsHold(true);
+    answer("add");
+    await key.registerKeybinding("<Control>space");
+    expect(key.getHoldState()).toMatchObject({ active: true });
+
+    // The user removes the shortcut in GNOME's Settings.
+    approved.length = 0;
+    lose("the portal closed the session");
+    await settle();
+    steps.length = 0;
+    await key.askAgain();
+    // The key taps while GNOME asks, rather than waiting on the window untapped.
+    expect(steps.slice(0, 2)).toEqual([
+      "tap:update <Control>space",
+      "portal:bind CTRL+space as dictation-control-space",
+    ]);
+    expect(windows()).toBe(2);
+    expect(key.getHoldState()).toMatchObject({ active: true });
+  });
 });
