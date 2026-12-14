@@ -34,8 +34,8 @@ const WATCHED_NAMES = new Set([PORTAL_SERVICE, "org.freedesktop.impl.portal.desk
 const SCREENSAVER_PATH = "/org/gnome/ScreenSaver";
 const SCREENSAVER_INTERFACE = "org.gnome.ScreenSaver";
 const SCREEN_LOCK_MATCH = `type='signal',interface='${SCREENSAVER_INTERFACE}',member='ActiveChanged'`;
-const NAME_OWNER_MATCH =
-  "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
+const nameOwnerMatch = (name) =>
+  `type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${name}'`;
 // CreateSession answers at once. BindShortcuts can show GNOME's window, so
 // it has no timeout: see _closeSession.
 const PORTAL_REQUEST_TIMEOUT_MS = 120000;
@@ -393,7 +393,7 @@ class LinuxGlobalShortcutsPortal {
       this._handleLost(`${name} stopped`);
     });
     try {
-      await this._addMatch(NAME_OWNER_MATCH);
+      await Promise.all([...WATCHED_NAMES].map((name) => this._addMatch(nameOwnerMatch(name))));
     } catch (err) {
       this.logger.log("[GlobalShortcutsPortal] Could not watch the portal:", err.message);
     }
