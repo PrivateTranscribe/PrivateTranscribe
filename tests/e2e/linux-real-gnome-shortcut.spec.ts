@@ -55,7 +55,7 @@ const customKeybindings = () =>
     { encoding: "utf8" }
   ).trim();
 
-type Sent = { channel: string; at: number };
+type Sent = { channel: string; at: number; op?: unknown };
 
 /**
  * Note each message the main process sends a window, with its time. A later
@@ -64,7 +64,7 @@ type Sent = { channel: string; at: number };
 async function recordSends(app: ElectronApplication): Promise<() => Promise<Sent[]>> {
   await app.evaluate(({ BrowserWindow, app: electronApp }) => {
     const g = globalThis as unknown as {
-      __ptSent?: Array<{ channel: string; at: number }>;
+      __ptSent?: Array<{ channel: string; at: number; op?: unknown }>;
       __ptSendsWatched?: boolean;
     };
     g.__ptSent = [];
@@ -74,7 +74,7 @@ async function recordSends(app: ElectronApplication): Promise<() => Promise<Sent
       const contents = win.webContents;
       const original = contents.send.bind(contents);
       contents.send = (channel: string, ...args: unknown[]) => {
-        g.__ptSent!.push({ channel, at: Date.now() });
+        g.__ptSent!.push({ channel, at: Date.now(), op: (args[0] as { op?: unknown })?.op });
         return original(channel, ...args);
       };
     };
@@ -383,6 +383,68 @@ const screenLocked = () =>
     ],
     { encoding: "utf8" }
   ).includes("true");
+
+test("a key GNOME dropped for another asks again, and taps meanwhile (A, B, back to A)", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(180_000);
+  forgetGnomeApprovals();
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Alt+U");
+  });
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+  // GNOME keeps one approved list per app: approving B replaces A. A bind
+  // that opens GNOME's window settles once the window is answered.
+  const switchTo = (key: string) => panel.evaluate((k) => window.electronAPI.updateHotkey(k), key);
+  await answerGnomeWindow("add");
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+
+  const toKeyB = switchTo("CommandOrControl+Alt+J");
+  await answerGnomeWindow("add");
+  await toKeyB;
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+
+  const backToA = switchTo("CommandOrControl+Alt+U");
+  await expect.poll(portalRequestPending, { timeout: 15_000 }).toBe(true);
+  expect(await holdState()).toMatchObject({ active: false, asking: true });
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  // The key taps while GNOME's window waits.
+  pressKeys("tap", "ctrl+alt+u");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["toggle-dictation"]);
+  await pause(1_500);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["toggle-dictation", "toggle-dictation"]);
+  await pause(3_000);
+
+  await answerGnomeWindow("add");
+  await backToA;
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  await pause(3_000);
+  const held = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+alt+u");
+  await expect
+    .poll(
+      async () =>
+        (await held())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
+});
 
 test("a held key the screen lock interrupts is discarded, and the next press works", async ({
   userDataDir,
@@ -763,5 +825,46 @@ test.describe("the Read Aloud key", () => {
         { timeout: 15_000 }
       )
       .toHaveLength(1);
+  });
+
+  test("the playback keys skip back and forward through GNOME custom shortcuts", async ({
+    userDataDir,
+    controlPanel,
+    relaunchElectronApp,
+  }) => {
+    await controlPanel.evaluate(() => {
+      localStorage.setItem("readAloudEnabled", "true");
+      localStorage.setItem("activationMode", "tap");
+    });
+    shareGnomeSettings(userDataDir);
+    const { electronApp: app, overlayWindow } = await relaunchElectronApp();
+
+    // The overlay holds these keys only while a read is on screen.
+    await overlayWindow.evaluate(() =>
+      (window as unknown as { electronAPI: any }).electronAPI.readAloudSetPlaybackActive(true, {})
+    );
+    await expect
+      .poll(customKeybindings, { timeout: 15_000 })
+      .toContain("/PrivateTranscribe-key-ctrl-alt-period/");
+    expect(await customKeybindings()).toContain("/PrivateTranscribe-key-ctrl-alt-comma/");
+    const sends = await recordSends(app);
+
+    pressKeys("tap", "ctrl+alt+comma");
+    pressKeys("tap", "ctrl+alt+dot");
+    await expect
+      .poll(
+        async () =>
+          (await sends()).filter((m) => m.channel === "readaloud-control").map((m) => m.op),
+        { timeout: 10_000 }
+      )
+      .toEqual(["back", "forward"]);
+    // A GNOME binding on the same key would have taken the press instead.
+
+    await overlayWindow.evaluate(() =>
+      (window as unknown as { electronAPI: any }).electronAPI.readAloudSetPlaybackActive(false, {})
+    );
+    await expect
+      .poll(customKeybindings, { timeout: 15_000 })
+      .not.toContain("/PrivateTranscribe-key-ctrl-alt-period/");
   });
 });

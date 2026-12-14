@@ -74,4 +74,14 @@ describe("GNOME's custom shortcut list", () => {
     expect(await manager.registerKeybinding("<Control>space")).toBe(true);
     expect(gsettings.list()).toBe(`['${OURS}']`);
   });
+
+  it("binds Read Aloud's Linux playback keys, Ctrl+Alt+Comma and Period", () => {
+    for (const [accelerator, gnome] of [
+      ["Ctrl+Alt+,", "<Control><Alt>comma"],
+      ["Ctrl+Alt+.", "<Control><Alt>period"],
+    ]) {
+      expect(GnomeShortcutManager.convertToGnomeFormat(accelerator)).toBe(gnome);
+      expect(GnomeShortcutManager.isValidShortcut(gnome)).toBe(true);
+    }
+  });
 });

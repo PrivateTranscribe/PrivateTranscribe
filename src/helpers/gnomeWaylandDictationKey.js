@@ -171,7 +171,7 @@ class GnomeWaylandDictationKey {
     this.shortcut = null;
     /** False after unregisterKeybinding: no key is wanted until the next bind. */
     this.wanted = false;
-    /** Ids GNOME allowed in its window this run, wherever it keeps that. */
+    /** The id GNOME allowed last this run; it keeps one approved list per app. */
     this.allowed = new Set();
     /** Ids whose hold bind failed this run; they stay on tap until askAgain. */
     this.failed = new Set();
@@ -322,6 +322,9 @@ class GnomeWaylandDictationKey {
     }
 
     if (this.holdActive && this.holdId === id) return true;
+    // Another key held the hold binding: it goes, so the state never shows
+    // the old key active while the new one waits on GNOME.
+    if (this.holdActive) await this._releaseHold();
     // GNOME's window for this key is open. The key taps meanwhile, and the
     // window's own bind finishes the handover once it is answered.
     if (this.window?.id === id) return this._tapOn(shortcut);
@@ -348,14 +351,24 @@ class GnomeWaylandDictationKey {
    * it later doesn't hand the key over, so the custom shortcut goes first.
    */
   async _bindApproved(shortcut, id, token) {
-    if (this.tap.isRegistered) {
-      if (!(await this.tap.unregisterKeybinding())) {
-        this.logger.warn("[GnomeWaylandKey] The tap shortcut stayed, so the key stays on tap");
-        return true;
+    // Also an entry an earlier run left behind, such as after a crash: it
+    // would keep the key, and Hold would act as Tap while Settings said Hold.
+    let held = this.tap.isRegistered;
+    if (!held) {
+      try {
+        held = this.tap.hasKeybinding?.() ?? false;
+      } catch {
+        held = true;
       }
-      // GNOME takes a moment to let go of a removed shortcut's key.
-      await wait(this.releaseWaitMs);
     }
+    if (!(await this.tap.unregisterKeybinding())) {
+      // Settings offers Try again rather than waiting on GNOME.
+      this.failed.add(id);
+      this.logger.warn("[GnomeWaylandKey] The tap shortcut stayed, so the key stays on tap");
+      return true;
+    }
+    // GNOME takes a moment to let go of a removed shortcut's key.
+    if (held) await wait(this.releaseWaitMs);
     if (token !== this.token) return true;
     const outcome = await this._portalBind(shortcut, id);
     // An unregister or a lost session took over: the queued bind behind it
@@ -365,6 +378,7 @@ class GnomeWaylandDictationKey {
       this.holdActive = true;
       this.holdId = id;
       this.declined.delete(id);
+      this._allowOnly(id);
       return true;
     }
     if (outcome === REGISTRATION.DECLINED) this.declined.add(id);
@@ -393,7 +407,7 @@ class GnomeWaylandDictationKey {
       }
       if (outcome === REGISTRATION.DECLINED) this.declined.add(id);
       if (outcome === REGISTRATION.BOUND) {
-        this.allowed.add(id);
+        this._allowOnly(id);
         this.declined.delete(id);
       }
       if (outcome === REGISTRATION.FAILED) this.failed.add(id);
@@ -402,6 +416,13 @@ class GnomeWaylandDictationKey {
       return this._queued(() => this._apply(this.token, { mayAsk: false }));
     })();
     return window.settled;
+  }
+
+  // GNOME keeps one approved list per app, so allowing one key drops the one
+  // allowed before: after A, B, back to A, binding A as allowed would open
+  // GNOME's window inside the queue, with no timeout.
+  _allowOnly(id) {
+    this.allowed = new Set([id]);
   }
 
   _portalBind(shortcut, id) {

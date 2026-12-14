@@ -21,7 +21,12 @@
 
 const { globalShortcut } = require("electron");
 const debugLogger = require("./debugLogger");
-const DEFAULT_PLAYBACK_HOTKEYS = require("../config/readAloudPlaybackHotkeys.json");
+// GNOME switches workspaces with Ctrl+Alt+Left and Right, so Linux uses
+// Ctrl+Alt+Comma and Period (src/config/readAloudPlaybackDefaults.ts).
+const DEFAULT_PLAYBACK_HOTKEYS =
+  process.platform === "linux"
+    ? require("../config/readAloudPlaybackHotkeysLinux.json")
+    : require("../config/readAloudPlaybackHotkeys.json");
 
 /** Accelerator -> the op sent to the overlay when it fires. */
 const PLAYBACK_ACCELERATORS = Object.freeze(

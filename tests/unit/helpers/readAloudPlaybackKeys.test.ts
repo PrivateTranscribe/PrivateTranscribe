@@ -154,4 +154,23 @@ describe("ReadAloudPlaybackKeys", () => {
 
     expect(onControl.mock.calls.map((call) => call[0])).toEqual(["toggle", "back", "forward"]);
   });
+
+  it("uses Ctrl+Alt+Comma and Period on Linux, where GNOME switches workspaces with the arrows", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+    try {
+      vi.resetModules();
+      const ReadAloudPlaybackKeys = await loadPlaybackKeys();
+      const keys = new ReadAloudPlaybackKeys(vi.fn(), makeDeps());
+      keys.apply({ active: true });
+      expect(register.mock.calls.map(([accelerator]) => accelerator)).toEqual([
+        "Ctrl+Alt+Space",
+        "Ctrl+Alt+,",
+        "Ctrl+Alt+.",
+      ]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      vi.resetModules();
+    }
+  });
 });

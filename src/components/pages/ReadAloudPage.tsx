@@ -12,7 +12,7 @@ import { READ_ALOUD_SPEEDS } from "../../utils/readAloudSpeed";
 import { useModelDownload } from "../../hooks/useModelDownload";
 import { useSettings } from "../../hooks/useSettings";
 import { DEFAULT_READ_ALOUD_HOTKEY } from "../../utils/hotkeys";
-import defaultPlaybackHotkeys from "../../config/readAloudPlaybackHotkeys.json";
+import { defaultReadAloudPlaybackHotkeys } from "../../config/readAloudPlaybackDefaults";
 import {
   KOKORO_MODEL_DOWNLOAD_LABEL,
   KOKORO_MODEL_ID,
@@ -113,6 +113,7 @@ export default function ReadAloudPage() {
     { op: "back", label: "Previous sentence" },
     { op: "forward", label: "Next sentence" },
   ] as const;
+  const defaultPlaybackHotkeys = defaultReadAloudPlaybackHotkeys();
   const playbackHotkeys = { ...defaultPlaybackHotkeys, ...readAloudPlaybackHotkeys };
   const shortcutConflicts = [
     { label: "Dictation", hotkey: dictationKey },

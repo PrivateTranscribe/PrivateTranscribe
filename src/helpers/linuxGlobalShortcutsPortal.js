@@ -33,7 +33,7 @@ const DBUS_CALL_TIMEOUT_MS = 5000;
 const WATCHED_NAMES = new Set([PORTAL_SERVICE, "org.freedesktop.impl.portal.desktop.gnome"]);
 const SCREENSAVER_PATH = "/org/gnome/ScreenSaver";
 const SCREENSAVER_INTERFACE = "org.gnome.ScreenSaver";
-const SCREEN_LOCK_MATCH = `type='signal',interface='${SCREENSAVER_INTERFACE}',member='ActiveChanged'`;
+const SCREEN_LOCK_MATCH = `type='signal',sender='${SCREENSAVER_INTERFACE}',interface='${SCREENSAVER_INTERFACE}',member='ActiveChanged'`;
 const nameOwnerMatch = (name) =>
   `type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${name}'`;
 // CreateSession answers at once. BindShortcuts can show GNOME's window, so
