@@ -275,6 +275,167 @@ test("a held dictation key records while held, through GNOME's shortcuts portal"
     .poll(holdState, { timeout: 10_000 })
     .toMatchObject({ available: true, active: true });
   expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+
+  // The portal has the key, not the custom shortcut it just replaced: GNOME
+  // keeps a key bound within a second of the custom shortcut going.
+  await pause(3_000); // The last recording finishes.
+  const afterSwitch = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+space");
+  await expect
+    .poll(
+      async () =>
+        (await afterSwitch())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
+});
+
+test("the hotkey field gives the key back at once while GNOME's window waits", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(180_000);
+  forgetGnomeApprovals();
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Alt+U");
+  });
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+  await expect.poll(portalRequestPending, { timeout: 30_000 }).toBe(true);
+
+  // Entering the field takes the key away; Esc leaves it on the same key.
+  await panel.getByRole("button", { name: "Dictation", exact: true }).click();
+  const field = panel.getByRole("button", { name: "Dictation hotkey" });
+  await field.click();
+  await expect(field).toContainText("Recording");
+  await pause(1_000);
+  const leftAt = Date.now();
+  await panel.keyboard.press("Escape");
+  await expect(field).not.toContainText("Recording");
+  // The tap shortcut is back before GNOME's window is answered.
+  await expect.poll(() => gsettings("binding"), { timeout: 5_000 }).toBe("'<Control><Alt>u'");
+  console.log(`key back ${Date.now() - leftAt} ms after leaving the field`);
+  expect(await holdState()).toMatchObject({ active: false, asking: true });
+
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["toggle-dictation"]);
+  await pause(1_500);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["toggle-dictation", "toggle-dictation"]);
+  await pause(3_000);
+
+  // One window, and Add hands the key to the portal.
+  await answerGnomeWindow("add");
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  await pause(3_000);
+  expect(portalRequestPending()).toBe(false);
+  expect(customKeybindings()).not.toContain("/PrivateTranscribe/'");
+  const held = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+alt+u");
+  await expect
+    .poll(
+      async () =>
+        (await held())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
+});
+
+/** GNOME's own session on seat0, which the lock screen covers. */
+function graphicalSession() {
+  return execFileSync(
+    "loginctl",
+    ["show-user", os.userInfo().username, "-p", "Display", "--value"],
+    {
+      encoding: "utf8",
+    }
+  ).trim();
+}
+
+const screenLocked = () =>
+  execFileSync(
+    "gdbus",
+    [
+      "call",
+      "--session",
+      "--dest",
+      "org.gnome.ScreenSaver",
+      "--object-path",
+      "/org/gnome/ScreenSaver",
+      "--method",
+      "org.gnome.ScreenSaver.GetActive",
+    ],
+    { encoding: "utf8" }
+  ).includes("true");
+
+test("a held key the screen lock interrupts is discarded, and the next press works", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(120_000);
+  await controlPanel.evaluate(() => localStorage.setItem("activationMode", "push"));
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, controlPanel: panel, overlayWindow } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+  await answerGnomeWindow("add", { ifShown: true });
+  await expect.poll(holdState, { timeout: 30_000 }).toMatchObject({ active: true });
+
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel|discard)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  const session = graphicalSession();
+  const holding = spawn("sudo", ["-n", "python3", KEYS_SCRIPT, "hold", "6", "ctrl+space"], {
+    stdio: "inherit",
+  });
+  const released = new Promise((resolve) => holding.on("exit", resolve));
+  try {
+    await expect(recordingHalo(overlayWindow)).toBeVisible({ timeout: 2_500 });
+    // GNOME sends no key-up for a key held across a lock, measured on 26.04.
+    execFileSync("sudo", ["-n", "loginctl", "lock-session", session]);
+    await expect
+      .poll(dictation, { timeout: 5_000 })
+      .toEqual(["start-dictation", "discard-dictation"]);
+    await expect(recordingHalo(overlayWindow)).toBeHidden({ timeout: 10_000 });
+    await released;
+  } finally {
+    execFileSync("sudo", ["-n", "loginctl", "unlock-session", session]);
+  }
+  await expect.poll(screenLocked, { timeout: 10_000 }).toBe(false);
+  await pause(1_000);
+
+  // The key was never left down, so the next hold records.
+  const after = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+space");
+  await expect
+    .poll(
+      async () =>
+        (await after())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
 });
 
 test("a declined GNOME window keeps the key on tap until the user asks again", async ({
