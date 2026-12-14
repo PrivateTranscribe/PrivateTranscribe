@@ -16,8 +16,8 @@
 // each only while it still holds the dictated text. A Firefox still loading
 // can read late: at the 200 ms the other Linux paths wait, it pasted the old
 // text in about one run in six, so this path waits longer.
-// A paste that can't be sent leaves the text on the clipboard, and the app
-// says "Text copied, press Ctrl+V".
+// A paste that can't be sent leaves the text in both selections, and the app
+// says why and to press Shift+Insert.
 
 const fs = require("fs");
 const path = require("path");
@@ -76,6 +76,8 @@ class GnomeWaylandPaste {
    * @param {(snapshot: object) => Promise<void>} options.restoreClipboard
    * @param {() => boolean} options.isXWayland whether this app runs under
    *   XWayland, as the launcher starts it
+   * @param {() => boolean} [options.hasXServer] whether GNOME runs an X
+   *   server (XWayland) this session, which the launcher needs
    */
   constructor({
     stateFile,
@@ -83,10 +85,12 @@ class GnomeWaylandPaste {
     restoreDelayMs,
     restoreClipboard,
     isXWayland,
+    hasXServer = () => true,
     logger = { log() {}, warn() {} },
     createPaster = (tokenStore) => new LinuxRemoteDesktopPaste({ tokenStore, logger }),
   }) {
     this.isXWayland = isXWayland;
+    this.hasXServer = hasXServer;
     this.state = createStateStore(stateFile);
     this.clipboard = clipboard;
     this.restoreDelayMs = restoreDelayMs;
@@ -140,15 +144,19 @@ class GnomeWaylandPaste {
   async paste(text, snapshot, primaryBefore = null) {
     // Started without the launcher (a dev run, the binary itself, or
     // --ozone-platform=wayland), the app's clipboard never reaches the target,
-    // and Shift+Insert would paste what the target held before.
+    // and Shift+Insert would paste what the target held before. No other app
+    // can read that clipboard either, so the text is not "copied": History,
+    // or the toast that shows the words, is all the user has.
     if (!this.isXWayland()) {
       this.logger.log("[GnomeWaylandPaste] Native Wayland window: nothing pressed");
       return {
         delivered: false,
         dispatched: false,
-        clipboardPreserved: true,
+        clipboardPreserved: false,
+        clipboardUnreachable: true,
         fallback: "history",
-        fallbackReason: "native-wayland",
+        // Without an X server the launcher cannot pick XWayland either.
+        fallbackReason: this.hasXServer() ? "native-wayland" : "no-xwayland",
         method: "gnome-remote-desktop",
         enterSent: false,
       };
@@ -181,7 +189,8 @@ class GnomeWaylandPaste {
         dispatched: false,
         clipboardPreserved: true,
         fallback: "clipboard",
-        fallbackReason: outcome === OUTCOME.NEEDS_PERMISSION ? "gnome-permission" : outcome,
+        fallbackReason:
+          outcome === OUTCOME.NEEDS_PERMISSION ? "gnome-permission" : `gnome-${outcome}`,
         method: "gnome-remote-desktop",
         enterSent: false,
       };

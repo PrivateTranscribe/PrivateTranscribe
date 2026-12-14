@@ -147,6 +147,8 @@ describe("pasting on GNOME Wayland", () => {
     expect(result).toMatchObject({
       delivered: false,
       dispatched: false,
+      clipboardPreserved: false,
+      clipboardUnreachable: true,
       fallbackReason: "native-wayland",
     });
   });

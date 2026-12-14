@@ -695,10 +695,20 @@ export const useAudioRecording = (toast, options = {}) => {
           });
         } else if (!actionHandled && shouldPaste && delivery.pasteConfirmed !== true) {
           if (!delivery.copied) {
+            const reason = delivery.pasteFallbackReason;
+            // GNOME Wayland without XWayland: no other app can read this
+            // app's clipboard, so History is where the words are.
             toastRef.current?.({
-              title: "Saved to History only",
+              title:
+                reason === "native-wayland" || reason === "no-xwayland"
+                  ? "Text not pasted"
+                  : "Saved to History only",
               description:
-                "The text could not be pasted or copied. Open History in the control panel to get it.",
+                reason === "native-wayland"
+                  ? "Started this way, PrivateTranscribe can't reach other apps on GNOME. Your text is in History. Start it from its app icon to paste."
+                  : reason === "no-xwayland"
+                    ? "GNOME isn't running XWayland, which PrivateTranscribe needs to paste into other apps. Your text is in History."
+                    : "The text could not be pasted or copied. Open History in the control panel to get it.",
               variant: "destructive",
               duration: 8000,
             });
@@ -709,17 +719,27 @@ export const useAudioRecording = (toast, options = {}) => {
             // attempts still keep the transcript on the clipboard and in History.
             const pasteKey =
               (window.electronAPI?.getPlatform?.() ?? "win32") === "darwin" ? "Cmd+V" : "Ctrl+V";
-            // GNOME Wayland pastes only after the user allows it in GNOME's window,
-            // and only when the app runs under XWayland, as its launcher starts it.
+            // On GNOME Wayland the text is in both selections, so Shift+Insert
+            // pastes it everywhere; Ctrl+V is quoted-insert in its terminal.
             const reason = delivery.pasteFallbackReason;
+            const gnomeKeys =
+              "Click your text field and press Shift+Insert, or Ctrl+Shift+V in a terminal.";
+            const allowHint =
+              "To paste for you, allow it under Settings, Microphone & Permissions.";
             const description =
               reason === "gnome-permission"
-                ? "Click your text field and press Ctrl+V, or Ctrl+Shift+V in a terminal. To paste for you, allow it under Settings, Microphone & Permissions."
-                : reason === "native-wayland"
-                  ? "Started this way, PrivateTranscribe can't reach other apps on GNOME. Your text is in History. Start it from its app icon to paste."
-                  : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
+                ? `${gnomeKeys} ${allowHint}`
+                : reason === "gnome-declined"
+                  ? `Pasting was cancelled in GNOME's Remote Desktop window. ${gnomeKeys} ${allowHint}`
+                  : reason === "gnome-unavailable"
+                    ? `GNOME's remote control isn't available, so nothing was pasted. ${gnomeKeys}`
+                    : reason === "gnome-late"
+                      ? `GNOME was too slow, so nothing was pressed. ${gnomeKeys}`
+                      : reason === "gnome-failed"
+                        ? `GNOME didn't send the paste. ${gnomeKeys}`
+                        : `Automatic paste was unavailable. Click your text field and press ${pasteKey}.`;
             toastRef.current?.({
-              title: reason === "native-wayland" ? "Text not pasted" : "Text copied",
+              title: "Text copied",
               description,
               variant: "default",
               duration: 6000,

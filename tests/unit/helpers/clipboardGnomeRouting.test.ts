@@ -19,7 +19,7 @@ afterEach(() => {
  * clipboard faked. `ozonePlatform` is what the launcher passed, if anything.
  * No permission is saved, so GNOME's portal is never called.
  */
-function gnomeSession(ozonePlatform: string) {
+function gnomeSession(ozonePlatform: string, display = ":0") {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "pt-gnome-route-"));
   dirs.push(userData);
   const selections = { clipboard: "before", primary: "selected before" };
@@ -60,7 +60,7 @@ function gnomeSession(ozonePlatform: string) {
     console,
     process: {
       platform: "linux",
-      env: { XDG_SESSION_TYPE: "wayland", XDG_CURRENT_DESKTOP: "ubuntu:GNOME" },
+      env: { XDG_SESSION_TYPE: "wayland", XDG_CURRENT_DESKTOP: "ubuntu:GNOME", DISPLAY: display },
     },
     require: (name: string) => {
       if (name === "electron") {
@@ -126,7 +126,19 @@ describe("ClipboardManager on GNOME Wayland", () => {
       delivered: false,
       dispatched: false,
       fallbackReason: "native-wayland",
+      // No other app can read a native Wayland window's clipboard.
+      clipboardPreserved: false,
+      clipboardUnreachable: true,
     });
     expect(xdotool).not.toHaveBeenCalled();
+  });
+
+  test("names the missing XWayland when GNOME runs no X server", async () => {
+    const { manager } = gnomeSession("", "");
+    expect(await manager.pasteText("dictated")).toMatchObject({
+      delivered: false,
+      fallbackReason: "no-xwayland",
+      clipboardUnreachable: true,
+    });
   });
 });

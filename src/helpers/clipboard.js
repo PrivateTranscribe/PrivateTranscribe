@@ -210,6 +210,8 @@ class ClipboardManager {
         isXWayland: () =>
           app.commandLine.getSwitchValue("ozone-platform") === "x11" ||
           app.commandLine.getSwitchValue("ozone-platform-hint") === "x11",
+        // The launcher picks XWayland only when GNOME runs it (DISPLAY set).
+        hasXServer: () => Boolean(process.env.DISPLAY),
         logger: debugLogger,
       });
     }
