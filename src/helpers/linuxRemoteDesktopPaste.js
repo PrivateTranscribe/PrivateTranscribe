@@ -59,9 +59,11 @@ const CHORDS = Object.freeze({
   "shift+insert": ["Shift_L", "Insert"],
 });
 const DBUS_CALL_TIMEOUT_MS = 2500;
-// With an accepted token the portal answers within about 100 ms. No answer
-// by then means GNOME opened its window: it did not accept the token.
-const REQUEST_TIMEOUT_WITH_TOKEN_MS = 2500;
+// With an accepted token each request answers within milliseconds (Start
+// measured about 6 ms). No answer by then means GNOME opened its window: it
+// did not accept the token. Shorter than the paste deadline, so a rejected
+// token reports "allow it again" rather than "too slow".
+const REQUEST_TIMEOUT_WITH_TOKEN_MS = 1000;
 // How long the window may wait on the user when they asked for it.
 const REQUEST_TIMEOUT_ASKING_MS = 5 * 60 * 1000;
 const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
@@ -150,6 +152,8 @@ class LinuxRemoteDesktopPaste {
     let timer;
     const late = new Promise((resolve) => {
       timer = setTimeout(() => {
+        // A chord already pressing stops before its next key-down.
+        gate.expired = true;
         if (gate.state !== "waiting") return;
         gate.state = "late";
         this.logger.log("[RemoteDesktopPaste] Too slow: nothing will be pressed");
@@ -189,6 +193,7 @@ class LinuxRemoteDesktopPaste {
     }
 
     let sessionHandle = null;
+    let startSent = null;
     const restoreToken = asking ? null : this.tokenStore.read();
     if (!asking && !restoreToken) return OUTCOME.NEEDS_PERMISSION;
     try {
@@ -243,6 +248,7 @@ class LinuxRemoteDesktopPaste {
       const selectMs = Date.now() - selectSent;
 
       const startToken = newToken();
+      startSent = Date.now();
       let started;
       try {
         started = await request(
@@ -283,18 +289,21 @@ class LinuxRemoteDesktopPaste {
         if (gate.state === "late") return OUTCOME.LATE;
         gate.state = "pressing";
       }
-      await this._pressChord(bus, sessionHandle, keys);
-      return OUTCOME.PASTED;
+      const pressed = await this._pressChord(bus, sessionHandle, keys, gate);
+      return pressed ? OUTCOME.PASTED : OUTCOME.LATE;
     } catch (err) {
       this.logger.log("[RemoteDesktopPaste] Session failed:", err.message);
-      // Only GNOME's window is a question to the user, and its Cancel answers
-      // 2. A paste asks nobody, so there any response is the portal failing,
-      // and the permission stays.
-      if (
-        asking &&
-        (err.portalResponse === USER_CANCELLED_RESPONSE ||
-          err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE)
-      ) {
+      // GNOME's window is a question to the user, and its Cancel answers 2.
+      // A paste opens it only for a token GNOME rejected, so a cancel that
+      // came after a person could have read it drops that token, or every
+      // later dictation would open the window again. A quick 1 or 2 on a
+      // paste is the portal failing, and the permission stays.
+      const cancelled =
+        err.portalResponse === USER_CANCELLED_RESPONSE ||
+        err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE;
+      const answeredByPerson =
+        asking || (startSent !== null && Date.now() - startSent >= this.responsiveMs);
+      if (cancelled && answeredByPerson) {
         this.tokenStore.write(null);
         return OUTCOME.DECLINED;
       }
@@ -307,10 +316,20 @@ class LinuxRemoteDesktopPaste {
     }
   }
 
-  async _pressChord(bus, sessionHandle, keys) {
+  /**
+   * Press the chord, checking the paste deadline before each key goes down.
+   * Returns false when the deadline stopped it; what went down comes up.
+   */
+  async _pressChord(bus, sessionHandle, keys, gate = null) {
     const down = [];
     try {
       for (const key of keys) {
+        if (gate?.expired) {
+          this.logger.log(
+            "[RemoteDesktopPaste] Deadline passed mid-chord: nothing more is pressed"
+          );
+          return false;
+        }
         down.push(key);
         await this._key(bus, sessionHandle, KEYSYM[key], 1);
         await pause(this.keyGapMs);
@@ -326,6 +345,7 @@ class LinuxRemoteDesktopPaste {
         }
       }
     }
+    return true;
   }
 
   _key(bus, sessionHandle, keysym, pressed) {

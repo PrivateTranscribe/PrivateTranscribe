@@ -319,6 +319,84 @@ describe("pasting through the RemoteDesktop portal", () => {
     expect(keyEvents(bus)).toEqual([]);
   });
 
+  it("reports a token GNOME rejects as needing permission, inside the deadline", async () => {
+    const responses = granted();
+    delete responses.Start; // GNOME's window opens and nobody answers.
+    const bus = createBus(responses);
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+    });
+    const started = Date.now();
+    expect(await paster.paste("shift+insert")).toBe(OUTCOME.NEEDS_PERMISSION);
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(store.token).toBe(null);
+    expect(keyEvents(bus)).toEqual([]);
+  });
+
+  it("drops the token when a person cancels GNOME's window during a paste", async () => {
+    const bus = createBus({ ...granted(), Start: [2, []] });
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member === "Start")
+        return void setTimeout(() => invoke.call(bus, message, callback), 40);
+      return invoke.call(bus, message, callback);
+    };
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      restoreTimeoutMs: 500,
+      responsiveMs: 20,
+    });
+    expect(await paster.paste()).toBe(OUTCOME.DECLINED);
+    expect(store.token).toBe(null);
+  });
+
+  it("keeps the token when the portal fails a paste at once", async () => {
+    const bus = createBus({ ...granted(), Start: [2, []] });
+    const store = memoryStore("token-1");
+    const paster = new RemoteDesktopPaste({
+      tokenStore: store,
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      restoreTimeoutMs: 500,
+      responsiveMs: 200,
+    });
+    expect(await paster.paste()).toBe(OUTCOME.FAILED);
+    expect(store.token).toBe("token-1");
+  });
+
+  it("never puts a key down after the deadline, and lets go of the ones that are", async () => {
+    const bus = createBus(granted());
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      // Shift going down is slow; the deadline passes meanwhile.
+      if (
+        message.member === "NotifyKeyboardKeysym" &&
+        message.body![2] === KEYSYM.Shift_L &&
+        message.body![3] === 1
+      )
+        return void setTimeout(() => invoke.call(bus, message, callback), 60);
+      return invoke.call(bus, message, callback);
+    };
+    const paster = new RemoteDesktopPaste({
+      tokenStore: memoryStore("token-1"),
+      loadDbus: () => ({ sessionBus: () => bus }),
+      keyGapMs: 0,
+      restoreTimeoutMs: 500,
+      deadlineMs: 30,
+    });
+    expect(await paster.paste("shift+insert")).toBe(OUTCOME.LATE);
+    expect(keyEvents(bus)).toEqual([
+      [KEYSYM.Shift_L, 1],
+      [KEYSYM.Shift_L, 0],
+    ]);
+  });
+
   it("lets go of every key that went down when a press fails", async () => {
     const bus = createBus(granted());
     const invoke = bus.invoke;
