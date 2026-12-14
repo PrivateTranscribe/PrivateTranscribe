@@ -100,6 +100,27 @@ describe("pasting on X11", () => {
     expect(selections.primary).toBe("selected meanwhile");
   });
 
+  it("gives back only the primary when the user copied something during the wait", async () => {
+    vi.useFakeTimers();
+    const { paste, selections, restored } = setup();
+    await paste.paste("dictated", { text: "before" }, "user's selection");
+    selections.clipboard = "copied meanwhile";
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(restored).toHaveLength(0);
+    expect(selections.clipboard).toBe("copied meanwhile");
+    expect(selections.primary).toBe("user's selection");
+  });
+
+  it("leaves the dictated text in the primary when it couldn't be read before", async () => {
+    vi.useFakeTimers();
+    const { paste, selections, restored } = setup();
+    await paste.paste("dictated", { text: "before" }, null);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(restored).toEqual([{ text: "before" }]);
+    expect(selections.clipboard).toBe("before");
+    expect(selections.primary).toBe("dictated");
+  });
+
   it("keeps the text in both selections, with no restore, when xdotool fails", async () => {
     vi.useFakeTimers();
     const { paste, selections, restored } = setup({ keysCode: 1 });

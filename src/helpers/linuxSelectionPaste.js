@@ -113,6 +113,10 @@ class LinuxSelectionPaste {
   /**
    * Gives each selection back, but only while it still holds the dictated
    * text: something the user copied or selected since then stays.
+   *
+   * When the primary couldn't be read before the paste (primaryBefore null),
+   * it keeps the dictated text on purpose: what it held is unknown, and an
+   * empty write would still take the selection from the app that owned it.
    */
   async _restore(record) {
     const { text, snapshot, primaryBefore } = record;
