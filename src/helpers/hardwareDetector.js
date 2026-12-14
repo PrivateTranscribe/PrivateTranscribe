@@ -737,7 +737,13 @@ ${rows}`;
       rec.localTranscriptionProvider = "whisper";
       rec.transcriptionProvider = "local";
       const vendorName = this.getVendorDisplayName(gpu.vendor);
-      if (process.platform === "linux") {
+      if (gpu.vendor === "other") {
+        // A card the check could name but not place, such as a virtual
+        // machine's display adapter: its own name says more than "Other".
+        rec.reasoning.push(
+          `${gpu.model || "This graphics card"} is not an NVIDIA card - Whisper will run on CPU (GPU acceleration currently requires NVIDIA CUDA)`
+        );
+      } else if (process.platform === "linux") {
         rec.reasoning.push(
           `${vendorName} GPU detected - Whisper will run on CPU (GPU acceleration currently requires NVIDIA CUDA on this platform)`
         );

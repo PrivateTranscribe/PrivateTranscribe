@@ -374,6 +374,9 @@ describe("HardwareDetector.generateRecommendations", () => {
         })
       );
       expect(rec.gpuCategory).toBe("non_nvidia_gpu");
+      expect(rec.reasoning[0]).toMatch(
+        /^Red Hat, Inc\. QXL paravirtual graphic card is not an NVIDIA card - Whisper will run on CPU/
+      );
     });
 
     it("non_nvidia_gpu for Intel GPU", () => {
