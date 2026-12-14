@@ -16,6 +16,8 @@ interface PermissionCardProps {
    * user said yes but no microphone opened.
    */
   pendingLabel?: string;
+  /** Lets an e2e test find this card when another card on the page has the same button. */
+  testId?: string;
 }
 
 export default function PermissionCard({
@@ -27,9 +29,11 @@ export default function PermissionCard({
   buttonText = "Grant Access",
   onOpenSettings,
   pendingLabel,
+  testId,
 }: PermissionCardProps) {
   return (
     <div
+      data-testid={testId}
       className={cn(
         "group relative rounded-lg p-2.5 transition-all duration-150",
         "border",

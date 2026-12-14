@@ -1184,6 +1184,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 icon={Mic}
                 title="Microphone"
                 description="PrivateTranscribe keeps the microphone off until you press Allow."
+                testId="onboarding-mic-card"
                 granted={permissionsHook.micPermissionGranted}
                 onRequest={permissionsHook.requestMicPermission}
                 buttonText={micTriedAndFailed ? "Try again" : "Allow"}
