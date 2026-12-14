@@ -726,8 +726,17 @@ export const useAudioRecording = (toast, options = {}) => {
               "Click your text field and press Shift+Insert, or Ctrl+Shift+V in a terminal.";
             const allowHint =
               "To paste for you, allow it under Settings, Microphone & Permissions.";
-            const description =
-              reason === "gnome-permission"
+            // A paste that failed before GNOME's portal ran has no reason,
+            // but on GNOME Wayland the keys are still GNOME's.
+            const gnomeSession =
+              !reason &&
+              (await window.electronAPI
+                ?.checkPasteTools?.()
+                .then((tools) => tools?.method === "gnome-remote-desktop")
+                .catch(() => false));
+            const description = gnomeSession
+              ? `Automatic paste was unavailable. ${gnomeKeys}`
+              : reason === "gnome-permission"
                 ? `${gnomeKeys} ${allowHint}`
                 : reason === "gnome-declined"
                   ? `Pasting was cancelled in GNOME's Remote Desktop window. ${gnomeKeys} ${allowHint}`

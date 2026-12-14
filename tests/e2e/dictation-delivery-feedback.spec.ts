@@ -80,6 +80,7 @@ type DeliveryFailure =
   | "paste-confirmed"
   | "gnome-late"
   | "native-wayland"
+  | "gnome-no-reason"
   | "paste-and-clipboard"
   | "everything";
 
@@ -104,6 +105,16 @@ async function breakDelivery(app: ElectronApplication, failure: DeliveryFailure)
         ? { fallbackReason: "native-wayland", clipboardUnreachable: true }
         : {}),
     }));
+
+    // A GNOME Wayland session whose paste failed before the portal ran.
+    if (mode === "gnome-no-reason") {
+      ipcMain.removeHandler("check-paste-tools");
+      ipcMain.handle("check-paste-tools", async () => ({
+        platform: "linux",
+        available: true,
+        method: "gnome-remote-desktop",
+      }));
+    }
 
     // Never overwrite the developer's real clipboard during delivery tests.
     ipcMain.removeHandler("write-clipboard");
@@ -177,6 +188,23 @@ test.describe("dictation delivery feedback", () => {
       timeout: TOAST_TIMEOUT_MS,
     });
     await expect(overlayWindow.getByText(/GNOME was too slow/)).toBeVisible();
+    await expect(
+      overlayWindow.getByText(/Shift\+Insert, or Ctrl\+Shift\+V in a terminal/)
+    ).toBeVisible();
+    await expect(overlayWindow.getByText(/press Ctrl\+V/)).toHaveCount(0);
+  });
+
+  test("a GNOME paste that failed before the portal still names Shift+Insert", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await configureDictation(overlayWindow);
+    await breakDelivery(electronApp, "gnome-no-reason");
+    await dictate(electronApp, overlayWindow);
+
+    await expect(overlayWindow.getByText("Text copied", { exact: true })).toBeVisible({
+      timeout: TOAST_TIMEOUT_MS,
+    });
     await expect(
       overlayWindow.getByText(/Shift\+Insert, or Ctrl\+Shift\+V in a terminal/)
     ).toBeVisible();

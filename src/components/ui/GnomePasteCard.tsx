@@ -53,7 +53,7 @@ export default function GnomePasteCard({ state, onChange }: GnomePasteCardProps)
         description={
           allowed
             ? "GNOME lets PrivateTranscribe paste your text where you are typing."
-            : "Without it, your text is copied and you press Ctrl+V yourself."
+            : "Without it, your text is copied and you press Shift+Insert yourself, or Ctrl+Shift+V in a terminal."
         }
         granted={allowed}
         buttonText={
