@@ -64,6 +64,7 @@ describe("deliverDictation", () => {
       pasteConfirmed: false,
       pasteEvidence: null,
       pasteDispatched: false,
+      pasteFallbackReason: null,
       copied: true,
       outputAction: "copy-fallback",
       recoverable: true,
@@ -155,5 +156,58 @@ describe("deliverDictation", () => {
     });
 
     expect(result.recoverable).toBe(true);
+  });
+
+  test("passes on why a paste fell back, so the notice can say what to do", async () => {
+    const result = await deliverDictation({
+      text: "hello",
+      shouldPersist: false,
+      shouldPaste: true,
+      shouldCopy: false,
+      persist: async () => true,
+      paste: async () => ({
+        delivered: false,
+        dispatched: false,
+        clipboardPreserved: true,
+        fallbackReason: "gnome-permission",
+      }),
+      copy: async () => {
+        throw new Error("the paste already left the text on the clipboard");
+      },
+    });
+    expect(result).toMatchObject({
+      outputAction: "copy-fallback",
+      copied: true,
+      pasteFallbackReason: "gnome-permission",
+    });
+  });
+
+  test("counts no copy when the paste says no other app can read the clipboard", async () => {
+    const copy = vi.fn(async () => true);
+    const delivery = (persisted: boolean) =>
+      deliverDictation({
+        text: "words",
+        shouldPersist: true,
+        shouldPaste: true,
+        shouldCopy: true,
+        persist: vi.fn(async () => persisted),
+        paste: vi.fn(async () => ({
+          delivered: false,
+          dispatched: false,
+          clipboardPreserved: false,
+          clipboardUnreachable: true,
+          fallbackReason: "native-wayland",
+        })),
+        copy,
+      });
+    // History on: History is the way back, and the toast says so.
+    expect(await delivery(true)).toMatchObject({
+      copied: false,
+      persisted: true,
+      recoverable: true,
+    });
+    // History off: nothing kept the words, so the toast that shows them fires.
+    expect(await delivery(false)).toMatchObject({ copied: false, recoverable: false });
+    expect(copy).not.toHaveBeenCalled();
   });
 });

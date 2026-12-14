@@ -443,6 +443,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Notify main process of activation mode changes (for Windows Push-to-Talk)
   notifyActivationModeChanged: (mode) => ipcRenderer.send("activation-mode-changed", mode),
   gnomeHoldAskAgain: (options) => ipcRenderer.invoke("gnome-hold-ask-again", options),
+  gnomePasteAllow: () => ipcRenderer.invoke("gnome-paste-allow"),
   gnomeKeyOwner: (accelerator) => ipcRenderer.invoke("gnome-key-owner", accelerator),
   notifyHotkeyChanged: (hotkey) => ipcRenderer.send("hotkey-changed", hotkey),
   notifyTranscriptionSettingsChanged: (settings) =>

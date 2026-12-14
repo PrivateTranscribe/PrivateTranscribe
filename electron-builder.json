@@ -108,12 +108,7 @@
     {
       "from": "resources/bin/",
       "to": "bin/",
-      "filter": [
-        "whisper-cpp-*",
-        "whisper-server-*",
-        "llama-server-*",
-        "windows-key-listener.exe"
-      ]
+      "filter": ["whisper-cpp-*", "whisper-server-*", "llama-server-*", "windows-key-listener.exe"]
     }
   ],
   "mac": {
@@ -243,6 +238,7 @@
   "deb": {
     "afterInstall": "resources/linux/after-install.sh",
     "afterRemove": "resources/linux/after-remove.sh",
+    "appArmorProfile": "resources/linux/apparmor-profile.tpl",
     "fpm": ["--deb-recommends", "xdotool", "--deb-recommends", "wtype"]
   },
   "nsis": {

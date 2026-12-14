@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const {
   RESET_MARKER,
   requestAppReset,
+  relaunchOptions,
   finishPendingReset,
   describeResetLeftovers,
 } = require("../../../src/helpers/appReset");
@@ -326,6 +327,52 @@ describe("app data reset", () => {
  * The wiring around the helper lives in main.js and ipcHandlers.js, which load
  * Electron, so it is checked in their source like the other main-process wiring.
  */
+describe("the restart after a reset", () => {
+  const argv = [
+    "/opt/PrivateTranscribe/privatetranscribe-app",
+    "--user-data-dir=/tmp/x",
+    "--ozone-platform=x11",
+  ];
+  const launcherPath = (execPath: string) => execPath.replace(/-app$/, "");
+
+  it("keeps Electron's default on Windows and macOS", () => {
+    for (const platform of ["win32", "darwin"]) {
+      expect(relaunchOptions({ platform, execPath: argv[0], argv, launcherPath })).toBeUndefined();
+    }
+  });
+
+  it("starts the Linux launcher with this run's arguments", () => {
+    expect(relaunchOptions({ platform: "linux", execPath: argv[0], argv, launcherPath })).toEqual({
+      execPath: "/opt/PrivateTranscribe/privatetranscribe",
+      args: ["--user-data-dir=/tmp/x", "--ozone-platform=x11"],
+    });
+  });
+
+  it("starts an AppImage's own file with this run's arguments", () => {
+    expect(
+      relaunchOptions({
+        platform: "linux",
+        execPath: "/tmp/.mount_abc/privatetranscribe",
+        argv: ["/tmp/.mount_abc/privatetranscribe", "--user-data-dir=/tmp/x"],
+        appImage: "/home/u/PrivateTranscribe.AppImage",
+        launcherPath,
+      })
+    ).toEqual({ execPath: "/home/u/PrivateTranscribe.AppImage", args: ["--user-data-dir=/tmp/x"] });
+  });
+
+  it("keeps Electron's default for a Linux binary with no launcher, such as a dev run", () => {
+    const dev = ["/repo/node_modules/electron/dist/electron", "."];
+    expect(
+      relaunchOptions({
+        platform: "linux",
+        execPath: dev[0],
+        argv: dev,
+        launcherPath: (p: string) => p,
+      })
+    ).toBeUndefined();
+  });
+});
+
 describe("app data reset wiring", () => {
   const read = (...segments: string[]) =>
     fs.readFileSync(path.join(process.cwd(), ...segments), "utf8").replace(/\r\n/g, "\n");
@@ -336,7 +383,8 @@ describe("app data reset wiring", () => {
     const handler = source.slice(start, source.indexOf("ipcMain.handle(", start + 1));
 
     expect(handler).toContain("requestAppReset({");
-    expect(handler).toContain("app.relaunch();");
+    expect(handler).toContain("app.relaunch(");
+    expect(handler).toContain("argv: process.argv");
     // before-quit is what stops the servers and closes the windows.
     expect(handler).toContain("app.quit();");
     expect(handler).not.toContain("app.exit(");

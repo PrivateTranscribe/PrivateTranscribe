@@ -5,6 +5,7 @@ const { Arch } = require("electron-builder");
 const { findUncoveredFiles, loadManifest } = require("./generate-third-party-notices");
 const { MACHINE, readImports } = require("./lib/pe-file");
 const { VC_RUNTIME_DLL, VC_RUNTIME_LIBRARIES } = require("../src/helpers/vcRuntime");
+const { wrapLinuxBinary } = require("./lib/linux-launcher");
 
 function listFiles(dir, prefix) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -37,6 +38,11 @@ function findUnshippedRuntimeImports(dir, machine) {
 }
 
 module.exports = async function afterPack(context) {
+  // Linux: the launcher that starts the app under XWayland on GNOME (#196).
+  if (context.electronPlatformName === "linux") {
+    wrapLinuxBinary(context.appOutDir, context.packager.executableName);
+    return;
+  }
   if (context.electronPlatformName !== "win32") {
     return;
   }

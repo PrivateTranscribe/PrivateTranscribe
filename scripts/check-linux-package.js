@@ -13,6 +13,8 @@
  * 2. Every ELF file in the package resolves its shared libraries (`ldd` reports
  *    no "not found"). Files in resources/bin are checked the way the app starts
  *    them, with that folder on LD_LIBRARY_PATH.
+ * 3. The app is started by its launcher, a shell script that picks XWayland on
+ *    GNOME, with the real binary beside it as privatetranscribe-app (#196).
  *
  * Whether the app then starts is the job of tests/e2e/app-launch.spec.ts with
  * PT_E2E_EXECUTABLE pointing at the packaged binary.
@@ -99,7 +101,16 @@ function main() {
     }
   }
 
-  const candidates = [path.join(root, "privatetranscribe")];
+  const launcher = path.join(root, "privatetranscribe");
+  const realBinary = path.join(root, "privatetranscribe-app");
+  if (!fs.existsSync(launcher) || isElf(launcher)) {
+    problems.push("privatetranscribe is not the launcher script; afterPack did not wrap it");
+  }
+  if (!isElf(realBinary)) {
+    problems.push("privatetranscribe-app, the binary the launcher starts, is missing");
+  }
+
+  const candidates = [realBinary];
   if (fs.existsSync(bin)) candidates.push(...walk(bin));
   if (fs.existsSync(unpacked)) candidates.push(...walk(unpacked));
 

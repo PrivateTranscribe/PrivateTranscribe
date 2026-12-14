@@ -24,6 +24,7 @@ import PermissionCard from "./ui/PermissionCard";
 import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneDeviceSelect from "./ui/MicrophoneDeviceSelect";
 import PasteToolsInfo from "./ui/PasteToolsInfo";
+import GnomePasteCard from "./ui/GnomePasteCard";
 import StepProgress from "./ui/StepProgress";
 import { AlertDialog, ConfirmDialog } from "./ui/dialog";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -1251,6 +1252,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 }}
               />
             </div>
+
+            {/* GNOME Wayland pastes only after the user allows it in GNOME's window. */}
+            {platform === "linux" &&
+              permissionsHook.pasteToolsInfo?.method === "gnome-remote-desktop" && (
+                <GnomePasteCard
+                  state={permissionsHook.pasteToolsInfo.gnomePaste}
+                  onChange={() => void permissionsHook.checkPasteToolsAvailability()}
+                />
+              )}
 
             {/* Linux paste tools - only when needed */}
             {platform === "linux" &&

@@ -7,7 +7,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 
 const execFileAsync = promisify(execFile);
-const { requestAppReset } = require("./appReset");
+const { requestAppReset, relaunchOptions } = require("./appReset");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { isOfficialBuild } = require("./officialBuild");
@@ -935,6 +935,11 @@ class IPCHandlers {
       if (Notification.isSupported()) {
         new Notification({ title: title || "PrivateTranscribe", body: body || "" }).show();
       }
+    });
+
+    ipcMain.handle("gnome-paste-allow", async () => {
+      const gnomePaste = this.clipboardManager.getGnomeWaylandPaste();
+      return gnomePaste ? gnomePaste.requestPermission() : null;
     });
 
     ipcMain.handle("check-paste-tools", async () => {
@@ -1879,7 +1884,15 @@ class IPCHandlers {
       // Quit the normal way, so before-quit stops everything else that holds a
       // file, and start again. setImmediate lets this reply reach the renderer.
       setImmediate(() => {
-        app.relaunch();
+        app.relaunch(
+          relaunchOptions({
+            platform: process.platform,
+            execPath: process.execPath,
+            argv: process.argv,
+            appImage: process.env.APPIMAGE,
+            launcherPath: linuxAutoStart.launcherPath,
+          })
+        );
         app.quit();
       });
       return { success: true, message: "Restarting to finish the reset" };

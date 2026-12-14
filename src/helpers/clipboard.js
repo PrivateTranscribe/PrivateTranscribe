@@ -4,6 +4,7 @@ const { performance } = require("perf_hooks");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
+const GnomeWaylandPaste = require("./gnomeWaylandPaste");
 const { WindowsPasteDiagnostics, STAGES } = require("./windowsPasteDiagnostics");
 const path = require("path");
 const {
@@ -62,6 +63,12 @@ const RESTORE_DELAYS = {
   win32_fastpaste: 80, // Windows native helper: allow time for paste processing
   win32_terminal: 250, // Terminal hosts process bracketed paste asynchronously
   linux: 200, // Linux: X11 event queue processing takes longer
+  // GNOME Wayland portal paste. On Ubuntu 26.04 a Firefox still loading got
+  // the restored old text in about one run in six at 200 ms; its text landed up
+  // to 180 ms after the key press over 32 runs, and 1,000 ms got every paste
+  // right. The restore skips any selection the user changed meanwhile, so a
+  // long wait is safe.
+  linux_gnome_wayland: 1000,
 };
 
 // Legacy constant for backward compatibility (used by macOS)
@@ -188,6 +195,29 @@ class ClipboardManager {
     return snapshotClipboard(clipboard);
   }
 
+  /** The GNOME Wayland paste, or null on any other desktop. */
+  getGnomeWaylandPaste() {
+    if (process.platform !== "linux" || !GnomeWaylandPaste.isGnomeWaylandSession(process.env)) {
+      return null;
+    }
+    if (!this.gnomeWaylandPaste) {
+      this.gnomeWaylandPaste = new GnomeWaylandPaste({
+        stateFile: path.join(app.getPath("userData"), GnomeWaylandPaste.STATE_FILE),
+        clipboard,
+        restoreDelayMs: RESTORE_DELAYS.linux_gnome_wayland,
+        restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        // The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js).
+        isXWayland: () =>
+          app.commandLine.getSwitchValue("ozone-platform") === "x11" ||
+          app.commandLine.getSwitchValue("ozone-platform-hint") === "x11",
+        // The launcher picks XWayland only when GNOME runs it (DISPLAY set).
+        hasXServer: () => Boolean(process.env.DISPLAY),
+        logger: debugLogger,
+      });
+    }
+    return this.gnomeWaylandPaste;
+  }
+
   _restoreClipboard(snapshot) {
     return restoreClipboard(clipboard, ClipboardItem, snapshot);
   }
@@ -216,8 +246,14 @@ class ClipboardManager {
     let deliveryResult = null;
     // Stage boundaries for the dictation timing log, on performance.now().
     const marks = { started: performance.now() };
+    const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
+    let gnomePasteCalled = false;
 
     try {
+      // The previous GNOME paste's restore must not run between the snapshot
+      // and this paste, or the old text would land after the new one.
+      if (gnomePaste) await gnomePaste.beforePaste();
+
       // Save original clipboard content first
       const originalClipboard = await this._snapshotClipboard();
       marks.snapshotted = performance.now();
@@ -225,6 +261,10 @@ class ClipboardManager {
         textLength: originalClipboard.text.length,
         formats: Object.keys(originalClipboard.formats),
       });
+
+      // On X11 Chromium copies every clipboard write into the primary
+      // selection too, so the GNOME path reads the primary before the write.
+      const primaryBefore = gnomePaste ? await gnomePaste.readPrimary() : null;
 
       // Copy text to clipboard first - this always works
       await clipboard.writeText(text);
@@ -256,6 +296,12 @@ class ClipboardManager {
         if (deliveryResult?.fallback === "clipboard") {
           deliveryResult.clipboardPreserved = true;
         }
+      } else if (gnomePaste) {
+        // xdotool reports success on GNOME Wayland while nothing arrives, so
+        // GNOME's own portal is the only way in.
+        method = "gnome-remote-desktop";
+        gnomePasteCalled = true;
+        deliveryResult = await gnomePaste.paste(text, originalClipboard, primaryBefore);
       } else {
         method = "linux-tools";
         await this.pasteLinux(originalClipboard);
@@ -280,6 +326,8 @@ class ClipboardManager {
       });
       return deliveryResult || { delivered: true, method, enterSent: false };
     } catch (error) {
+      // The paste beforePaste prepared for never came.
+      if (gnomePaste && !gnomePasteCalled) gnomePaste.resumeHeld();
       this.safeLog("❌ Paste operation failed", {
         platform,
         method,
@@ -1148,6 +1196,20 @@ Would you like to open System Settings now?`;
         available: true,
         method: "powershell",
         requiresPermission: false,
+        tools: [],
+      };
+    }
+
+    // GNOME Wayland pastes through GNOME's portal, after the user allows it.
+    const gnomePaste = this.getGnomeWaylandPaste();
+    if (gnomePaste) {
+      return {
+        platform: "linux",
+        available: true,
+        method: "gnome-remote-desktop",
+        requiresPermission: true,
+        gnomePaste: gnomePaste.getState(),
+        isWayland: true,
         tools: [],
       };
     }

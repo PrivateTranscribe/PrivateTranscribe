@@ -86,6 +86,21 @@ describe("Linux autostart entry", () => {
     ).toEqual(["/e/electron", "/src/app"]);
   });
 
+  test("a packaged build registers the launcher, not the binary behind it", () => {
+    // The launcher picks XWayland on GNOME; the binary alone can't paste there.
+    const launcher = "/opt/PrivateTranscribe/privatetranscribe";
+    expect(
+      autostart.launchCommand({
+        execPath: `${launcher}-app`,
+        env: {},
+        exists: (file: string) => file === launcher,
+      })
+    ).toEqual([launcher]);
+    expect(
+      autostart.launchCommand({ execPath: `${launcher}-app`, env: {}, exists: () => false })
+    ).toEqual([`${launcher}-app`]);
+  });
+
   test("paths with spaces are quoted the way the Desktop Entry spec asks", () => {
     const text = autostart.buildAutostartEntry({
       command: ["/home/u/My Apps/Private$Transcribe.AppImage"],

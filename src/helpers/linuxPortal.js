@@ -103,10 +103,11 @@ async function portalRequest(
     bus.signals.once(signal, onResponse);
     // null: the request waits on the user, for as long as they take.
     if (timeoutMs != null) {
-      timeoutId = setTimeout(
-        () => finish(new Error(`Portal request "${member}" timed out`)),
-        timeoutMs
-      );
+      timeoutId = setTimeout(() => {
+        const err = new Error(`Portal request "${member}" timed out`);
+        err.timedOut = true;
+        finish(err);
+      }, timeoutMs);
       timeoutId.unref?.();
     }
     bus.invoke(

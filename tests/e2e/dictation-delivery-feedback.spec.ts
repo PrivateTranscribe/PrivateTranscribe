@@ -78,6 +78,9 @@ type DeliveryFailure =
   | "paste-unreadable"
   | "paste-stale"
   | "paste-confirmed"
+  | "gnome-late"
+  | "native-wayland"
+  | "gnome-no-reason"
   | "paste-and-clipboard"
   | "everything";
 
@@ -96,7 +99,22 @@ async function breakDelivery(app: ElectronApplication, failure: DeliveryFailure)
       evidence: mode === "paste-unreadable" ? "none" : "absent",
       dispatched: ["paste-unreadable", "paste-stale", "paste-confirmed"].includes(mode),
       fallback: "clipboard",
+      // GNOME Wayland's reasons, as gnomeWaylandPaste.js reports them.
+      ...(mode === "gnome-late" ? { fallbackReason: "gnome-late" } : {}),
+      ...(mode === "native-wayland"
+        ? { fallbackReason: "native-wayland", clipboardUnreachable: true }
+        : {}),
     }));
+
+    // A GNOME Wayland session whose paste failed before the portal ran.
+    if (mode === "gnome-no-reason") {
+      ipcMain.removeHandler("check-paste-tools");
+      ipcMain.handle("check-paste-tools", async () => ({
+        platform: "linux",
+        available: true,
+        method: "gnome-remote-desktop",
+      }));
+    }
 
     // Never overwrite the developer's real clipboard during delivery tests.
     ipcMain.removeHandler("write-clipboard");
@@ -156,6 +174,56 @@ test.describe("dictation delivery feedback", () => {
     });
     await expect(overlayWindow.getByText(/press Ctrl\+V/)).toBeVisible();
     await captureEvidence(overlayWindow, "after-paste-unavailable.png");
+  });
+
+  test("a GNOME paste that came too late names Shift+Insert, never Ctrl+V", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await configureDictation(overlayWindow);
+    await breakDelivery(electronApp, "gnome-late");
+    await dictate(electronApp, overlayWindow);
+
+    await expect(overlayWindow.getByText("Text copied", { exact: true })).toBeVisible({
+      timeout: TOAST_TIMEOUT_MS,
+    });
+    await expect(overlayWindow.getByText(/GNOME was too slow/)).toBeVisible();
+    await expect(
+      overlayWindow.getByText(/Shift\+Insert, or Ctrl\+Shift\+V in a terminal/)
+    ).toBeVisible();
+    await expect(overlayWindow.getByText(/press Ctrl\+V/)).toHaveCount(0);
+  });
+
+  test("a GNOME paste that failed before the portal still names Shift+Insert", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await configureDictation(overlayWindow);
+    await breakDelivery(electronApp, "gnome-no-reason");
+    await dictate(electronApp, overlayWindow);
+
+    await expect(overlayWindow.getByText("Text copied", { exact: true })).toBeVisible({
+      timeout: TOAST_TIMEOUT_MS,
+    });
+    await expect(
+      overlayWindow.getByText(/Shift\+Insert, or Ctrl\+Shift\+V in a terminal/)
+    ).toBeVisible();
+    await expect(overlayWindow.getByText(/press Ctrl\+V/)).toHaveCount(0);
+  });
+
+  test("a native Wayland start says the text is in History, not copied", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await configureDictation(overlayWindow);
+    await breakDelivery(electronApp, "native-wayland");
+    await dictate(electronApp, overlayWindow);
+
+    await expect(overlayWindow.getByText("Text not pasted", { exact: true })).toBeVisible({
+      timeout: TOAST_TIMEOUT_MS,
+    });
+    await expect(overlayWindow.getByText(/Start it from its app icon to paste/)).toBeVisible();
+    await expect(overlayWindow.getByText("Text copied", { exact: true })).toHaveCount(0);
   });
 
   // Elevated windows, password fields and fullscreen games give the helper
