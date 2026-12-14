@@ -892,6 +892,8 @@ describe("HardwareDetector.detectMemory on Linux", () => {
   // MemTotal on the Ubuntu 26.04 test VM with 6144 MB assigned, and Ubuntu's
   // default crash-kernel size for 4 to 32 GB: crashkernel=4G-32G:512M.
   const MEASURED_MEMTOTAL_6GB = 5_532_684 * 1024;
+  // MemTotal on the same VM with 8192 MB assigned: 7.25 GiB, under the bar.
+  const MEASURED_MEMTOTAL_8GB = 7_597_072 * 1024;
   const UBUNTU_CRASH_KERNEL = 512 * 1024 ** 2;
 
   afterEach(() => vi.restoreAllMocks());
@@ -911,6 +913,19 @@ describe("HardwareDetector.detectMemory on Linux", () => {
     onLinux(MEASURED_MEMTOTAL_6GB, `${UBUNTU_CRASH_KERNEL}\n`);
     expect(new HardwareDetector().detectMemory()).toEqual({
       totalBytes: MEASURED_MEMTOTAL_6GB + UBUNTU_CRASH_KERNEL,
+    });
+  });
+
+  it("lets an 8 GB Ubuntu PC pass the bar it missed before", () => {
+    const hardware = { physicalCores: 4, avx2: true };
+    expect(
+      evaluateParakeetHardware({ ...hardware, totalBytes: MEASURED_MEMTOTAL_8GB }).eligible
+    ).toBe(false);
+    onLinux(MEASURED_MEMTOTAL_8GB, `${UBUNTU_CRASH_KERNEL}\n`);
+    const { totalBytes } = new HardwareDetector().detectMemory();
+    expect(evaluateParakeetHardware({ ...hardware, totalBytes })).toEqual({
+      eligible: true,
+      reasons: [],
     });
   });
 
