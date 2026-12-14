@@ -246,8 +246,14 @@ class ClipboardManager {
     let deliveryResult = null;
     // Stage boundaries for the dictation timing log, on performance.now().
     const marks = { started: performance.now() };
+    const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
+    let gnomePasteCalled = false;
 
     try {
+      // The previous GNOME paste's restore must not run between the snapshot
+      // and this paste, or the old text would land after the new one.
+      if (gnomePaste) await gnomePaste.beforePaste();
+
       // Save original clipboard content first
       const originalClipboard = await this._snapshotClipboard();
       marks.snapshotted = performance.now();
@@ -258,7 +264,6 @@ class ClipboardManager {
 
       // On X11 Chromium copies every clipboard write into the primary
       // selection too, so the GNOME path reads the primary before the write.
-      const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
       const primaryBefore = gnomePaste ? await gnomePaste.readPrimary() : null;
 
       // Copy text to clipboard first - this always works
@@ -295,6 +300,7 @@ class ClipboardManager {
         // xdotool reports success on GNOME Wayland while nothing arrives, so
         // GNOME's own portal is the only way in.
         method = "gnome-remote-desktop";
+        gnomePasteCalled = true;
         deliveryResult = await gnomePaste.paste(text, originalClipboard, primaryBefore);
       } else {
         method = "linux-tools";
@@ -320,6 +326,8 @@ class ClipboardManager {
       });
       return deliveryResult || { delivered: true, method, enterSent: false };
     } catch (error) {
+      // The paste beforePaste prepared for never came.
+      if (gnomePaste && !gnomePasteCalled) gnomePaste.resumeHeld();
       this.safeLog("❌ Paste operation failed", {
         platform,
         method,

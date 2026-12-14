@@ -100,6 +100,10 @@ class GnomeWaylandPaste {
     // The restore still waiting, if a paste was sent less than
     // restoreDelayMs ago.
     this._pending = null;
+    // A restore beforePaste stopped, for the paste that follows to take over.
+    this._held = null;
+    // A restore under way: it reads and writes both selections.
+    this._restoring = null;
   }
 
   /** What Settings and setup show: allowed, cancelled, or not asked yet. */
@@ -162,15 +166,15 @@ class GnomeWaylandPaste {
       };
     }
 
-    // A dictation inside the previous one's wait: that restore is cancelled,
-    // or it could fire before this target reads. What the user had before the
-    // first dictation goes back instead of the first dictation's text.
-    const pending = this._pending;
-    if (pending) {
-      clearTimeout(pending.timer);
-      this._pending = null;
-      if (snapshot && snapshot.text === pending.text) snapshot = pending.snapshot;
-      if (primaryBefore === pending.text) primaryBefore = pending.primaryBefore;
+    // A dictation inside the previous one's wait: beforePaste stopped that
+    // restore, or it could fire before this target reads. What the user had
+    // before the first dictation goes back instead of its text.
+    this._stopPending();
+    const held = this._held;
+    this._held = null;
+    if (held) {
+      if (snapshot && snapshot.text === held.text) snapshot = held.snapshot;
+      if (primaryBefore === held.text) primaryBefore = held.primaryBefore;
     }
 
     try {
@@ -181,7 +185,6 @@ class GnomeWaylandPaste {
     }
 
     const outcome = await this.paster.paste("shift+insert");
-    if (outcome === OUTCOME.DECLINED) this.state.setDeclined(true);
     if (outcome !== OUTCOME.PASTED) {
       // The text stays in both selections for the user's own Ctrl+V.
       return {
@@ -198,9 +201,7 @@ class GnomeWaylandPaste {
 
     // The target reads the selections after the keys arrive, so they go back
     // only after restoreDelayMs.
-    const record = { text, snapshot, primaryBefore, timer: null };
-    record.timer = setTimeout(() => this._restore(record), this.restoreDelayMs);
-    this._pending = record;
+    this._arm({ text, snapshot, primaryBefore, timer: null });
     return {
       delivered: true,
       dispatched: true,
@@ -210,11 +211,49 @@ class GnomeWaylandPaste {
   }
 
   /**
+   * Call before the clipboard is snapshotted for the next paste. A restore
+   * still waiting is stopped and held for that paste, and one under way is
+   * waited out, so the snapshot sees neither half-restored selections nor a
+   * restore that lands after the new text is written. Back-to-back
+   * dictations wait for no timer.
+   */
+  async beforePaste() {
+    this._stopPending();
+    if (this._restoring) await this._restoring;
+  }
+
+  /** The paste beforePaste prepared for never came: the held restore goes ahead. */
+  resumeHeld() {
+    const held = this._held;
+    this._held = null;
+    if (held) this._arm(held);
+  }
+
+  _stopPending() {
+    const pending = this._pending;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this._pending = null;
+    // A restore stopped earlier for the same text keeps its older snapshot.
+    if (!this._held) this._held = pending;
+  }
+
+  _arm(record) {
+    record.timer = setTimeout(() => {
+      if (this._pending === record) this._pending = null;
+      const run = this._restore(record).finally(() => {
+        if (this._restoring === run) this._restoring = null;
+      });
+      this._restoring = run;
+    }, this.restoreDelayMs);
+    this._pending = record;
+  }
+
+  /**
    * Gives each selection back, but only while it still holds the dictated
    * text: something the user copied or selected since then stays.
    */
   async _restore(record) {
-    if (this._pending === record) this._pending = null;
     const { text, snapshot, primaryBefore } = record;
     try {
       const clipboardNow = await this.clipboard.readText();

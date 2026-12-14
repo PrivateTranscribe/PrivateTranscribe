@@ -19,14 +19,17 @@ afterEach(() => {
  * clipboard faked. `ozonePlatform` is what the launcher passed, if anything.
  * No permission is saved, so GNOME's portal is never called.
  */
-function gnomeSession(ozonePlatform: string, display = ":0") {
+function gnomeSession(ozonePlatform: string, display = ":0", slowReadMs = 0) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "pt-gnome-route-"));
   dirs.push(userData);
   const selections = { clipboard: "before", primary: "selected before" };
   const clipboard = {
-    read: async () => [
-      { types: ["text/plain"], getType: async () => new Blob([selections.clipboard]) },
-    ],
+    read: async () => {
+      const text = selections.clipboard;
+      // A slow clipboard owner: the snapshot takes a while to come back.
+      if (slowReadMs) await new Promise((resolve) => setTimeout(resolve, slowReadMs));
+      return [{ types: ["text/plain"], getType: async () => new Blob([text]) }];
+    },
     readText: async () => selections.clipboard,
     // Like Chromium on X11, a clipboard write also replaces the primary.
     writeText: vi.fn(async (text: string) => {
@@ -140,5 +143,33 @@ describe("ClipboardManager on GNOME Wayland", () => {
       fallbackReason: "no-xwayland",
       clipboardUnreachable: true,
     });
+  });
+
+  test("a dictation right as the last one's restore comes due pastes its own text", async () => {
+    // Back-to-back prompts: the second starts as the first one's 1 s restore fires.
+    vi.useFakeTimers();
+    const { manager, selections } = gnomeSession("x11", ":0", 20);
+    const gnomePaste = manager.getGnomeWaylandPaste();
+    const atKeys: (typeof selections)[] = [];
+    gnomePaste.paster = {
+      paste: async () => {
+        atKeys.push({ ...selections });
+        return "pasted";
+      },
+    };
+    const first = manager.pasteText("one");
+    await vi.advanceTimersByTimeAsync(20);
+    await first;
+    await vi.advanceTimersByTimeAsync(990);
+    const second = manager.pasteText("two");
+    await vi.advanceTimersByTimeAsync(100);
+    await second;
+    expect(atKeys).toEqual([
+      { clipboard: "one", primary: "one" },
+      { clipboard: "two", primary: "two" },
+    ]);
+    // What the user had before both dictations comes back, not "one".
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(selections).toEqual({ clipboard: "before", primary: "selected before" });
   });
 });
