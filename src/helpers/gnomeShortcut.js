@@ -43,8 +43,17 @@ function getDBus() {
   }
 }
 
+function runGsettings(args) {
+  return execFileSync("gsettings", args, { encoding: "utf-8", stdio: "pipe" });
+}
+
 class GnomeShortcutManager {
-  constructor() {
+  /**
+   * @param {object} [options]
+   * @param {(args: string[]) => string} [options.run] runs gsettings
+   */
+  constructor({ run = runGsettings } = {}) {
+    this.run = run;
     this.bus = null;
     this.callback = null;
     /** Gets the id a custom shortcut from gnomeShortcutRegistry.js sends. */
@@ -149,35 +158,24 @@ class GnomeShortcutManager {
 
       const command = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.Toggle`;
 
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name", "PrivateTranscribe Toggle"],
-        { stdio: "pipe" }
-      );
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut],
-        { stdio: "pipe" }
-      );
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command", command],
-        { stdio: "pipe" }
-      );
+      this.run([
+        "set",
+        `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`,
+        "name",
+        "PrivateTranscribe Toggle",
+      ]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut]);
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command", command]);
 
       if (!alreadyRegistered) {
         const newBindings = [...existing, KEYBINDING_PATH];
         const bindingsStr = "['" + newBindings.join("', '") + "']";
-        execFileSync(
-          "gsettings",
-          [
-            "set",
-            "org.gnome.settings-daemon.plugins.media-keys",
-            "custom-keybindings",
-            bindingsStr,
-          ],
-          { stdio: "pipe" }
-        );
+        this.run([
+          "set",
+          "org.gnome.settings-daemon.plugins.media-keys",
+          "custom-keybindings",
+          bindingsStr,
+        ]);
       }
 
       this.isRegistered = true;
@@ -200,11 +198,7 @@ class GnomeShortcutManager {
     }
 
     try {
-      execFileSync(
-        "gsettings",
-        ["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut],
-        { stdio: "pipe" }
-      );
+      this.run(["set", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding", shortcut]);
       debugLogger.log(`[GnomeShortcut] Keybinding updated to "${shortcut}"`);
       return true;
     } catch (err) {
@@ -216,37 +210,21 @@ class GnomeShortcutManager {
   async unregisterKeybinding() {
     try {
       const existing = this.getExistingKeybindings();
-      const filtered = existing.filter((p) => p !== KEYBINDING_PATH);
-
-      if (filtered.length === 0) {
-        execFileSync(
-          "gsettings",
-          ["set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", "[]"],
-          { stdio: "pipe" }
-        );
-      } else {
-        const bindingsStr = "['" + filtered.join("', '") + "']";
-        execFileSync(
-          "gsettings",
-          [
-            "set",
-            "org.gnome.settings-daemon.plugins.media-keys",
-            "custom-keybindings",
-            bindingsStr,
-          ],
-          { stdio: "pipe" }
-        );
+      // Only our own entry leaves the list; the user's shortcuts stay.
+      if (existing.includes(KEYBINDING_PATH)) {
+        const filtered = existing.filter((p) => p !== KEYBINDING_PATH);
+        const bindingsStr = filtered.length ? "['" + filtered.join("', '") + "']" : "[]";
+        this.run([
+          "set",
+          "org.gnome.settings-daemon.plugins.media-keys",
+          "custom-keybindings",
+          bindingsStr,
+        ]);
       }
 
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name"], {
-        stdio: "pipe",
-      });
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding"], {
-        stdio: "pipe",
-      });
-      execFileSync("gsettings", ["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command"], {
-        stdio: "pipe",
-      });
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "name"]);
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "binding"]);
+      this.run(["reset", `${KEYBINDING_SCHEMA}:${KEYBINDING_PATH}`, "command"]);
 
       this.isRegistered = false;
       debugLogger.log("[GnomeShortcut] Keybinding unregistered successfully");
@@ -257,27 +235,24 @@ class GnomeShortcutManager {
     }
   }
 
+  /**
+   * GNOME's list of custom shortcuts. Throws when it can't be read, so a
+   * register or unregister never writes a list that has lost the user's own
+   * shortcuts.
+   */
   getExistingKeybindings() {
-    try {
-      const output = execFileSync(
-        "gsettings",
-        ["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"],
-        { encoding: "utf-8" }
-      );
-      const match = output.match(/\[([^\]]*)\]/);
-      if (!match) return [];
-
-      const content = match[1];
-      if (!content.trim()) return [];
-
-      return content
-        .split(",")
-        .map((s) => s.trim().replace(/'/g, ""))
-        .filter(Boolean);
-    } catch (err) {
-      debugLogger.log("[GnomeShortcut] Failed to read existing keybindings:", err.message);
-      return [];
-    }
+    const output = this.run([
+      "get",
+      "org.gnome.settings-daemon.plugins.media-keys",
+      "custom-keybindings",
+    ]);
+    // "@as []" when empty, "['/a/', '/b/']" otherwise.
+    const match = String(output).match(/\[([^\]]*)\]/);
+    if (!match) throw new Error(`Unexpected custom-keybindings value: ${String(output).trim()}`);
+    return match[1]
+      .split(",")
+      .map((s) => s.trim().replace(/'/g, ""))
+      .filter(Boolean);
   }
 
   static convertToGnomeFormat(hotkey) {
