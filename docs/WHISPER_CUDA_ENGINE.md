@@ -311,7 +311,7 @@ This was confusing when CUDA controls were hidden in model/transcription setting
 - download/update/retry/reinstall controls
 - download progress, cancel, and refresh
 - auto-update failure messaging
-- on a PC where the hardware check named a graphics card that is not NVIDIA (`non_nvidia_gpu`) and no engine is installed: a "No NVIDIA card" badge, the card it found, and a secondary "Download GPU engine anyway". A hybrid laptop whose NVIDIA card has no driver lists only its other card, so the download stays. `cpu_only` is also what a failed check returns, and `nvidia_no_cuda` is an NVIDIA card whose driver did not answer, so both keep the normal card. Until the check answers, the download is not the primary button and the helper line keeps its space. "Refresh status" clears the hardware cache and checks again (2026-12-11, #157).
+- on a PC where the hardware check named a graphics card that is not NVIDIA (`non_nvidia_gpu`) and no engine is installed: a "No NVIDIA card" badge, the card it found, and a secondary "Download GPU engine anyway". A hybrid laptop whose NVIDIA card has no driver lists only its other card, so the download stays. `cpu_only` is also what a failed check returns, and `nvidia_no_cuda` is an NVIDIA card whose driver did not answer, so both keep the normal card. Until the check answers, the download is not the primary button and the helper line keeps its space. "Refresh status" clears the hardware cache and checks again (2026-12-11, #157). On Linux, a display card `lspci` lists from any vendor but NVIDIA counts as such a card, a virtual machine's QXL or VirtIO adapter included, since the check worked and found no NVIDIA card (#204).
 
 Keep this visible. Do not bury CUDA update controls only inside advanced/model-specific UI.
 

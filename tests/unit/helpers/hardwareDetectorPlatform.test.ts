@@ -73,6 +73,10 @@ const LSPCI_NVIDIA =
 const LSPCI_AMD =
   "01:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 6800";
 
+// The display adapter of a QEMU/KVM virtual machine, as Ubuntu 26.04 lists it.
+const LSPCI_QXL =
+  "00:01.0 VGA compatible controller: Red Hat, Inc. QXL paravirtual graphic card (rev 05)";
+
 const notFound = () => {
   throw new Error("command not found");
 };
@@ -243,6 +247,25 @@ describe("detectLinuxGPU — lspci fallback when nvidia-smi and rocm-smi are abs
     await new HardwareDetector().detectLinuxGPU(gpu);
     expect(gpu.vendor).toBe("amd");
     expect(gpu.available).toBe(true);
+  });
+
+  it("names a card from another vendor, such as a virtual machine's, as a non-NVIDIA card", async () => {
+    stubLspciOnly(LSPCI_QXL);
+    const gpu = makeGpu();
+    const detector = new HardwareDetector();
+    await detector.detectLinuxGPU(gpu);
+    expect(gpu.vendor).toBe("other");
+    expect(gpu.available).toBe(true);
+    expect(gpu.model).toBe("Red Hat, Inc. QXL paravirtual graphic card");
+    expect(gpu.cuda.available).toBe(false);
+  });
+
+  it("leaves the GPU unknown when lspci lists no display card", async () => {
+    stubLspciOnly("");
+    const gpu = makeGpu();
+    await new HardwareDetector().detectLinuxGPU(gpu);
+    expect(gpu.available).toBe(false);
+    expect(gpu.vendor).toBeNull();
   });
 });
 
