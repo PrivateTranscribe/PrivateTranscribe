@@ -384,6 +384,68 @@ const screenLocked = () =>
     { encoding: "utf8" }
   ).includes("true");
 
+test("a key GNOME dropped for another asks again, and taps meanwhile (A, B, back to A)", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(180_000);
+  forgetGnomeApprovals();
+  await controlPanel.evaluate(() => {
+    localStorage.setItem("activationMode", "push");
+    localStorage.setItem("dictationKey", "CommandOrControl+Alt+U");
+  });
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, controlPanel: panel } = await relaunchElectronApp();
+  const holdState = async () =>
+    (await panel.evaluate(() => window.electronAPI?.getHotkeyModeInfo?.()))?.gnomeHold;
+  // GNOME keeps one approved list per app: approving B replaces A. A bind
+  // that opens GNOME's window settles once the window is answered.
+  const switchTo = (key: string) => panel.evaluate((k) => window.electronAPI.updateHotkey(k), key);
+  await answerGnomeWindow("add");
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+
+  const toKeyB = switchTo("CommandOrControl+Alt+J");
+  await answerGnomeWindow("add");
+  await toKeyB;
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+
+  const backToA = switchTo("CommandOrControl+Alt+U");
+  await expect.poll(portalRequestPending, { timeout: 15_000 }).toBe(true);
+  expect(await holdState()).toMatchObject({ active: false, asking: true });
+  await allowMicrophone(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  // The key taps while GNOME's window waits.
+  pressKeys("tap", "ctrl+alt+u");
+  await expect.poll(dictation, { timeout: 5_000 }).toEqual(["toggle-dictation"]);
+  await pause(1_500);
+  pressKeys("tap", "ctrl+alt+u");
+  await expect
+    .poll(dictation, { timeout: 5_000 })
+    .toEqual(["toggle-dictation", "toggle-dictation"]);
+  await pause(3_000);
+
+  await answerGnomeWindow("add");
+  await backToA;
+  await expect.poll(holdState, { timeout: 15_000 }).toMatchObject({ active: true });
+  await pause(3_000);
+  const held = await recordSends(app);
+  pressKeys("hold", "1.5", "ctrl+alt+u");
+  await expect
+    .poll(
+      async () =>
+        (await held())
+          .filter((m) => /^(start|stop|toggle|cancel)-dictation$/.test(m.channel))
+          .map((m) => m.channel),
+      { timeout: 5_000 }
+    )
+    .toEqual(["start-dictation", "stop-dictation"]);
+});
+
 test("a held key the screen lock interrupts is discarded, and the next press works", async ({
   userDataDir,
   controlPanel,
