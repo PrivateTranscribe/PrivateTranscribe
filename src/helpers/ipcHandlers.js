@@ -691,6 +691,10 @@ class IPCHandlers {
       return this.environmentManager.saveOpenAIKey(key);
     });
 
+    ipcMain.handle("get-key-protection", async () => {
+      return this.environmentManager.getKeyProtection();
+    });
+
     ipcMain.handle("create-production-env-file", async (event, apiKey) => {
       return this.environmentManager.createProductionEnvFile(apiKey);
     });

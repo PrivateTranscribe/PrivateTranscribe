@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { Input } from "./input";
 
@@ -25,6 +25,7 @@ export default function ApiKeyInput({
   saved = true,
 }: ApiKeyInputProps) {
   const hasKey = apiKey.length > 0 && saved;
+  const protection = useKeyProtection(hasKey, apiKey);
   const variantClasses = variant === "purple" ? "border-primary focus:border-primary" : "";
 
   return (
@@ -46,6 +47,47 @@ export default function ApiKeyInput({
         )}
       </div>
       {helpText && <p className="text-[11px] text-muted-foreground/70 mt-1">{helpText}</p>}
+      {protection && PROTECTION_NOTES[protection] && (
+        <p className="text-[11px] text-warning mt-1" data-testid="key-protection-note">
+          {PROTECTION_NOTES[protection]}
+        </p>
+      )}
     </div>
   );
+}
+
+type KeyProtection = "none" | "protected" | "obfuscated" | "plain";
+
+/**
+ * Linux only: a session with no keyring password encrypts keys with
+ * Chromium's fixed fallback key, and one with no keyring at all leaves them in
+ * a plain file. The field says so, and how to fix the first.
+ */
+const PROTECTION_NOTES: Partial<Record<KeyProtection, string>> = {
+  obfuscated:
+    "This PC's keyring has no password, so the key is only lightly protected. Set a password on the login keyring in Passwords and Keys, then restart PrivateTranscribe and enter the key again.",
+  plain:
+    "This PC has no keyring, so the key is saved unencrypted in PrivateTranscribe's settings folder.",
+};
+
+/** Asks the main process how the saved keys are kept, once a save has settled. */
+function useKeyProtection(hasKey: boolean, apiKey: string): KeyProtection | null {
+  const [answer, setAnswer] = useState<{ forKey: string; value: KeyProtection } | null>(null);
+  useEffect(() => {
+    const ask = window.electronAPI?.getKeyProtection;
+    if (!hasKey || !ask) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      ask()
+        .then((value) => {
+          if (!cancelled) setAnswer({ forKey: apiKey, value });
+        })
+        .catch(() => {});
+    }, 800);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasKey, apiKey]);
+  return hasKey && answer?.forKey === apiKey ? answer.value : null;
 }
