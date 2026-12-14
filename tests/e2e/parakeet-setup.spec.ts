@@ -419,37 +419,45 @@ test.describe("Parakeet in settings", () => {
     await expect.poll(() => stored(page, "localTranscriptionProvider")).toBe("whisper");
   });
 
-  test("a small NVIDIA card gets its own card copy, and none once on Turbo", async ({
-    controlPanel: page,
-    electronApp,
-  }) => {
-    await page.setViewportSize(VIEWPORT);
-    await fakeHardware(electronApp, page, SMALL_NVIDIA);
-    await stubParakeet(electronApp, PASS);
-    await openDictationPage(page, {
-      spokenLanguages: JSON.stringify(["da"]),
-      whisperModel: "small",
-      whisperForceCpu: "false",
-    });
+  // Settings swaps a model that is not on disk for one that is, so both
+  // models the test stores have to be there, whatever this machine holds.
+  test.describe("with Small and Turbo on disk", () => {
+    test.use({ seedWhisperModels: ["small", "turbo"] });
 
-    const card = page.getByTestId("parakeet-offer");
-    await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card).toContainText("Your graphics card only has room for a small Whisper model");
-    await card.scrollIntoViewIfNeeded();
-    await shoot(page, "after-14-settings-small-nvidia-card");
+    test("a small NVIDIA card gets its own card copy, and none once on Turbo", async ({
+      controlPanel: page,
+      electronApp,
+    }) => {
+      await page.setViewportSize(VIEWPORT);
+      await fakeHardware(electronApp, page, SMALL_NVIDIA);
+      await stubParakeet(electronApp, PASS);
+      await openDictationPage(page, {
+        spokenLanguages: JSON.stringify(["da"]),
+        whisperModel: "small",
+        whisperForceCpu: "false",
+      });
 
-    // Someone who picked Turbo by hand already runs the stronger engine.
-    await openDictationPage(page, {
-      spokenLanguages: JSON.stringify(["da"]),
-      whisperModel: "turbo",
-      whisperForceCpu: "false",
+      const card = page.getByTestId("parakeet-offer");
+      await expect(card).toBeVisible({ timeout: 15_000 });
+      await expect(card).toContainText(
+        "Your graphics card only has room for a small Whisper model"
+      );
+      await card.scrollIntoViewIfNeeded();
+      await shoot(page, "after-14-settings-small-nvidia-card");
+
+      // Someone who picked Turbo by hand already runs the stronger engine.
+      await openDictationPage(page, {
+        spokenLanguages: JSON.stringify(["da"]),
+        whisperModel: "turbo",
+        whisperForceCpu: "false",
+      });
+      await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+      await page.waitForTimeout(800);
+      await expect(page.getByTestId("parakeet-offer")).toHaveCount(0);
+      // The picker agrees with the card: Whisper stays the recommended engine.
+      await expect(page.getByTestId("engine-whisper")).toContainText("Recommended");
+      await expect(page.getByTestId("engine-parakeet")).not.toContainText("Recommended");
     });
-    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(800);
-    await expect(page.getByTestId("parakeet-offer")).toHaveCount(0);
-    // The picker agrees with the card: Whisper stays the recommended engine.
-    await expect(page.getByTestId("engine-whisper")).toContainText("Recommended");
-    await expect(page.getByTestId("engine-parakeet")).not.toContainText("Recommended");
   });
 
   test("a spoken language outside the 25 gets a plain warning and no card", async ({

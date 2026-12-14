@@ -24,6 +24,15 @@ async function openSetupStep(page: import("@playwright/test").Page) {
   await expect(page.getByTestId("onboarding-language")).toBeVisible();
 }
 
+/** Base's row in setup's full model list. */
+async function showBaseRow(page: import("@playwright/test").Page) {
+  const showAll = page.getByRole("button", { name: "Show all models" });
+  if (await showAll.isVisible()) await showAll.click();
+  return page
+    .getByText("Base", { exact: true })
+    .locator("xpath=ancestor::div[contains(@class, 'rounded-lg')][1]");
+}
+
 test.describe("Onboarding dictation language", () => {
   test("asks which languages the user speaks during setup", async ({ controlPanel }) => {
     await openSetupStep(controlPanel);
@@ -80,10 +89,9 @@ test.describe("Onboarding dictation language", () => {
     });
   });
 
-  // Both specs below pin the selection to Base. The picker drops a model that
-  // is not on disk and snaps to the first downloaded one, so without a seeded
-  // cache these assert against whatever the machine happens to have — they
-  // passed only on a developer box that had Base downloaded.
+  // Both specs below need Base on disk: setup only lets the user pick a model
+  // that is downloaded, so the cache is seeded rather than left to whatever the
+  // machine happens to have.
   test.describe("with Base downloaded", () => {
     test.use({ seedWhisperModels: ["base"] });
 
@@ -96,9 +104,22 @@ test.describe("Onboarding dictation language", () => {
       await controlPanel.evaluate(() => {
         localStorage.setItem("preferredLanguage", "da");
         localStorage.setItem("useLocalWhisper", "true");
-        localStorage.setItem("whisperModel", "base");
       });
       await openSetupStep(controlPanel);
+
+      // Setup puts its own pick in place once the hardware check answers, and
+      // for Danish that is never Base. Only a user's own pick keeps Base, so
+      // wait for setup's pick and then choose Base by hand. A seeded "base"
+      // used to pass only while the check was still running.
+      await expect
+        .poll(() => controlPanel.evaluate(() => localStorage.getItem("whisperModel")), {
+          timeout: 15_000,
+        })
+        .not.toBe("base");
+      await (await showBaseRow(controlPanel)).click();
+      await expect
+        .poll(() => controlPanel.evaluate(() => localStorage.getItem("whisperModel")))
+        .toBe("base");
 
       const warning = controlPanel.getByTestId("onboarding-language-model-warning");
       await expect(warning).toBeVisible();
@@ -116,17 +137,17 @@ test.describe("Onboarding dictation language", () => {
       controlPanel,
     }) => {
       // The meters were language-blind, so Base advertised a middling accuracy
-      // bar to a Danish user while getting most of their words wrong.
+      // bar to a Danish user while getting most of their words wrong. Base's
+      // own row is read, since setup selects its own pick for the language.
       const filledBars = async () =>
-        controlPanel
+        (await showBaseRow(controlPanel))
           .locator('[title^="Accuracy"]')
           .first()
-          .evaluate((el) => el.getAttribute("title"));
+          .getAttribute("title");
 
       await controlPanel.evaluate(() => {
         localStorage.setItem("preferredLanguage", "en");
         localStorage.setItem("useLocalWhisper", "true");
-        localStorage.setItem("whisperModel", "base");
       });
       await openSetupStep(controlPanel);
       const englishTitle = await filledBars();

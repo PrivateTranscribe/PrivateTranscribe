@@ -480,11 +480,24 @@ ${rows}`;
           } else if (line.includes("Intel")) {
             gpu.vendor = "intel";
             gpu.available = true;
+          } else if (line.trim()) {
+            // Another vendor's card, such as a virtual machine's display adapter
+            // (QXL, VirtIO, VMware SVGA). The check worked and found no NVIDIA
+            // card, which is a different answer from a check that failed, so
+            // the GPU engine card stops offering its download first (#204).
+            gpu.vendor = "other";
+            gpu.available = true;
           }
 
           const match = line.match(/\[([^\]]+)\]/);
           if (match) {
             gpu.model = match[1];
+          } else if (gpu.vendor === "other") {
+            gpu.model =
+              line
+                .replace(/^.*?controller:\s*/i, "")
+                .replace(/\s*\(rev [^)]*\)\s*$/i, "")
+                .trim() || null;
           }
         }
       } catch (error) {
@@ -724,7 +737,13 @@ ${rows}`;
       rec.localTranscriptionProvider = "whisper";
       rec.transcriptionProvider = "local";
       const vendorName = this.getVendorDisplayName(gpu.vendor);
-      if (process.platform === "linux") {
+      if (gpu.vendor === "other") {
+        // A card the check could name but not place, such as a virtual
+        // machine's display adapter: its own name says more than "Other".
+        rec.reasoning.push(
+          `${gpu.model || "This graphics card"} is not an NVIDIA card - Whisper will run on CPU (GPU acceleration currently requires NVIDIA CUDA)`
+        );
+      } else if (process.platform === "linux") {
         rec.reasoning.push(
           `${vendorName} GPU detected - Whisper will run on CPU (GPU acceleration currently requires NVIDIA CUDA on this platform)`
         );
