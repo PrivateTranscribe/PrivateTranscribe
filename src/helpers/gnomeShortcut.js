@@ -207,6 +207,11 @@ class GnomeShortcutManager {
     }
   }
 
+  /** Whether GNOME's list holds this app's dictation entry, from any run. */
+  hasKeybinding() {
+    return this.getExistingKeybindings().includes(KEYBINDING_PATH);
+  }
+
   async unregisterKeybinding() {
     try {
       const existing = this.getExistingKeybindings();
