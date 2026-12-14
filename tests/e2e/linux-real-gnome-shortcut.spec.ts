@@ -415,7 +415,8 @@ test("a held key the screen lock interrupts is discarded, and the next press wor
     execFileSync("sudo", ["-n", "loginctl", "lock-session", session]);
     await expect
       .poll(dictation, { timeout: 5_000 })
-      .toEqual(["start-dictation", "discard-dictation"]);
+      // As on Windows: the overlay drops the recording, then the press ends.
+      .toEqual(["start-dictation", "discard-dictation", "cancel-dictation"]);
     await expect(recordingHalo(overlayWindow)).toBeHidden({ timeout: 10_000 });
     await released;
   } finally {
