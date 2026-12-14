@@ -34,6 +34,17 @@ function makeDeps() {
   return { shortcuts: { register, unregister }, logger };
 }
 
+// The defaults differ on Linux, so these run as Windows on any CI runner.
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+beforeEach(() => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  vi.resetModules();
+});
+afterEach(() => {
+  Object.defineProperty(process, "platform", realPlatform);
+  vi.resetModules();
+});
+
 describe("ReadAloudPlaybackKeys", () => {
   it("replaces active shortcuts and routes custom keys to the right action", async () => {
     const ReadAloudPlaybackKeys = await loadPlaybackKeys();
