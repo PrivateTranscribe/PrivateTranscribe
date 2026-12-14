@@ -51,8 +51,10 @@ class EnvironmentManager {
     this._safeStorage = safeStorage;
     this._encryptedStorePath = path.join(app.getPath("userData"), "keys.enc");
     this._plainEnvPath = path.join(app.getPath("userData"), ".env");
-    /** Set before `ready` resolves; nothing reads it earlier. */
+    /** Known once `_checkEncryption` has run; until then false. */
     this._encryptionAvailable = false;
+    /** The one encryption check, started at boot or at the first key save. */
+    this._encryptionCheck = null;
     /** The keys saved in the app, by SECRET_ENV_KEYS name. */
     this._secrets = new Map();
     /** keys.enc writes, one at a time, each with the keys as they are then. */
@@ -68,12 +70,13 @@ class EnvironmentManager {
   // ──────────────────────────────────────────────────────────────────────────
 
   async _loadSecrets() {
-    try {
-      this._encryptionAvailable = await this._safeStorage.isAsyncEncryptionAvailable();
-    } catch (err) {
-      console.warn("Could not check whether encryption is available:", err.message);
-      this._encryptionAvailable = false;
-    }
+    // On Linux the first safeStorage call opens the desktop keyring. A session
+    // with no login keyring, such as one that signs in automatically, then
+    // shows GNOME's "Choose password for new keyring" window, and it did so at
+    // every start with no key saved at all (#204). So on Linux the keyring is
+    // asked only once there is a key to read, move or save.
+    if (process.platform === "linux" && !this._hasKeyToLoad()) return;
+    await this._checkEncryption();
     // Encryption unavailable (e.g. headless Linux without a keyring): the
     // plain file loaded above is the only store.
     if (!this._encryptionAvailable) return;
@@ -151,6 +154,26 @@ class EnvironmentManager {
     // The OS rotated its key, or offers a stronger one: write the store again
     // so it stops depending on the old key.
     if (shouldReEncrypt) await this._persistEncryptedStore();
+  }
+
+  /** Asks once whether the OS can encrypt; every later call shares that answer. */
+  _checkEncryption() {
+    if (!this._encryptionCheck) {
+      this._encryptionCheck = (async () => {
+        try {
+          this._encryptionAvailable = await this._safeStorage.isAsyncEncryptionAvailable();
+        } catch (err) {
+          console.warn("Could not check whether encryption is available:", err.message);
+          this._encryptionAvailable = false;
+        }
+      })();
+    }
+    return this._encryptionCheck;
+  }
+
+  /** A key store on disk, or a key a plain file gave this start. */
+  _hasKeyToLoad() {
+    return fs.existsSync(this._encryptedStorePath) || this._hasSavedKey();
   }
 
   /** Whether any saved key has a value. A cleared key leaves an empty entry. */
@@ -370,6 +393,12 @@ class EnvironmentManager {
       return { success: true };
     }
     this._secrets.set(envVarName, key);
+    if (!this._encryptionCheck) {
+      // The keyring was left alone at start because no key existed. A cleared
+      // key leaves nothing to write, so it still is not asked.
+      if (!this._hasSavedKey()) return { success: true };
+      await this._checkEncryption();
+    }
     // Without encryption the plain file is the store.
     const saved = this._encryptionAvailable
       ? await this._persistEncryptedStore()
