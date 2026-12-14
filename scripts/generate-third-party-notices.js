@@ -109,7 +109,12 @@ function declaredLicense(packageJson, lockEntry) {
   const value = packageJson?.license ?? lockEntry.license;
   if (typeof value === "string" && value.trim()) return value.trim();
   if (value && typeof value.type === "string") return value.type;
-  const legacy = Array.isArray(packageJson?.licenses) ? packageJson.licenses : [];
+  // pause-stream declares ["MIT", "Apache2"]: a list, as the old "licenses" field.
+  const legacy = Array.isArray(value)
+    ? value
+    : Array.isArray(packageJson?.licenses)
+      ? packageJson.licenses
+      : [];
   const types = legacy
     .map((item) => (typeof item === "string" ? item : item?.type))
     .filter(Boolean);

@@ -82,17 +82,20 @@ function createWindowsHoldDictation({ windowManager, logger }) {
  * @returns {() => void} removes the handler.
  */
 function discardDictationOnLock({ powerMonitor, gestureController, windowManager, logger }) {
-  const onLock = () => {
-    // The overlay hears of the lock first, while it still knows which hold
-    // began its recording: a cancel sent first would clear that, and a
-    // recording still starting would then be kept instead of discarded.
-    windowManager.sendDiscardDictation();
-    if (gestureController.discard()) {
-      logger.info("[Activation] The PC locked while the dictation key was held; press discarded");
-    }
-  };
+  const onLock = () => discardHeldDictation({ gestureController, windowManager, logger });
   powerMonitor.on("lock-screen", onLock);
   return () => powerMonitor.removeListener("lock-screen", onLock);
 }
 
-module.exports = { createWindowsHoldDictation, discardDictationOnLock };
+/** Discard the dictation the screen lock interrupted. */
+function discardHeldDictation({ gestureController, windowManager, logger }) {
+  // The overlay hears of the lock first, while it still knows which hold
+  // began its recording: a cancel sent first would clear that, and a
+  // recording still starting would then be kept instead of discarded.
+  windowManager.sendDiscardDictation();
+  if (gestureController.discard()) {
+    logger.info("[Activation] The PC locked while the dictation key was held; press discarded");
+  }
+}
+
+module.exports = { createWindowsHoldDictation, discardDictationOnLock, discardHeldDictation };

@@ -182,4 +182,38 @@ describe("what GNOME already runs on a key", () => {
     expect(findGnomeKeyOwner("Control+Alt+J", { run })).toBeNull();
     expect(findGnomeKeyOwner("Control+Alt+K", { run })).toBeNull();
   });
+
+  it("moves its keys to Electron's own shortcuts when the app's D-Bus service is down", () => {
+    const gsettings = fakeGsettings(["/other/app/"]);
+    const registry = new GnomeShortcutRegistry({ run: gsettings.run, logger: silent });
+    const pressed: string[] = [];
+    registry.register("Ctrl+Alt+R", () => pressed.push("read"));
+
+    const electron = new Map<string, () => void>();
+    const globalShortcut = {
+      register: (accelerator: string, callback: () => void) => {
+        electron.set(accelerator, callback);
+        return true;
+      },
+      unregister: (accelerator: string) => void electron.delete(accelerator),
+      isRegistered: (accelerator: string) => electron.has(accelerator),
+    };
+    registry.fallBackTo(globalShortcut);
+
+    // No custom shortcut is left that runs a dbus-send nobody answers.
+    expect(gsettings.list()).toEqual(["/other/app/"]);
+    expect(registry.isRegistered("Ctrl+Alt+R")).toBe(true);
+    electron.get("Ctrl+Alt+R")!();
+    expect(pressed).toEqual(["read"]);
+
+    expect(registry.register("Ctrl+Alt+Right", () => undefined)).toBe(true);
+    expect(gsettings.list()).toEqual(["/other/app/"]);
+    registry.unregister("Ctrl+Alt+Right");
+    expect(electron.has("Ctrl+Alt+Right")).toBe(false);
+
+    // Only its own keys go: the dictation key is Electron's too.
+    electron.set("Control+Space", () => undefined);
+    registry.unregisterAll();
+    expect([...electron.keys()]).toEqual(["Control+Space"]);
+  });
 });

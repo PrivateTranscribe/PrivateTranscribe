@@ -6,6 +6,10 @@ export type GnomeHoldState = {
   active: boolean;
   declined?: boolean;
   deferred?: boolean;
+  /** GNOME's bind failed or the shortcut was lost; the key taps until asked again. */
+  failed?: boolean;
+  /** GNOME's Add Keyboard Shortcuts window is open now. */
+  asking?: boolean;
 };
 
 export type LocalTranscriptionProvider = "whisper" | "nvidia";

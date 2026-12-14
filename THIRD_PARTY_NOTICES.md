@@ -1139,7 +1139,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `onnxruntime-web@1.22.0-dev.20250409-89f8206ba4`: `MIT`, by fs-eire, <https://github.com/Microsoft/onnxruntime>, no licence file in the package, contains ONNX Runtime (see above)
 - `parse-cache-control@1.0.1`: `BSD`, <https://github.com/roryf/parse-cache-control>, licence text 90
 - `parse-entities@4.0.2`: `MIT`, <https://github.com/wooorm/parse-entities>, licence text 91
-- `pause-stream@0.0.11`: `no licence declared`, <https://github.com/dominictarr/pause-stream>, licence text 92
+- `pause-stream@0.0.11`: `MIT OR Apache2`, <https://github.com/dominictarr/pause-stream>, licence text 92
 - `phonemizer@1.2.1`: `Apache-2.0`, <https://github.com/xenova/phonemizer.js>, licence text 76, contains eSpeak NG (see above)
 - `platform@1.3.6`: `MIT`, <https://github.com/bestiejs/platform.js>, licence text 93
 - `process-nextick-args@2.0.1`: `MIT`, <https://github.com/calvinmetcalf/process-nextick-args>, licence text 94

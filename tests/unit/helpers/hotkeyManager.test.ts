@@ -158,6 +158,38 @@ describe("HotkeyManager GNOME hold state", () => {
     manager.gnomeCheckDone = true;
     expect(manager.getGnomeHoldState().probed).toBe(true);
   });
+
+  it("hands a held key the screen lock interrupted to the lock handler, not the gesture", async () => {
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    const gesture = { keyDown: vi.fn(), keyUp: vi.fn() };
+    const onLock = vi.fn();
+    manager.setGnomeHoldHandler(gesture);
+    manager.setGnomeLockHandler(onLock);
+    manager._handleGnomeHoldKey("down");
+    manager._handleGnomeHoldKey("locked");
+    expect(onLock).toHaveBeenCalledTimes(1);
+    expect(gesture.keyUp).not.toHaveBeenCalled();
+  });
+
+  it("leaves a mode change to the start-up bind until the saved key is read", async () => {
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    const updateKeybinding = vi.fn(async () => true);
+    manager.useGnome = true;
+    manager.gnomeManager = { updateKeybinding };
+
+    // Still the default: binding it now would bind a key the user doesn't use.
+    expect(await manager.applyGnomeActivationMode()).toBe(false);
+    expect(updateKeybinding).not.toHaveBeenCalled();
+
+    manager.gnomeHotkeyRead = true;
+    manager.currentHotkey = "Control+Alt+J";
+    expect(await manager.applyGnomeActivationMode()).toBe(true);
+    expect(updateKeybinding).toHaveBeenCalledWith("<Control><Alt>j");
+  });
 });
 
 describe("TrayManager hotkey toggle", () => {

@@ -1342,12 +1342,16 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   <p className="text-xs text-muted-foreground/70">
                     {gnomeHold.declined
                       ? "GNOME's window was cancelled, so the key works as Tap for now."
-                      : "GNOME asks once before it shows PrivateTranscribe the key held down. Its Add Keyboard Shortcuts window opens when you press Allow or finish setup. Choose Add there."}
+                      : gnomeHold.failed
+                        ? "GNOME didn't set up the hold shortcut, so the key works as Tap for now."
+                        : gnomeHold.asking
+                          ? "GNOME's Add Keyboard Shortcuts window is open. Choose Add there."
+                          : "GNOME asks once before it shows PrivateTranscribe the key held down. Its Add Keyboard Shortcuts window opens when you press Allow or finish setup. Choose Add there."}
                   </p>
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={gnomeHoldAsking}
+                    disabled={gnomeHoldAsking || gnomeHold.asking}
                     onClick={async () => {
                       setGnomeHoldAsking(true);
                       try {
@@ -1358,7 +1362,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                       }
                     }}
                   >
-                    {gnomeHold.declined ? "Ask again" : "Allow"}
+                    {gnomeHold.declined ? "Ask again" : gnomeHold.failed ? "Try again" : "Allow"}
                   </Button>
                 </div>
               )}

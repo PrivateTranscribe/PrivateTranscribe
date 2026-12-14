@@ -2344,6 +2344,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       }
     };
     checkHotkeyMode();
+    // Only GNOME on Wayland binds the key through a window that takes time.
+    if (platform !== "linux") return () => window.clearTimeout(probeRecheck);
     // A mode change binds the key again, which takes a moment. GNOME's
     // approval dialog takes the focus, so its answer is known when it returns.
     const recheck = window.setTimeout(checkHotkeyMode, 1500);
@@ -2353,7 +2355,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       window.clearTimeout(probeRecheck);
       window.removeEventListener("focus", checkHotkeyMode);
     };
-  }, [setActivationMode, activationMode]);
+  }, [setActivationMode, activationMode, platform]);
 
   useEffect(() => {
     if (updateError) {
@@ -3124,11 +3126,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                         data-testid="gnome-hold-note"
                       >
                         <p className="text-[11px] text-muted-foreground/80">
-                          {gnomeHold.declined || gnomeHold.deferred
-                            ? "Tap only for now: GNOME hasn't allowed the hold shortcut, so a press starts dictation and the next press stops it."
-                            : "Waiting for GNOME. Choose Add in its Add Keyboard Shortcuts window to use Hold."}
+                          {gnomeHold.failed
+                            ? "Tap only for now: GNOME didn't set up the hold shortcut, so a press starts dictation and the next press stops it."
+                            : gnomeHold.declined || gnomeHold.deferred
+                              ? "Tap only for now: GNOME hasn't allowed the hold shortcut, so a press starts dictation and the next press stops it."
+                              : "Waiting for GNOME. Choose Add in its Add Keyboard Shortcuts window to use Hold."}
                         </p>
-                        {(gnomeHold.declined || gnomeHold.deferred) && (
+                        {(gnomeHold.declined || gnomeHold.deferred || gnomeHold.failed) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -3143,7 +3147,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                               }
                             }}
                           >
-                            Ask GNOME again
+                            {gnomeHold.failed ? "Try again" : "Ask GNOME again"}
                           </Button>
                         )}
                       </div>

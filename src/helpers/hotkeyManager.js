@@ -297,11 +297,20 @@ class HotkeyManager {
     this.gnomeHoldHandler = handler;
   }
 
+  /** GNOME locked the screen while the held key was down. */
+  setGnomeLockHandler(handler) {
+    this.gnomeLockHandler = handler;
+  }
+
   // GNOME on Wayland, in a hold mode: the portal reports the key going down
   // and up. A key-up always goes through, so a press that started before the
   // key was paused cannot leave a hold running.
   _handleGnomeHoldKey(phase) {
     const handler = this.gnomeHoldHandler;
+    if (phase === "locked") {
+      this.gnomeLockHandler?.();
+      return;
+    }
     if (phase === "up") {
       handler?.keyUp();
       return;
@@ -314,6 +323,8 @@ class HotkeyManager {
   /** Bind the GNOME Wayland key again after the activation mode changed. */
   async applyGnomeActivationMode() {
     if (!this.useGnome || !this.gnomeManager) return false;
+    // Until the saved key is read, the start-up bind applies the mode itself.
+    if (!this.gnomeHotkeyRead) return false;
     if (!this.sessionHotkeyEnabled || this.isListeningMode) return false;
     const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(this.currentHotkey);
     return this.gnomeManager.updateKeybinding(gnomeHotkey);
@@ -664,7 +675,9 @@ class HotkeyManager {
         if (dbusOk) {
           this.useGnome = true;
           this.hotkeyCallback = callback;
-          await this.gnomeManager.probeHold().catch((err) => {
+          // The portal check can take a few timeouts on a GNOME without the
+          // portal, so startup doesn't wait for it; Settings shows it pending.
+          this.gnomeManager.probeHold().catch((err) => {
             debugLogger.log("[HotkeyManager] GNOME shortcuts portal check failed:", err.message);
           });
           return true;
@@ -723,14 +736,14 @@ class HotkeyManager {
               )
             );
 
-            if (!this.sessionHotkeyEnabled) {
-              this.currentHotkey = hotkey;
-              return;
-            }
+            // Known before the bind, which can wait on GNOME's window: a mode
+            // change meanwhile binds this key, not the default.
+            this.currentHotkey = hotkey;
+            this.gnomeHotkeyRead = true;
+            if (!this.sessionHotkeyEnabled) return;
 
             const success = await this.gnomeManager.registerKeybinding(gnomeHotkey);
             if (success) {
-              this.currentHotkey = hotkey;
               debugLogger.log(`[HotkeyManager] GNOME hotkey "${hotkey}" registered successfully`);
             } else {
               debugLogger.log("[HotkeyManager] GNOME keybinding failed, falling back to X11");
