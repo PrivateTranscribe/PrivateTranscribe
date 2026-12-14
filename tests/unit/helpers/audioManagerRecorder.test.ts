@@ -115,6 +115,7 @@ describe("AudioManager recorder lifecycle", () => {
       evidence: null,
       dispatched: false,
       clipboardPreserved: false,
+      clipboardUnreachable: false,
       fallbackReason: null,
     });
     expect(onError).not.toHaveBeenCalled();
@@ -140,6 +141,7 @@ describe("AudioManager recorder lifecycle", () => {
       evidence: "none",
       dispatched: true,
       clipboardPreserved: false,
+      clipboardUnreachable: false,
       fallbackReason: null,
     });
   });
@@ -623,7 +625,12 @@ describe("AudioManager recorder lifecycle", () => {
     const manager = new AudioManager();
     manager.longSessionPromotionMs = 60_000;
     vi.spyOn(manager, "runTranscription").mockImplementation(async (_blob, metadata: any) => ({
-      result: { success: true, text: `chunk-${metadata.chunkIndex}`, source: "openai", timings: {} },
+      result: {
+        success: true,
+        text: `chunk-${metadata.chunkIndex}`,
+        source: "openai",
+        timings: {},
+      },
       useLocalWhisper: false,
       localProvider: "whisper",
       activeModel: "gpt-transcribe",
