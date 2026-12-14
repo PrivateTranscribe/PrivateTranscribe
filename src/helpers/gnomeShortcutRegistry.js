@@ -89,9 +89,30 @@ class GnomeShortcutRegistry {
     /** key id -> { accelerator, callback } */
     this.keys = new Map();
     this.cleaned = false;
+    /** Electron's globalShortcut, once the app's D-Bus service has failed. */
+    this.fallback = null;
+    this.fallbackKeys = new Set();
+  }
+
+  /**
+   * Move every key to Electron's own shortcuts, and register later ones there.
+   * Under XWayland those fire only while the app has focus, which beats a
+   * custom shortcut that reaches no running service.
+   */
+  fallBackTo(shortcuts) {
+    if (this.fallback) return;
+    const moving = [...this.keys.values()];
+    this.unregisterAll();
+    this.fallback = shortcuts;
+    for (const { accelerator, callback } of moving) this.register(accelerator, callback);
   }
 
   register(accelerator, callback) {
+    if (this.fallback) {
+      const ok = this.fallback.register(accelerator, callback);
+      if (ok) this.fallbackKeys.add(accelerator);
+      return ok;
+    }
     const shortcut = GnomeShortcutManager.convertToGnomeFormat(accelerator);
     const id = keyIdFor(accelerator);
     if (!id || !GnomeShortcutManager.isValidShortcut(shortcut)) {
@@ -121,16 +142,26 @@ class GnomeShortcutRegistry {
   }
 
   unregister(accelerator) {
+    if (this.fallback) {
+      if (this.fallbackKeys.delete(accelerator)) this.fallback.unregister(accelerator);
+      return;
+    }
     const id = keyIdFor(accelerator);
     if (!this.keys.delete(id)) return;
     this._removePaths([`${PATH_PREFIX}${id}/`]);
   }
 
   isRegistered(accelerator) {
+    if (this.fallback) return this.fallback.isRegistered(accelerator);
     return this.keys.has(keyIdFor(accelerator));
   }
 
   unregisterAll() {
+    if (this.fallback) {
+      for (const accelerator of this.fallbackKeys) this.fallback.unregister(accelerator);
+      this.fallbackKeys.clear();
+      return;
+    }
     const paths = [...this.keys.keys()].map((id) => `${PATH_PREFIX}${id}/`);
     this.keys.clear();
     this._removePaths(paths);
