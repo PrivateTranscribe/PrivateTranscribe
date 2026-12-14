@@ -7,7 +7,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 
 const execFileAsync = promisify(execFile);
-const { requestAppReset } = require("./appReset");
+const { requestAppReset, relaunchOptions } = require("./appReset");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { isOfficialBuild } = require("./officialBuild");
@@ -1884,14 +1884,15 @@ class IPCHandlers {
       // Quit the normal way, so before-quit stops everything else that holds a
       // file, and start again. setImmediate lets this reply reach the renderer.
       setImmediate(() => {
-        // On Linux through the launcher, which picks XWayland on GNOME (#196).
-        // An AppImage starts its own file again: execPath lies inside a mount
-        // that goes away when this process exits.
-        const launcher =
-          process.platform !== "linux"
-            ? process.execPath
-            : process.env.APPIMAGE || linuxAutoStart.launcherPath(process.execPath);
-        app.relaunch(launcher === process.execPath ? undefined : { execPath: launcher });
+        app.relaunch(
+          relaunchOptions({
+            platform: process.platform,
+            execPath: process.execPath,
+            argv: process.argv,
+            appImage: process.env.APPIMAGE,
+            launcherPath: linuxAutoStart.launcherPath,
+          })
+        );
         app.quit();
       });
       return { success: true, message: "Restarting to finish the reset" };
