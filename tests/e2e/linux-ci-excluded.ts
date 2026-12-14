@@ -102,9 +102,6 @@ export const LINUX_CI_EXCLUDED: Record<string, string> = {
   "readaloud-ducking.spec.ts":
     "needs the Kokoro voice model; one test drives the Windows PowerShell ducker",
   "whisper-server-under-load.spec.ts":
-    "needs the Whisper base model, and the test at line 157 fails on Linux only (#204)",
+    "needs the Whisper base model, which the runner does not have",
   "mic-picker.spec.ts": "the runner has no sound server, so the microphone check hears nothing",
-  "parakeet-setup.spec.ts": "the test at line 422 fails on Linux only (#204)",
-  "ai-enhancement-cleanup.spec.ts": "the test at line 90 fails on Linux only (#204)",
-  "onboarding-language.spec.ts": "the tests at lines 90 and 115 fail on Linux only (#204)",
 };
