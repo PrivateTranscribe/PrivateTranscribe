@@ -355,19 +355,63 @@ describe("losing the key while it is held", () => {
     return { bus, portal, lost, phases };
   }
 
-  it("reports a session GNOME closed, and ignores its signals after", async () => {
+  it("reports a session GNOME closed, lets go of the held key, and ignores its signals after", async () => {
     const { bus, portal, lost, phases } = await boundPortal();
     bus.signals.emit(bus.mangle(SESSION, "org.freedesktop.portal.Session", "Closed"), []);
     expect(lost).toEqual(["the portal closed the session"]);
     expect(portal.sessionHandle).toBeNull();
+    // GNOME sends no Deactivated for a closed session, so the recording would run on.
+    expect(phases).toEqual(["down", "up"]);
     bus.signals.emit(shortcutSignal(bus, "Deactivated"), [SESSION, "dictation"]);
-    expect(phases).toEqual(["down"]);
+    bus.signals.emit(shortcutSignal(bus, "Activated"), [SESSION, "dictation"]);
+    expect(phases).toEqual(["down", "up"]);
   });
 
-  it("reports the session bus closing", async () => {
-    const { bus, lost } = await boundPortal();
+  it("reports the session bus closing, and connects again after", async () => {
+    const { bus, portal, lost, phases } = await boundPortal();
     bus.connection.emit("end");
     expect(lost).toEqual(["the session bus closed"]);
+    expect(phases).toEqual(["down", "up"]);
+    expect(portal.bus).toBeNull();
+    expect(portal.isAvailable()).toBe(false);
+    expect(await portal.init()).toBe(true);
+  });
+
+  it("lets go of the held key when the portal stops", async () => {
+    const { bus, lost, phases } = await boundPortal();
+    const owner = bus.mangle("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged");
+    bus.signals.emit(owner, ["org.example.Other", ":1.7", ""]);
+    expect(lost).toEqual([]);
+    bus.signals.emit(owner, ["org.freedesktop.portal.Desktop", ":1.7", ""]);
+    expect(lost).toEqual(["org.freedesktop.portal.Desktop stopped"]);
+    expect(phases).toEqual(["down", "up"]);
+  });
+
+  it("discards a key held while the screen locks, and takes the next press", async () => {
+    const { bus, phases } = await boundPortal();
+    const lock = bus.mangle("/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged");
+    bus.signals.emit(lock, [true]);
+    // GNOME sends no Deactivated for it, measured on Ubuntu 26.04.
+    expect(phases).toEqual(["down", "locked"]);
+    bus.signals.emit(lock, [false]);
+    bus.signals.emit(shortcutSignal(bus, "Activated"), [SESSION, "dictation"]);
+    expect(phases).toEqual(["down", "locked", "down"]);
+  });
+
+  it("ignores a lock while no key is held", async () => {
+    const { bus, phases } = await boundPortal();
+    bus.signals.emit(shortcutSignal(bus, "Deactivated"), [SESSION, "dictation"]);
+    bus.signals.emit(
+      bus.mangle("/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged"),
+      [true]
+    );
+    expect(phases).toEqual(["down", "up"]);
+  });
+
+  it("lets go of the held key when the app unbinds it", async () => {
+    const { portal, phases } = await boundPortal();
+    await portal.unregisterKeybinding();
+    expect(phases).toEqual(["down", "up"]);
   });
 
   it("does not report a loss for a session it closed itself", async () => {
@@ -376,6 +420,55 @@ describe("losing the key while it is held", () => {
     bus.signals.emit(bus.mangle(SESSION, "org.freedesktop.portal.Session", "Closed"), []);
     bus.connection.emit("end");
     expect(lost).toEqual([]);
+  });
+});
+
+describe("GNOME's window", () => {
+  function windowOpen() {
+    const bus = createBus();
+    const portal = portalOn(bus);
+    const bind = deferred<unknown[]>();
+    const invoke = bus.invoke;
+    bus.invoke = (message, callback) => {
+      if (message.member !== "CreateSession" && message.member !== "BindShortcuts") {
+        return invoke.call(bus, message, callback);
+      }
+      callback(null);
+      const options = message.member === "CreateSession" ? message.body![0] : message.body![3];
+      const token = options.find(([key]: [string]) => key === "handle_token")[1][1];
+      const signal = bus.mangle(
+        portal._requestPath(token),
+        "org.freedesktop.portal.Request",
+        "Response"
+      );
+      if (message.member === "CreateSession") {
+        setImmediate(() => bus.signals.emit(signal, [0, sessionReply(SESSION)]));
+      } else {
+        bind.promise.then((response) => bus.signals.emit(signal, response));
+      }
+    };
+    const binding = portal.registerKeybinding("CTRL+space", () => undefined);
+    return { bus, portal, bind, binding };
+  }
+
+  it("keeps a Cancel the app had already moved past", async () => {
+    const { portal, bind, binding } = windowOpen();
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+    await portal.unregisterKeybinding();
+    bind.resolve([2, []]);
+    expect(await binding).toBe(REGISTRATION.DECLINED);
+  });
+
+  it("gives up on a window whose portal stopped", async () => {
+    const { bus, binding } = windowOpen();
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+    bus.signals.emit(
+      bus.mangle("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged"),
+      ["org.freedesktop.impl.portal.desktop.gnome", ":1.9", ""]
+    );
+    expect(await binding).toBe(REGISTRATION.SUPERSEDED);
   });
 });
 

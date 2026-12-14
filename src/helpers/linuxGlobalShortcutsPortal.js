@@ -28,6 +28,14 @@ const GLOBAL_SHORTCUTS_INTERFACE = "org.freedesktop.portal.GlobalShortcuts";
 // What GNOME 50.1 answers when the user presses Cancel in its shortcuts dialog.
 const GNOME_DIALOG_CANCELLED_RESPONSE = 2;
 const DBUS_CALL_TIMEOUT_MS = 5000;
+// The bus owner of these names going away ends every session and leaves an
+// open BindShortcuts request unanswered for good.
+const WATCHED_NAMES = new Set([PORTAL_SERVICE, "org.freedesktop.impl.portal.desktop.gnome"]);
+const SCREENSAVER_PATH = "/org/gnome/ScreenSaver";
+const SCREENSAVER_INTERFACE = "org.gnome.ScreenSaver";
+const SCREEN_LOCK_MATCH = `type='signal',interface='${SCREENSAVER_INTERFACE}',member='ActiveChanged'`;
+const NAME_OWNER_MATCH =
+  "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
 // CreateSession answers at once. BindShortcuts can show GNOME's window, so
 // it has no timeout: see _closeSession.
 const PORTAL_REQUEST_TIMEOUT_MS = 120000;
@@ -77,6 +85,8 @@ class LinuxGlobalShortcutsPortal {
     /** Session handle -> a promise that settles once GNOME's window is answered. */
     this.openWindows = new Map();
     this.closedListener = null;
+    /** Rejects the open window requests when the portal goes away. */
+    this.lostWaiters = new Set();
     this.shortcutId = shortcutId;
     this.description = description;
     this.loadDbus = loadDbus;
@@ -110,13 +120,23 @@ class LinuxGlobalShortcutsPortal {
     }
 
     try {
-      this.bus = dbusModule.sessionBus();
-      const connection = this.bus.connection;
+      const bus = dbusModule.sessionBus();
+      this.bus = bus;
+      const connection = bus.connection;
       connection.on("error", (err) => {
         this.logger.log("[GlobalShortcutsPortal] D-Bus connection error:", err.message);
       });
-      connection.on("end", () => this._handleLost("the session bus closed"));
+      connection.on("end", () => {
+        this._handleLost("the session bus closed");
+        // The next init connects again.
+        if (this.bus === bus) {
+          this.bus = null;
+          this.available = false;
+        }
+      });
       await this._invokeDbus({ member: "GetId" });
+      await this._watchPortalOwner(bus);
+      await this._watchScreenLock(bus);
       this.appIdRegistration = await registerAppId(this.bus, this.callTimeoutMs, this.logger);
       const version = await this._invoke({
         destination: PORTAL_SERVICE,
@@ -221,7 +241,7 @@ class LinuxGlobalShortcutsPortal {
       );
       let result;
       try {
-        result = await binding;
+        result = await this._untilLost(binding);
       } finally {
         this.openWindows.delete(sessionHandle);
       }
@@ -242,20 +262,28 @@ class LinuxGlobalShortcutsPortal {
         `[GlobalShortcutsPortal] Failed to bind the ${this.shortcutId} shortcut:`,
         err.message
       );
-      if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
-      await this.unregisterKeybinding();
       // GNOME 50.1 (portal 1.21.1) answers Cancel in its "Add Keyboard
       // Shortcuts" dialog with 2, "other", where the spec says 1. Only
       // BindShortcuts shows that dialog, so there 2 means declined too.
       const declined =
         err.portalResponse === USER_CANCELLED_RESPONSE ||
         (askedUser && err.portalResponse === GNOME_DIALOG_CANCELLED_RESPONSE);
-      return declined ? REGISTRATION.DECLINED : REGISTRATION.FAILED;
+      // A Cancel is the user's answer about this key, even when the app has
+      // moved on since the window opened.
+      if (declined) {
+        if (generation === this.generation) await this.unregisterKeybinding();
+        return REGISTRATION.DECLINED;
+      }
+      if (generation !== this.generation) return REGISTRATION.SUPERSEDED;
+      await this.unregisterKeybinding();
+      return REGISTRATION.FAILED;
     }
   }
 
   async unregisterKeybinding() {
     this.generation += 1;
+    // A key still down gets its key-up, or its recording would run on.
+    this._releaseHeldKey();
     this._removeShortcutListeners();
     this.callback = null;
     this.boundTrigger = null;
@@ -301,15 +329,74 @@ class LinuxGlobalShortcutsPortal {
   // GNOME ends the session on its own when the portal restarts or the user
   // revokes the shortcut, and no Deactivated follows for a key still down.
   _handleLost(reason) {
+    // An open window's request is answered by nobody once the portal is gone.
+    const waiters = [...this.lostWaiters];
+    this.lostWaiters.clear();
+    for (const reject of waiters) reject(new Error(`Shortcut lost: ${reason}`));
     if (!this.sessionHandle && !this.callback) return;
     this.logger.warn(`[GlobalShortcutsPortal] Shortcut lost: ${reason}`);
     this.generation += 1;
-    this.keyDown = false;
+    this._releaseHeldKey();
     this._removeShortcutListeners();
     this.sessionHandle = null;
     this.callback = null;
     this.boundTrigger = null;
     this.onLost?.(reason);
+  }
+
+  /** Send the key-up GNOME will never send for a key that was down. */
+  _releaseHeldKey() {
+    if (!this.keyDown) return;
+    this.keyDown = false;
+    const callback = this.callback;
+    try {
+      callback?.(undefined, "up");
+    } catch (err) {
+      this.logger.warn("[GlobalShortcutsPortal] Key-up handler failed:", err.message);
+    }
+  }
+
+  /** Settle with the request, or reject when the portal goes away first. */
+  _untilLost(request) {
+    let reject;
+    const lost = new Promise((_resolve, rejectLost) => {
+      reject = rejectLost;
+      this.lostWaiters.add(rejectLost);
+    });
+    return Promise.race([request, lost]).finally(() => this.lostWaiters.delete(reject));
+  }
+
+  // GNOME sends no Deactivated for a key held while the screen locks, so the
+  // key would stay down and swallow the next press. The held press is
+  // reported as "locked", which discards it, as a lock does on Windows.
+  async _watchScreenLock(bus) {
+    const signal = bus.mangle(SCREENSAVER_PATH, SCREENSAVER_INTERFACE, "ActiveChanged");
+    bus.signals.on(signal, ([active]) => {
+      if (this.bus !== bus || !active || !this.keyDown) return;
+      this.keyDown = false;
+      this.logger.log("[GlobalShortcutsPortal] The screen locked while the key was held");
+      this.callback?.(undefined, "locked");
+    });
+    try {
+      await this._addMatch(SCREEN_LOCK_MATCH);
+    } catch (err) {
+      this.logger.log("[GlobalShortcutsPortal] Could not watch the screen lock:", err.message);
+    }
+  }
+
+  // The portal frontend or GNOME's backend stopping ends every session without
+  // a Closed signal, and an open window's request never answers.
+  async _watchPortalOwner(bus) {
+    const signal = bus.mangle("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged");
+    bus.signals.on(signal, ([name, oldOwner]) => {
+      if (this.bus !== bus || !WATCHED_NAMES.has(name) || !oldOwner) return;
+      this._handleLost(`${name} stopped`);
+    });
+    try {
+      await this._addMatch(NAME_OWNER_MATCH);
+    } catch (err) {
+      this.logger.log("[GlobalShortcutsPortal] Could not watch the portal:", err.message);
+    }
   }
 
   async _listenForShortcutEvents(generation) {
