@@ -10,6 +10,7 @@ const requireHelper = createRequire(filename);
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -98,6 +99,7 @@ describe("ClipboardManager on GNOME Wayland", () => {
   });
 
   test("gives both selections back after a paste, though a clipboard write replaces the primary", async () => {
+    vi.useFakeTimers();
     const { manager, selections } = gnomeSession("x11");
     const gnomePaste = manager.getGnomeWaylandPaste();
     const chords: string[] = [];
@@ -111,7 +113,10 @@ describe("ClipboardManager on GNOME Wayland", () => {
     };
     expect(await manager.pasteText("dictated")).toMatchObject({ delivered: true });
     expect(chords).toEqual(["shift+insert"]);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // A Firefox still loading read more than 200 ms after the keys arrived.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
+    await vi.advanceTimersByTimeAsync(1000);
     expect(selections).toEqual({ clipboard: "before", primary: "selected before" });
   });
 

@@ -27,6 +27,7 @@ function setup(
   if (savedState) fs.writeFileSync(stateFile, JSON.stringify(savedState));
   const selections = { clipboard: "dictated", primary: "user's selection" };
   const clipboard = {
+    readText: async () => selections.clipboard,
     selection: {
       readText: async () => selections.primary,
       writeText: async (text: string) => {
@@ -92,6 +93,33 @@ describe("pasting on GNOME Wayland", () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(selections).toEqual({ clipboard: "dictated", primary: "dictated" });
     await vi.advanceTimersByTimeAsync(100);
+    expect(restored).toEqual([{ text: "before" }]);
+    expect(selections).toEqual({ clipboard: "before", primary: "user's selection" });
+  });
+
+  it("keeps what the user copied or selected while the target was reading", async () => {
+    vi.useFakeTimers();
+    const { paste, selections, restored } = setup();
+    await paste.paste("dictated", { text: "before" }, await paste.readPrimary());
+    selections.clipboard = "copied after";
+    selections.primary = "selected after";
+    await vi.advanceTimersByTimeAsync(250);
+    expect(restored).toEqual([]);
+    expect(selections).toEqual({ clipboard: "copied after", primary: "selected after" });
+  });
+
+  it("gives back what the user had before two dictations in a row", async () => {
+    vi.useFakeTimers();
+    const { paste, selections, restored } = setup();
+    await paste.paste("one", { text: "before" }, await paste.readPrimary());
+    await vi.advanceTimersByTimeAsync(150);
+    // The second dictation's snapshot holds the first one's text.
+    selections.clipboard = "two";
+    await paste.paste("two", { text: "one" }, await paste.readPrimary());
+    // The first restore would fire now, before the second target reads.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(selections).toEqual({ clipboard: "two", primary: "two" });
+    await vi.advanceTimersByTimeAsync(150);
     expect(restored).toEqual([{ text: "before" }]);
     expect(selections).toEqual({ clipboard: "before", primary: "user's selection" });
   });

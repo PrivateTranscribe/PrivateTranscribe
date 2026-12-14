@@ -63,6 +63,10 @@ const RESTORE_DELAYS = {
   win32_fastpaste: 80, // Windows native helper: allow time for paste processing
   win32_terminal: 250, // Terminal hosts process bracketed paste asynchronously
   linux: 200, // Linux: X11 event queue processing takes longer
+  // GNOME Wayland portal paste: a Firefox still loading read up to 159 ms after
+  // the key press over 58 pastes on Ubuntu 26.04, and once past 200 ms. The
+  // restore skips any selection the user changed meanwhile, so a long wait is safe.
+  linux_gnome_wayland: 1000,
 };
 
 // Legacy constant for backward compatibility (used by macOS)
@@ -198,7 +202,7 @@ class ClipboardManager {
       this.gnomeWaylandPaste = new GnomeWaylandPaste({
         stateFile: path.join(app.getPath("userData"), GnomeWaylandPaste.STATE_FILE),
         clipboard,
-        restoreDelayMs: RESTORE_DELAYS.linux,
+        restoreDelayMs: RESTORE_DELAYS.linux_gnome_wayland,
         restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
         // The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js).
         isXWayland: () =>
