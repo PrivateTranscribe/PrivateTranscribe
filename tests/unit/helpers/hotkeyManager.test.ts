@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const register = vi.fn(() => true);
@@ -190,6 +191,42 @@ describe("HotkeyManager GNOME hold state", () => {
     expect(await manager.applyGnomeActivationMode()).toBe(true);
     expect(updateKeybinding).toHaveBeenCalledWith("<Control><Alt>j");
   });
+});
+
+describe("HotkeyManager without the app's D-Bus service on GNOME", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["answers false", () => Promise.resolve(false)],
+    ["throws", () => Promise.reject(new Error("no session bus"))],
+  ])(
+    "moves the app's other keys to Electron's shortcuts when the service %s",
+    async (_label, init) => {
+      vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+      vi.stubEnv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+      const mod = await loadHotkeyManager("linux");
+      const HotkeyManager = mod.default ?? mod;
+      const requireHelper = createRequire(import.meta.url);
+      const { GnomeWaylandDictationKey: DictationKey } = requireHelper(
+        "../../../src/helpers/gnomeWaylandDictationKey.js"
+      );
+      const { getGnomeShortcutRegistry } = requireHelper(
+        "../../../src/helpers/gnomeShortcutRegistry.js"
+      );
+      vi.spyOn(DictationKey.prototype, "initDBusService").mockImplementation(init);
+      const fallBackTo = vi
+        .spyOn(getGnomeShortcutRegistry(), "fallBackTo")
+        .mockImplementation(() => {});
+
+      expect(await new HotkeyManager().initializeGnomeShortcuts(vi.fn())).toBe(false);
+      expect(fallBackTo).toHaveBeenCalledTimes(1);
+      // The argument is Electron's globalShortcut, which the electron mock can't
+    // reach inside a CommonJS helper; the registry's own test covers the move.
+    }
+  );
 });
 
 describe("TrayManager hotkey toggle", () => {

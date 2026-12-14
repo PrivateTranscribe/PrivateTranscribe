@@ -682,16 +682,29 @@ class HotkeyManager {
           });
           return true;
         }
+        this._fallBackFromGnomeShortcuts();
       } catch (err) {
         debugLogger.log("[HotkeyManager] GNOME shortcut init failed:", err.message);
         this.gnomeManager = null;
         this.useGnome = false;
+        this._fallBackFromGnomeShortcuts();
       } finally {
         this.gnomeCheckDone = true;
       }
     }
 
     return false;
+  }
+
+  /**
+   * Without the app's D-Bus service a GNOME custom shortcut runs a dbus-send
+   * nobody answers, so Read Aloud's keys move to Electron's own shortcuts,
+   * which under XWayland fire while the app has focus.
+   */
+  _fallBackFromGnomeShortcuts() {
+    if (!usesGnomeShortcuts()) return;
+    debugLogger.log("[HotkeyManager] No D-Bus service: app keys use Electron's shortcuts");
+    getGnomeShortcutRegistry().fallBackTo(globalShortcut);
   }
 
   async initializeHotkey(mainWindow, callback) {
