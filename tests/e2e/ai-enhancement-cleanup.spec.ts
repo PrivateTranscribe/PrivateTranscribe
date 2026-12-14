@@ -132,8 +132,33 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
       );
       win?.[act]();
     }, action);
+  const panelShown = () =>
+    electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes("panel=true")
+      );
+      return Boolean(win && win.isVisible() && !win.isMinimized());
+    });
   for (const action of ["minimize", "hide"] as const) {
     await panelWindow(action);
+    // Minimising is a request to the window manager. Under a bare X server,
+    // as on the Linux CI runner, nothing answers it and the window stays on
+    // screen, so that half only runs where a desktop does (#204).
+    const offScreen = await expect
+      .poll(panelShown, { timeout: 3_000 })
+      .toBe(false)
+      .then(
+        () => true,
+        () => false
+      );
+    if (!offScreen && action === "minimize" && process.platform === "linux") {
+      test.info().annotations.push({
+        type: "skipped step",
+        description: "no window manager minimised the Control Panel",
+      });
+      continue;
+    }
+    expect(offScreen, `the Control Panel is still on screen after ${action}`).toBe(true);
     // Written as this window's hourly check writes it.
     await page.evaluate((value) => {
       localStorage.setItem("retiredModelNotices", value);
