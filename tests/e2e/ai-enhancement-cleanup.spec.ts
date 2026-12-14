@@ -143,7 +143,8 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
     await panelWindow(action);
     // Minimising is a request to the window manager. Under a bare X server,
     // as on the Linux CI runner, nothing answers it and the window stays on
-    // screen, so that half only runs where a desktop does (#204).
+    // screen, so that half only runs where a desktop does (#204). A desktop
+    // session sets XDG_CURRENT_DESKTOP; there a minimise that fails, fails.
     const offScreen = await expect
       .poll(panelShown, { timeout: 3_000 })
       .toBe(false)
@@ -151,7 +152,8 @@ test("a profile saved with a shut-down OpenAI model cleans text again after laun
         () => true,
         () => false
       );
-    if (!offScreen && action === "minimize" && process.platform === "linux") {
+    const noDesktop = process.platform === "linux" && !process.env.XDG_CURRENT_DESKTOP;
+    if (!offScreen && action === "minimize" && noDesktop) {
       test.info().annotations.push({
         type: "skipped step",
         description: "no window manager minimised the Control Panel",
