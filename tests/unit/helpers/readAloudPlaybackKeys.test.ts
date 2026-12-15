@@ -185,3 +185,28 @@ describe("ReadAloudPlaybackKeys", () => {
     }
   });
 });
+
+describe("a held playback key", () => {
+  it("pauses once, with each key guarded on its own (#214)", async () => {
+    const ReadAloudPlaybackKeys = await loadPlaybackKeys();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const KeyRepeatGuard = require("../../../src/helpers/keyRepeatGuard.js");
+    let now = 0;
+    const onControl = vi.fn();
+    const keys = new ReadAloudPlaybackKeys(onControl, {
+      ...makeDeps(),
+      createRepeatGuard: () => new KeyRepeatGuard({ repeatDelayMs: 500, now: () => now }),
+    });
+    keys.apply({ active: true });
+    const handlers = Object.fromEntries(
+      register.mock.calls.map(([key, cb]: [string, () => void]) => [key, cb])
+    );
+    const [pauseKey, otherKey] = Object.keys(handlers);
+    handlers[pauseKey]();
+    for (now = 500; now <= 2000; now += 30) handlers[pauseKey]();
+    // Another key right after the hold still counts.
+    now = 2010;
+    handlers[otherKey]();
+    expect(onControl).toHaveBeenCalledTimes(2);
+  });
+});
