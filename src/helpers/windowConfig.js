@@ -18,7 +18,8 @@ const TASKBAR_SNAP_OFFSET = BUTTON_HALF + TASKBAR_SNAP_GAP; // button-center dis
 
 /**
  * The window icon on Linux. A desktop that knows the installed app takes the icon
- * from its launcher; this one shows for the AppImage, which installs none.
+ * from its launcher. The AppImage installs none, so its window carries this one;
+ * GNOME 50's dock ignores it and shows a gear.
  */
 function getLinuxWindowIcon() {
   return [
