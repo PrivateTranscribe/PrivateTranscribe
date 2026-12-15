@@ -150,6 +150,45 @@ describe("the Control Panel on a small screen", () => {
     expect(win.minimum).toEqual({ width: 900, height: 560 });
   });
 
+  // GNOME leaves a maximised window at its old size, past the edges, for as long as
+  // its minimum is larger than the screen (Ubuntu at 1024x768, 15 December).
+  it("lowers the minimum of a maximised window when the screen gets too small", () => {
+    const { win, screen, setDisplay } = setup(
+      { x: 66, y: 32, width: 1200, height: 800 },
+      LEFT,
+      1,
+      "linux"
+    );
+    win.state = "maximized";
+    setDisplay(UBUNTU);
+    screen.emit("display-metrics-changed");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(win.minimum).toEqual({ width: 926, height: 640 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("gives the minimum back when a maximised window is restored on a large screen", () => {
+    const { win, moveTo, setDisplay } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    win.state = "maximized";
+    moveTo(SMALL);
+    expect(win.minimum).toEqual({ width: 954, height: 640 });
+    setDisplay(LARGE);
+    win.state = "normal";
+    win.emit("unmaximize");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(win.minimum).toEqual(MINIMUM);
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("leaves a maximised window alone on a screen that holds the usual minimum", () => {
+    const { win, moveTo } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    win.setMinimumSize = vi.fn();
+    win.state = "maximized";
+    moveTo(LEFT);
+    expect(win.setMinimumSize).not.toHaveBeenCalled();
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+
   it("waits with a maximised window until it is restored", () => {
     const { win, moveTo } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
     win.state = "maximized";

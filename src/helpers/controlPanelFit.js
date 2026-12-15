@@ -20,25 +20,26 @@ const NO_BORDER = { width: 0, height: 0 };
 
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
+/** The minimum size that fits this work area. `border` is what the platform adds to it. */
+function minimumFor({ minimum, workArea, border }) {
+  return {
+    width: Math.min(minimum.width, workArea.width - border.width),
+    height: Math.min(minimum.height, workArea.height - border.height),
+  };
+}
+
 /**
- * The window's minimum size and bounds on a display with this work area.
- * `wanted` is the size it has when there is room for it, and `border` what the
- * platform adds to the minimum size.
+ * The window's bounds on a display with this work area. `wanted` is the size it
+ * has when there is room for it.
  */
-function fitToWorkArea({ bounds, wanted, minimum, workArea, border = NO_BORDER }) {
+function fitToWorkArea({ bounds, wanted, workArea }) {
   const width = Math.min(wanted.width, workArea.width);
   const height = Math.min(wanted.height, workArea.height);
   return {
-    minimum: {
-      width: Math.min(minimum.width, workArea.width - border.width),
-      height: Math.min(minimum.height, workArea.height - border.height),
-    },
-    bounds: {
-      x: clamp(bounds.x, workArea.x, workArea.x + workArea.width - width),
-      y: clamp(bounds.y, workArea.y, workArea.y + workArea.height - height),
-      width,
-      height,
-    },
+    x: clamp(bounds.x, workArea.x, workArea.x + workArea.width - width),
+    y: clamp(bounds.y, workArea.y, workArea.y + workArea.height - height),
+    width,
+    height,
   };
 }
 
@@ -61,13 +62,24 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
   let wanted = null;
   let shrunkTo = null;
   let timer = null;
+  let minimumNow = minimum;
+
+  const setMinimum = (next) => {
+    if (next.width === minimumNow.width && next.height === minimumNow.height) return;
+    minimumNow = next;
+    win.setMinimumSize(next.width, next.height);
+  };
 
   const fit = () => {
     if (win.isDestroyed()) return;
-    // These have a size of their own; `restore` and `unmaximize` ask again.
-    if (win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+    if (win.isMinimized() || win.isFullScreen()) return;
     const bounds = win.getBounds();
     const { id, workArea } = screen.getDisplayMatching(bounds);
+    // Also for a maximised window: while its minimum is larger than the screen,
+    // GNOME leaves it at its old size, past the edges.
+    setMinimum(minimumFor({ minimum, workArea, border }));
+    // It has a size of its own; `unmaximize` asks again.
+    if (win.isMaximized()) return;
     const display = JSON.stringify([id, workArea]);
     if (display === fittedTo) return;
     fittedTo = display;
@@ -77,15 +89,14 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
     lastArea = workArea;
 
     if (!wasShrunk) wanted = { width: bounds.width, height: bounds.height };
-    const next = fitToWorkArea({ bounds, wanted, minimum, workArea, border });
-    win.setMinimumSize(next.minimum.width, next.minimum.height);
+    const next = fitToWorkArea({ bounds, wanted, workArea });
     if (spread || !(atStart || wasShrunk || !holds(workArea, minimum))) {
       shrunkTo = null;
       return;
     }
-    shrunkTo = sameSize(next.bounds, wanted) ? null : next.bounds;
+    shrunkTo = sameSize(next, wanted) ? null : next;
     const tooLarge = bounds.width > workArea.width || bounds.height > workArea.height;
-    if (tooLarge || !sameSize(next.bounds, bounds)) win.setBounds(next.bounds);
+    if (tooLarge || !sameSize(next, bounds)) win.setBounds(next);
   };
   const fitOnceSettled = () => {
     clearTimeout(timer);
