@@ -164,7 +164,14 @@ describe("the Control Panel on a small screen", () => {
     screen.emit("display-metrics-changed");
     vi.advanceTimersByTime(SETTLE_MS);
     expect(win.minimum).toEqual({ width: 926, height: 640 });
-    expect(win.setBounds).not.toHaveBeenCalled();
+    // On X11 Electron hands GNOME the new minimum only along with a new size.
+    expect(win.setBounds).toHaveBeenCalledExactlyOnceWith(UBUNTU.workArea);
+
+    // A desktop that keeps its own size is not asked over and over.
+    win.bounds = { x: 4, y: 32, width: 992, height: 682 };
+    win.emit("move");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(win.setBounds).toHaveBeenCalledOnce();
   });
 
   it("gives the minimum back when a maximised window is restored on a large screen", () => {

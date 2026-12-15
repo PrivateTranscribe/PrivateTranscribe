@@ -65,9 +65,10 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
   let minimumNow = minimum;
 
   const setMinimum = (next) => {
-    if (next.width === minimumNow.width && next.height === minimumNow.height) return;
+    if (next.width === minimumNow.width && next.height === minimumNow.height) return false;
     minimumNow = next;
     win.setMinimumSize(next.width, next.height);
+    return true;
   };
 
   const fit = () => {
@@ -75,11 +76,15 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
     if (win.isMinimized() || win.isFullScreen()) return;
     const bounds = win.getBounds();
     const { id, workArea } = screen.getDisplayMatching(bounds);
-    // Also for a maximised window: while its minimum is larger than the screen,
-    // GNOME leaves it at its old size, past the edges.
-    setMinimum(minimumFor({ minimum, workArea, border }));
-    // It has a size of its own; `unmaximize` asks again.
-    if (win.isMaximized()) return;
+    const tooLarge = bounds.width > workArea.width || bounds.height > workArea.height;
+    const minimumChanged = setMinimum(minimumFor({ minimum, workArea, border }));
+    if (win.isMaximized()) {
+      // Its size is the desktop's to set, and `unmaximize` asks again. But while
+      // its minimum is larger than the screen, GNOME leaves it past the edges, and
+      // on X11 Electron passes a new minimum on only along with a new size.
+      if (platform === "linux" && minimumChanged && tooLarge) win.setBounds(workArea);
+      return;
+    }
     const display = JSON.stringify([id, workArea]);
     if (display === fittedTo) return;
     fittedTo = display;
@@ -95,7 +100,6 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
       return;
     }
     shrunkTo = sameSize(next, wanted) ? null : next;
-    const tooLarge = bounds.width > workArea.width || bounds.height > workArea.height;
     if (tooLarge || !sameSize(next, bounds)) win.setBounds(next);
   };
   const fitOnceSettled = () => {
