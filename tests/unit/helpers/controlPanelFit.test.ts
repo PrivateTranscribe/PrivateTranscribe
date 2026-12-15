@@ -14,6 +14,8 @@ const MINIMUM = { width: 960, height: 640 };
 // Ubuntu 24.04 at 1024x768: the Dock on the left, the top bar above.
 const SMALL = { id: 1, workArea: { x: 70, y: 32, width: 954, height: 736 } };
 const LARGE = { id: 2, workArea: { x: 1024, y: 0, width: 2560, height: 1400 } };
+const LEFT = { id: 3, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
+const RIGHT = { id: 4, workArea: { x: 1920, y: 0, width: 1920, height: 1040 } };
 
 class FakeWindow extends EventEmitter {
   bounds: Rect;
@@ -36,9 +38,12 @@ class FakeWindow extends EventEmitter {
   };
 }
 
-function setup(bounds: Rect, first = SMALL) {
+function setup(bounds: Rect, first = SMALL, displays = 2) {
   let display = first;
-  const screen = Object.assign(new EventEmitter(), { getDisplayMatching: () => display });
+  const screen = Object.assign(new EventEmitter(), {
+    getDisplayMatching: () => display,
+    getAllDisplays: () => Array(displays).fill(display),
+  });
   const win = new FakeWindow(bounds);
   keepControlPanelOnScreen(win, screen, MINIMUM);
   const moveTo = (next: typeof SMALL, at: Partial<Rect> = {}) => {
@@ -90,6 +95,35 @@ describe("the Control Panel on a small screen", () => {
     const { win, moveTo } = setup({ x: 1100, y: 100, width: 1200, height: 800 }, LARGE);
     win.bounds = { x: 1100, y: 100, width: 3200, height: 900 };
     moveTo(LARGE, { x: 1050 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("leaves it alone when the other screen becomes the one it is mostly on", () => {
+    const { win, moveTo } = setup({ x: 300, y: 100, width: 1200, height: 800 }, LEFT);
+    win.bounds = { x: 300, y: 100, width: 2600, height: 900 };
+    moveTo(RIGHT, { x: 800 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+    expect(win.minimum).toEqual(MINIMUM);
+  });
+
+  it("only lowers the minimum when a spread window reaches a small screen", () => {
+    const { win, moveTo } = setup({ x: 300, y: 100, width: 1200, height: 800 }, LEFT);
+    win.bounds = { x: 300, y: 100, width: 2600, height: 900 };
+    moveTo(SMALL, { x: -1800 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+    expect(win.minimum).toEqual({ width: 954, height: 640 });
+  });
+
+  it("fits a spread window once a small screen is the only one left", () => {
+    const { win, moveTo } = setup({ x: 300, y: 100, width: 1200, height: 800 }, LEFT, 1);
+    win.bounds = { x: 300, y: 100, width: 2600, height: 900 };
+    moveTo(SMALL);
+    expect(win.bounds).toMatchObject({ width: 954, height: 736 });
+  });
+
+  it("leaves a tall window alone on a screen that holds the usual minimum", () => {
+    const { win, moveTo } = setup({ x: 1700, y: 100, width: 1200, height: 1300 }, LARGE);
+    moveTo(LEFT, { x: 100 });
     expect(win.setBounds).not.toHaveBeenCalled();
   });
 

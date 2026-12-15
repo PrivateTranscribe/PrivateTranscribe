@@ -36,14 +36,18 @@ function fitToWorkArea({ bounds, wanted, minimum, workArea }) {
 const sameSize = (a, b) =>
   Math.abs(a.width - b.width) <= ROUNDING_PX && Math.abs(a.height - b.height) <= ROUNDING_PX;
 
+const holds = (area, size) =>
+  size.width <= area.width + ROUNDING_PX && size.height <= area.height + ROUNDING_PX;
+
 /**
  * Fit the window to its display now, and again whenever it lands on another
- * display or the display changes. A window on an unchanged display is never
- * touched, so a size the user chose stays, also one that spans two screens.
- * A size this had to shrink comes back once there is room for it.
+ * display or the display changes. After the start it is resized only on a
+ * display too small for its usual minimum, and to give back a size this had to
+ * shrink. A window the user spread over several displays keeps its size.
  */
 function keepControlPanelOnScreen(win, screen, minimum) {
   let fittedTo = null;
+  let lastArea = null;
   let wanted = null;
   let shrunkTo = null;
   let timer = null;
@@ -57,12 +61,18 @@ function keepControlPanelOnScreen(win, screen, minimum) {
     const display = JSON.stringify([id, workArea]);
     if (display === fittedTo) return;
     fittedTo = display;
+    const atStart = !lastArea;
+    const spread = !atStart && !holds(lastArea, bounds) && screen.getAllDisplays().length > 1;
+    const wasShrunk = Boolean(shrunkTo && sameSize(bounds, shrunkTo));
+    lastArea = workArea;
 
-    if (!shrunkTo || !sameSize(bounds, shrunkTo)) {
-      wanted = { width: bounds.width, height: bounds.height };
-    }
+    if (!wasShrunk) wanted = { width: bounds.width, height: bounds.height };
     const next = fitToWorkArea({ bounds, wanted, minimum, workArea });
     win.setMinimumSize(next.minimum.width, next.minimum.height);
+    if (spread || !(atStart || wasShrunk || !holds(workArea, minimum))) {
+      shrunkTo = null;
+      return;
+    }
     shrunkTo = sameSize(next.bounds, wanted) ? null : next.bounds;
     if (!sameSize(next.bounds, bounds)) win.setBounds(next.bounds);
   };
