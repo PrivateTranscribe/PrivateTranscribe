@@ -38,6 +38,8 @@ const OVERLAY_SNOOZE_DURATION_MS = 60 * 60 * 1000;
 // Delay between showing the "overlay hidden" toast and actually hiding, so the
 // user sees where the overlay can be turned back on before it disappears.
 const OVERLAY_HIDE_TOAST_MS = 1800;
+/** On Linux the overlay never has the focus, so no key reaches it (#218). */
+const OVERLAY_TAKES_KEYS = window.electronAPI?.getPlatform?.() !== "linux";
 /** How long the mouse may be off the overlay before its menu closes, on Linux. */
 const MENU_LEAVE_CLOSE_MS = 600;
 const LAST_TRANSCRIPT_KEY = "lastTranscriptText";
@@ -1166,7 +1168,7 @@ export default function App() {
   // On Linux the overlay never has the focus, so a click in another app gives
   // it no blur. The menu closes once the mouse has been off the overlay a moment.
   useEffect(() => {
-    if (!isCommandMenuOpen || window.electronAPI?.getPlatform?.() !== "linux") return;
+    if (!isCommandMenuOpen || OVERLAY_TAKES_KEYS) return;
     const overlay = document.documentElement;
     let timer = null;
     const keepOpen = () => clearTimeout(timer);
@@ -2034,7 +2036,7 @@ export default function App() {
                 <MenuRow
                   icon={Clipboard}
                   label="Paste last transcript"
-                  hint="alt + shift + z"
+                  hint={OVERLAY_TAKES_KEYS ? "alt + shift + z" : undefined}
                   disabled={!lastTranscript}
                   onClick={() => void handlePasteLastTranscript()}
                 />

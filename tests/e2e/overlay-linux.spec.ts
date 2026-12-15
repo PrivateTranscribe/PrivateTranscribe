@@ -28,6 +28,9 @@ test("the overlay's menu closes once the mouse has left it", async ({ overlayWin
 
   await mic.dispatchEvent("contextmenu");
   await expect(item).toBeVisible();
+  // No key reaches the overlay, so the menu names no shortcut for it.
+  await expect(page.getByText("Paste last transcript", { exact: true })).toBeVisible();
+  await expect(page.getByText("alt + shift + z")).toHaveCount(0);
 
   // Off and back on within a moment: the menu stays.
   await mouse("mouseleave");
