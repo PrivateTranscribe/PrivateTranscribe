@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { MAIN_WINDOW_CONFIG, CONTROL_PANEL_CONFIG } = require("../../../src/helpers/windowConfig");
+const {
+  MAIN_WINDOW_CONFIG,
+  CONTROL_PANEL_CONFIG,
+  overlayWindowType,
+} = require("../../../src/helpers/windowConfig");
 
 /**
  * Electron paints a window's `backgroundColor` for every frame before the
@@ -38,5 +42,14 @@ describe("window pre-paint background", () => {
   it("keeps both windows hidden until something asks for them", () => {
     expect(MAIN_WINDOW_CONFIG.show).toBe(false);
     expect(CONTROL_PANEL_CONFIG.show).toBe(false);
+  });
+});
+
+describe("the overlay's window type", () => {
+  it("keeps the overlay out of GNOME's dock, where Electron's skipTaskbar does nothing (#218)", () => {
+    expect(overlayWindowType("linux")).toBe("toolbar");
+    expect(overlayWindowType("win32")).toBe("normal");
+    expect(overlayWindowType("darwin")).toBe("panel");
+    expect(MAIN_WINDOW_CONFIG.type).toBe(overlayWindowType(process.platform));
   });
 });

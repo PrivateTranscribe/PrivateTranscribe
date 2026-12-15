@@ -36,6 +36,18 @@ function getWindowIcon() {
   }
 }
 
+/**
+ * The overlay's window type. macOS: a panel keeps its floating behaviour.
+ * Linux: Electron's skipTaskbar does nothing there, and GNOME counted the
+ * invisible overlay as the app's open window, so a dock click after a start
+ * hidden at login focused it and opened nothing (#218). GNOME leaves a toolbar
+ * out of the dock and Alt-Tab, and a dock click then opens the Control Panel.
+ */
+function overlayWindowType(platform) {
+  if (platform === "darwin") return "panel";
+  return platform === "linux" ? "toolbar" : "normal";
+}
+
 // Main dictation window configuration
 const MAIN_WINDOW_CONFIG = {
   width: CONTAINER_W,
@@ -72,7 +84,7 @@ const MAIN_WINDOW_CONFIG = {
   fullScreenable: false,
   hasShadow: false, // Remove shadow for cleaner look
   acceptsFirstMouse: true, // Accept clicks even when not focused
-  type: process.platform === "darwin" ? "panel" : "normal", // Panel on macOS preserves floating behavior
+  type: overlayWindowType(process.platform),
 };
 
 // Control panel window configuration
@@ -301,6 +313,7 @@ function shouldPersistOverlayMove({
 module.exports = {
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
+  overlayWindowType,
   shouldPersistOverlayMove,
   CONTAINER_W,
   CONTAINER_H,
