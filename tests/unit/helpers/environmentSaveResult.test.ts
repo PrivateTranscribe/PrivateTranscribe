@@ -35,6 +35,15 @@ const storePath = () => path.join(userDataDir, "keys.enc");
 const plainPath = () => path.join(userDataDir, ".env");
 const NOT_SAVED = { success: false, error: "key-not-written" };
 
+/**
+ * Make the next write of keys.enc fail, with the file still readable. Off
+ * Windows the app replaces the file, so there the folder is what must refuse.
+ */
+const lockStore = (locked: boolean) => {
+  if (process.platform === "win32") fs.chmodSync(storePath(), locked ? 0o444 : 0o666);
+  else fs.chmodSync(userDataDir, locked ? 0o500 : 0o700);
+};
+
 describe("EnvironmentManager key save result", () => {
   beforeEach(() => {
     userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pt-save-result-"));
@@ -46,7 +55,7 @@ describe("EnvironmentManager key save result", () => {
   });
 
   afterEach(() => {
-    if (fs.existsSync(storePath())) fs.chmodSync(storePath(), 0o666);
+    if (fs.existsSync(storePath())) lockStore(false);
     fs.rmSync(userDataDir, { recursive: true, force: true });
     delete process.env.OPENAI_API_KEY;
     delete process.env.GROQ_API_KEY;
@@ -61,13 +70,13 @@ describe("EnvironmentManager key save result", () => {
 
   it("reports failure when keys.enc cannot be written, and keeps the key for this run", async () => {
     await new EnvironmentManager(runtime()).saveOpenAIKey("sk-test-only-before");
-    fs.chmodSync(storePath(), 0o444);
+    lockStore(true);
     const manager = new EnvironmentManager(runtime());
 
     expect(await manager.saveGroqKey("gsk-test-only-unsaved")).toEqual(NOT_SAVED);
     expect(await manager.getGroqKey()).toBe("gsk-test-only-unsaved");
 
-    fs.chmodSync(storePath(), 0o666);
+    lockStore(false);
     // After a restart the unsaved key is gone and the earlier one is still there.
     const restarted = new EnvironmentManager(runtime());
     expect(await restarted.getGroqKey()).toBe("");
@@ -76,7 +85,7 @@ describe("EnvironmentManager key save result", () => {
 
   it("reports failure through the onboarding helper too", async () => {
     await new EnvironmentManager(runtime()).saveGroqKey("gsk-test-only-before");
-    fs.chmodSync(storePath(), 0o444);
+    lockStore(true);
 
     const result = await new EnvironmentManager(runtime()).createProductionEnvFile("sk-x");
 
