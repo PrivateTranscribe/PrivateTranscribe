@@ -46,9 +46,14 @@ describe("what Linux shows for the package", () => {
       "utf8"
     ).replace(/\s+/g, " ");
     const { license } = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
-    expect(config.linux.synopsis).toMatch(/dictation/i);
-    expect(metainfo).toContain(`<summary>${config.linux.synopsis}</summary>`);
-    expect(metainfo).toContain(config.linux.description);
+    // The launcher takes linux.description; the .deb takes fpm's, whose first line is
+    // the summary.
+    const { fpm } = config.deb;
+    const [summary, about] = fpm[fpm.indexOf("--description") + 1].split("\n");
+    expect(summary).toMatch(/dictation/i);
+    expect(config.linux.description).toBe(summary);
+    expect(metainfo).toContain(`<summary>${summary}</summary>`);
+    expect(metainfo).toContain(`<p> ${about} </p>`);
     expect(metainfo).toContain(`<project_license>${license}</project_license>`);
   });
 

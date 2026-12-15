@@ -22,6 +22,9 @@ const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 // Sizes the hicolor icon theme has a folder for. A larger one would be installed
 // where no desktop looks.
 const LINUX_SIZES = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512];
+// Desktop icons keep a margin, 8 of 128 px on each side for a rounded square. Without
+// it the logo stood out as larger than every icon beside it in the dock.
+const LINUX_MARGIN = 8 / 128;
 // The macOS menu bar draws a 16 pt icon; this file is its 3x version.
 const MAC_TRAY_SIZE = 48;
 
@@ -48,7 +51,18 @@ function macTrayIconSvg() {
 async function generateLinuxIcons() {
   fs.mkdirSync(LINUX_ICONS_DIR, { recursive: true });
   for (const size of LINUX_SIZES) {
-    fs.writeFileSync(path.join(LINUX_ICONS_DIR, `${size}x${size}.png`), await renderPng(size));
+    const margin = Math.round(size * LINUX_MARGIN);
+    const png = await sharp(await renderPng(size - 2 * margin))
+      .extend({
+        top: margin,
+        bottom: margin,
+        left: margin,
+        right: margin,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      })
+      .png()
+      .toBuffer();
+    fs.writeFileSync(path.join(LINUX_ICONS_DIR, `${size}x${size}.png`), png);
   }
   console.log(`  ✓ Created ${LINUX_SIZES.length} sizes in ${LINUX_ICONS_DIR}`);
 }

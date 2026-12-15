@@ -189,8 +189,7 @@
     "target": ["AppImage", "deb"],
     "category": "Utility",
     "icon": "resources/linux/icons",
-    "synopsis": "Local voice dictation, with cloud as an option",
-    "description": "Press a key, talk, and the text lands in the app you are using. Speech is turned into text on your own computer, or in the cloud if you choose it.",
+    "description": "Local voice dictation, with cloud as an option",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "executableName": "privatetranscribe",
     "desktop": {
@@ -251,6 +250,8 @@
       "xdotool",
       "--deb-recommends",
       "wtype",
+      "--description",
+      "Local voice dictation, with cloud as an option\nPress a key, talk, and the text lands in the app you are using. Speech is turned into text on your own computer, or in the cloud if you choose it.",
       "--url",
       "https://privatetranscribe.com",
       "resources/linux/com.privatetranscribe.app.metainfo.xml=/usr/share/metainfo/com.privatetranscribe.app.metainfo.xml"
