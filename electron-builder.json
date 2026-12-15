@@ -188,6 +188,7 @@
   "linux": {
     "target": ["AppImage", "deb"],
     "category": "Utility",
+    "icon": "resources/linux/icons",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "executableName": "privatetranscribe",
     "desktop": {
@@ -213,6 +214,10 @@
       {
         "from": "resources/linux/privatetranscribe-archive-keyring.asc",
         "to": "privatetranscribe-archive-keyring.asc"
+      },
+      {
+        "from": "resources/linux/icons/256x256.png",
+        "to": "linux-window-icon.png"
       }
     ]
   },

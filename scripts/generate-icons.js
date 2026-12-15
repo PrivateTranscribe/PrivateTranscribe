@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Generate app icons from SVG source
- * Generates icon.png (1024x1024) and icon.ico (multiple sizes) from icon.svg
+ * Generates every platform's app icon from icon.svg, so one logo ships everywhere:
+ * icon.png and icon.ico (Windows), icon.icns and iconTemplate@3x.png (macOS), and
+ * the sized PNGs in resources/linux/icons (Linux).
  */
 
 const sharp = require("sharp");
@@ -13,7 +15,50 @@ const ASSETS_DIR = path.join(__dirname, "..", "src", "assets");
 const SVG_SOURCE = path.join(ASSETS_DIR, "icon.svg");
 const PNG_OUTPUT = path.join(ASSETS_DIR, "icon.png");
 const ICO_OUTPUT = path.join(ASSETS_DIR, "icon.ico");
+const ICNS_OUTPUT = path.join(ASSETS_DIR, "icon.icns");
+const MAC_TRAY_OUTPUT = path.join(ASSETS_DIR, "iconTemplate@3x.png");
+const LINUX_ICONS_DIR = path.join(__dirname, "..", "resources", "linux", "icons");
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+// Sizes the hicolor icon theme has a folder for. A larger one would be installed
+// where no desktop looks.
+const LINUX_SIZES = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512];
+// The macOS menu bar draws a 16 pt icon; this file is its 3x version.
+const MAC_TRAY_SIZE = 48;
+
+const renderPng = (size, svg = SVG_SOURCE) =>
+  sharp(svg)
+    .resize(size, size, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+
+/** The five bars alone in black: macOS colours a template icon itself. */
+function macTrayIconSvg() {
+  const bars = fs
+    .readFileSync(SVG_SOURCE, "utf8")
+    .match(/<rect [^>]*fill="url\(#mintGrad\)"[^>]*\/>/g);
+  if (!bars?.length) throw new Error("icon.svg has no waveform bars");
+  const black = bars.map((bar) =>
+    bar.replace("url(#mintGrad)", "#000").replace(/ opacity="[^"]*"/, "")
+  );
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="192 192 640 640">${black.join("")}</svg>`
+  );
+}
+
+async function generateLinuxIcons() {
+  fs.mkdirSync(LINUX_ICONS_DIR, { recursive: true });
+  for (const size of LINUX_SIZES) {
+    fs.writeFileSync(path.join(LINUX_ICONS_DIR, `${size}x${size}.png`), await renderPng(size));
+  }
+  console.log(`  ✓ Created ${LINUX_SIZES.length} sizes in ${LINUX_ICONS_DIR}`);
+}
+
+async function generateMacIcons() {
+  const createIcns = require("./lib/create-icns");
+  fs.writeFileSync(ICNS_OUTPUT, await createIcns(renderPng));
+  fs.writeFileSync(MAC_TRAY_OUTPUT, await renderPng(MAC_TRAY_SIZE, macTrayIconSvg()));
+  console.log(`  ✓ Created ${ICNS_OUTPUT} and ${MAC_TRAY_OUTPUT}`);
+}
 
 async function generateIcons() {
   console.log("🎨 Generating app icons from SVG...");
@@ -77,6 +122,9 @@ async function generateIcons() {
 
     // Clean up temp files
     fs.rmSync(tempDir, { recursive: true, force: true });
+
+    await generateMacIcons();
+    await generateLinuxIcons();
 
     console.log("✨ Icon generation complete!");
   } catch (error) {
