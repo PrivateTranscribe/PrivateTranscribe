@@ -57,6 +57,11 @@ describe("what Linux shows for the package", () => {
     expect(metainfo).toContain(`<project_license>${license}</project_license>`);
   });
 
+  test("a search for dictation finds the app", () => {
+    // GNOME searches the name and the keywords, not the comment.
+    expect(config.linux.desktop.entry.Keywords.split(";")).toContain("dictation");
+  });
+
   test("both windows are called PrivateTranscribe", () => {
     // GNOME put the overlay's old title in "Voice Recorder is ready".
     expect(MAIN_WINDOW_CONFIG.title).toBe("PrivateTranscribe");

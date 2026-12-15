@@ -194,7 +194,8 @@
     "executableName": "privatetranscribe",
     "desktop": {
       "entry": {
-        "StartupWMClass": "privatetranscribe"
+        "StartupWMClass": "privatetranscribe",
+        "Keywords": "dictation;voice;speech;transcribe;microphone;"
       }
     },
     "asarUnpack": ["**/node_modules/@img/sharp-libvips-*/**"],
