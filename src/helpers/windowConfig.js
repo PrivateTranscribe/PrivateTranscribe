@@ -166,7 +166,7 @@ class WindowPositionUtil {
     return edge;
   }
 
-  static clampButtonCenter(btnX, btnY, area) {
+  static clampButtonCenter(btnX, btnY, area, platform = process.platform) {
     const clampedBtnX = Math.max(
       area.x + BUTTON_HALF,
       Math.min(btnX, area.x + area.width - BUTTON_HALF)
@@ -175,10 +175,16 @@ class WindowPositionUtil {
       area.y + BUTTON_HALF,
       Math.min(btnY, area.y + area.height - BUTTON_HALF)
     );
-    return {
-      x: Math.round(clampedBtnX - BUTTON_OFFSET_X),
-      y: Math.round(clampedBtnY - BUTTON_OFFSET_Y),
-    };
+    let x = Math.round(clampedBtnX - BUTTON_OFFSET_X);
+    let y = Math.round(clampedBtnY - BUTTON_OFFSET_Y);
+    if (platform === "linux") {
+      // Ubuntu's dock is at the left, so the button snaps to the edge where the
+      // menu and the messages are cut off. GNOME kept the whole window on
+      // screen while it managed the overlay; now the app has to.
+      x = Math.max(area.x, Math.min(x, area.x + area.width - CONTAINER_W));
+      y = Math.max(area.y, Math.min(y, area.y + area.height - CONTAINER_H));
+    }
+    return { x, y };
   }
 
   static getTaskbarSnappedPosition(x, y, _width, _height, display) {
