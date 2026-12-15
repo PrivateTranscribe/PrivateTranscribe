@@ -38,6 +38,8 @@ const OVERLAY_SNOOZE_DURATION_MS = 60 * 60 * 1000;
 // Delay between showing the "overlay hidden" toast and actually hiding, so the
 // user sees where the overlay can be turned back on before it disappears.
 const OVERLAY_HIDE_TOAST_MS = 1800;
+/** How long the mouse may be off the overlay before its menu closes, on Linux. */
+const MENU_LEAVE_CLOSE_MS = 600;
 const LAST_TRANSCRIPT_KEY = "lastTranscriptText";
 const CONTROL_PANEL_PAGE_KEY = "controlPanelInitialPage";
 const CONTROL_PANEL_SETTINGS_TAB_KEY = "controlPanelInitialSettingsTab";
@@ -1160,6 +1162,29 @@ export default function App() {
       window.removeEventListener("blur", closeContextMenu);
     };
   }, [isCommandMenuOpen, closeContextMenu]);
+
+  // On Linux the overlay never has the focus, so a click in another app gives
+  // it no blur. The menu closes once the mouse has been off the overlay a moment.
+  useEffect(() => {
+    if (!isCommandMenuOpen || window.electronAPI?.getPlatform?.() !== "linux") return;
+    const overlay = document.documentElement;
+    let timer = null;
+    const keepOpen = () => clearTimeout(timer);
+    const closeSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setIsCommandMenuOpen(false);
+        setActiveSubmenu("root");
+      }, MENU_LEAVE_CLOSE_MS);
+    };
+    overlay.addEventListener("mouseleave", closeSoon);
+    overlay.addEventListener("mouseenter", keepOpen);
+    return () => {
+      clearTimeout(timer);
+      overlay.removeEventListener("mouseleave", closeSoon);
+      overlay.removeEventListener("mouseenter", keepOpen);
+    };
+  }, [isCommandMenuOpen]);
 
   useEffect(() => {
     const handleKeyPress = (e) => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const {
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
-  overlayWindowType,
+  overlayWindowTraits,
 } = require("../../../src/helpers/windowConfig");
 
 /**
@@ -45,11 +45,13 @@ describe("window pre-paint background", () => {
   });
 });
 
-describe("the overlay's window type", () => {
-  it("keeps the overlay out of GNOME's dock, where Electron's skipTaskbar does nothing (#218)", () => {
-    expect(overlayWindowType("linux")).toBe("toolbar");
-    expect(overlayWindowType("win32")).toBe("normal");
-    expect(overlayWindowType("darwin")).toBe("panel");
-    expect(MAIN_WINDOW_CONFIG.type).toBe(overlayWindowType(process.platform));
+describe("what the overlay is to the desktop", () => {
+  // Ubuntu Dock focuses the first window GNOME lists for the app, so on Linux
+  // the overlay must be one the window manager does not manage (#218).
+  it("is a toolbar that takes no focus on Linux, and focusable elsewhere", () => {
+    expect(overlayWindowTraits("linux")).toEqual({ type: "toolbar", focusable: false });
+    expect(overlayWindowTraits("win32")).toEqual({ type: "normal", focusable: true });
+    expect(overlayWindowTraits("darwin")).toEqual({ type: "panel", focusable: true });
+    expect(MAIN_WINDOW_CONFIG).toMatchObject(overlayWindowTraits(process.platform));
   });
 });

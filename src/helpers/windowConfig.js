@@ -37,15 +37,22 @@ function getWindowIcon() {
 }
 
 /**
- * The overlay's window type. macOS: a panel keeps its floating behaviour.
+ * What the overlay is to the desktop. macOS: a panel keeps its floating
+ * behaviour. Windows: it must be focusable to take clicks and drags.
+ *
  * Linux: Electron's skipTaskbar does nothing there, and GNOME counted the
  * invisible overlay as the app's open window, so a dock click after a start
- * hidden at login focused it and opened nothing (#218). GNOME leaves a toolbar
- * out of the dock and Alt-Tab, and a dock click then opens the Control Panel.
+ * hidden at login focused it and opened nothing (#218). Two things are needed:
+ * - A toolbar stays out of the dock and Alt-Tab.
+ * - Ubuntu Dock still focuses the first window GNOME lists for the app, of any
+ *   type. An X11 window that is not focusable is one the window manager does
+ *   not manage, and GNOME lists no such window. It still takes clicks and
+ *   drags, and never takes the keyboard from the app dictated into.
  */
-function overlayWindowType(platform) {
-  if (platform === "darwin") return "panel";
-  return platform === "linux" ? "toolbar" : "normal";
+function overlayWindowTraits(platform) {
+  if (platform === "darwin") return { type: "panel", focusable: true };
+  if (platform === "linux") return { type: "toolbar", focusable: false };
+  return { type: "normal", focusable: true };
 }
 
 // Main dictation window configuration
@@ -79,12 +86,11 @@ const MAIN_WINDOW_CONFIG = {
   // focus from fullscreen games and reduces DWM/topmost-window churn while gaming.
   // The control panel remains the discoverable taskbar window.
   skipTaskbar: process.platform === "win32",
-  focusable: true, // Must be true to allow clicking the mic button and dragging the overlay
   visibleOnAllWorkspaces: process.platform !== "win32",
   fullScreenable: false,
   hasShadow: false, // Remove shadow for cleaner look
   acceptsFirstMouse: true, // Accept clicks even when not focused
-  type: overlayWindowType(process.platform),
+  ...overlayWindowTraits(process.platform),
 };
 
 // Control panel window configuration
@@ -313,7 +319,7 @@ function shouldPersistOverlayMove({
 module.exports = {
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
-  overlayWindowType,
+  overlayWindowTraits,
   shouldPersistOverlayMove,
   CONTAINER_W,
   CONTAINER_H,

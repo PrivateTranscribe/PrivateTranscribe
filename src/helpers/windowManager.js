@@ -492,7 +492,7 @@ class WindowManager {
     // Main window (dictation overlay) should never appear in dock/taskbar
     // On macOS, users access the app via the menu bar tray icon
     // On Windows/Linux, the control panel stays in the taskbar when minimized.
-    // This call does nothing on Linux; overlayWindowType does the job there.
+    // This call does nothing on Linux; overlayWindowTraits does the job there.
     this.mainWindow.setSkipTaskbar(true);
 
     this.setMainWindowInteractivity(false);
@@ -1534,7 +1534,7 @@ class WindowManager {
           this.mainWindow.show();
         }
       }
-      if (focus) {
+      if (focus && this.mainWindow.isFocusable?.() !== false) {
         this.mainWindow.focus();
       }
       this.enforceMainWindowOnTop();
