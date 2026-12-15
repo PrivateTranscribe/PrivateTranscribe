@@ -45,18 +45,16 @@ function takesKeysFromX11({ platform = process.platform, env = process.env, ozon
   return !wayland;
 }
 
-let repeatDelayRead = null;
-
-/** The X server's repeat delay, read once per process; the default if xset fails. */
+/**
+ * The X server's repeat delay now, or null if xset fails. On GNOME Wayland,
+ * XWayland carries GNOME's own setting, so this is right there too.
+ */
 function readRepeatDelayMs() {
-  if (!repeatDelayRead) {
-    repeatDelayRead = new Promise((resolve) => {
-      execFile("xset", ["q"], { timeout: 2000 }, (error, stdout) => {
-        resolve((!error && parseXsetRepeatDelay(stdout)) || DEFAULT_REPEAT_DELAY_MS);
-      });
+  return new Promise((resolve) => {
+    execFile("xset", ["q"], { timeout: 2000 }, (error, stdout) => {
+      resolve(error ? null : parseXsetRepeatDelay(stdout));
     });
-  }
-  return repeatDelayRead;
+  });
 }
 
 /**
@@ -68,8 +66,8 @@ function readRepeatDelayMs() {
  */
 function createRepeatGuard({ ozonePlatform = "", gnomeShortcuts = false, platform, env } = {}) {
   if (!gnomeShortcuts && !takesKeysFromX11({ platform, env, ozonePlatform })) return null;
-  const guard = new KeyRepeatGuard();
-  void readRepeatDelayMs().then((ms) => guard.setRepeatDelay(ms));
+  const guard = new KeyRepeatGuard({ readDelay: readRepeatDelayMs });
+  guard.refreshRepeatDelay();
   return guard;
 }
 
@@ -83,15 +81,24 @@ function onePerHold(guard, handler) {
 }
 
 class KeyRepeatGuard {
-  constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now } = {}) {
+  constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now, readDelay = null } = {}) {
     this.quietMs = repeatDelayMs + MARGIN_MS;
     this.now = now;
+    this.readDelay = readDelay;
     this.lastAcceptedAt = null;
     this.lastFireAt = null;
   }
 
   setRepeatDelay(repeatDelayMs) {
     this.quietMs = repeatDelayMs + MARGIN_MS;
+  }
+
+  /** Reads the delay again; a failed read keeps the last known one. */
+  refreshRepeatDelay() {
+    if (!this.readDelay) return;
+    void this.readDelay().then((ms) => {
+      if (ms) this.setRepeatDelay(ms);
+    });
   }
 
   /** Call on every fire. True for a real press, false for a repeat. */
@@ -103,6 +110,10 @@ class KeyRepeatGuard {
     const inRepeatDelay = this.lastAcceptedAt !== null && at - this.lastAcceptedAt <= this.quietMs;
     if (inRepeatStream || inRepeatDelay) return false;
     this.lastAcceptedAt = at;
+    // The app runs for days and the delay is a desktop setting, so it may have
+    // changed since the last press. This read is back well before the first
+    // repeat, which comes a whole delay after the press.
+    this.refreshRepeatDelay();
     return true;
   }
 }
