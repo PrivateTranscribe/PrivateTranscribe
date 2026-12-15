@@ -106,6 +106,23 @@ async function breakDelivery(app: ElectronApplication, failure: DeliveryFailure)
         : {}),
     }));
 
+    // A plain paste failure is the message for every desktop but GNOME
+    // Wayland, which names its own keys. Run on GNOME, the test would get
+    // those, so it answers as a desktop with an ordinary paste tool.
+    if (mode === "paste") {
+      ipcMain.removeHandler("check-paste-tools");
+      ipcMain.handle("check-paste-tools", async () => ({
+        platform: process.platform,
+        available: true,
+        method:
+          process.platform === "win32"
+            ? "windows-fast-paste"
+            : process.platform === "darwin"
+              ? "applescript"
+              : "xdotool",
+      }));
+    }
+
     // A GNOME Wayland session whose paste failed before the portal ran.
     if (mode === "gnome-no-reason") {
       ipcMain.removeHandler("check-paste-tools");

@@ -82,7 +82,10 @@ test("a PC with no microphone finishes setup, told what dictation needs", async 
   // Allow is still what the step asks for.
   await expect(next(controlPanel)).toBeDisabled();
 
-  await controlPanel.getByRole("button", { name: "Allow" }).click();
+  await controlPanel
+    .getByTestId("onboarding-mic-card")
+    .getByRole("button", { name: "Allow" })
+    .click();
 
   const warning = controlPanel.getByText("No microphone found.", { exact: false });
   await expect(warning).toContainText("Dictation needs one; transcribing files works without.");
@@ -119,7 +122,10 @@ test("a headset plugged in after Allow is picked up without another press", asyn
 }) => {
   await fakeMicrophone(controlPanel, "none");
   await openPermissionsStep(controlPanel);
-  await controlPanel.getByRole("button", { name: "Allow" }).click();
+  await controlPanel
+    .getByTestId("onboarding-mic-card")
+    .getByRole("button", { name: "Allow" })
+    .click();
   await expect(controlPanel.getByText("No microphone found.", { exact: false })).toBeVisible();
 
   await controlPanel.evaluate(() => {
@@ -147,7 +153,10 @@ test("Windows blocking the microphone is named, and setup goes on", async ({ con
   await openPermissionsStep(controlPanel);
   await expect(next(controlPanel)).toBeDisabled();
 
-  await controlPanel.getByRole("button", { name: "Allow" }).click();
+  await controlPanel
+    .getByTestId("onboarding-mic-card")
+    .getByRole("button", { name: "Allow" })
+    .click();
 
   await expect(dialog(controlPanel).first()).toContainText("Microphone blocked");
   await expect(dialog(controlPanel).first()).toContainText(
