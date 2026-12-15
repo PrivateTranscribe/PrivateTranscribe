@@ -32,12 +32,16 @@ const isDiagFlagEnabled = (name) => {
 class ReadAloudHotkey {
   /**
    * @param {() => Promise<unknown>|unknown} onTrigger Runs on every press.
-   * @param {{ shortcuts?: object }} [deps] globalShortcut, or on GNOME Wayland
-   *   the custom-shortcut registry with the same methods
+   * @param {{ shortcuts?: object, repeatGuard?: object|null }} [deps]
+   *   globalShortcut, or on GNOME Wayland the custom-shortcut registry with the
+   *   same methods; and a KeyRepeatGuard where held keys repeat
    */
-  constructor(onTrigger, { shortcuts = globalShortcut } = {}) {
+  constructor(onTrigger, { shortcuts = globalShortcut, repeatGuard = null } = {}) {
     this.onTrigger = onTrigger;
     this.shortcuts = shortcuts;
+    // A held key fires again on every repeat on Linux, and each fire would
+    // restart the read (#214).
+    this.repeatGuard = repeatGuard;
     /** The accelerator currently held with the OS, or null. */
     this.registered = null;
     /** Last requested configuration, so reapply() has something to restore. */
@@ -71,6 +75,7 @@ class ReadAloudHotkey {
 
     try {
       const ok = this.shortcuts.register(accelerator, () => {
+        if (this.repeatGuard && !this.repeatGuard.accept()) return;
         Promise.resolve()
           .then(() => this.onTrigger?.())
           .catch((error) => {

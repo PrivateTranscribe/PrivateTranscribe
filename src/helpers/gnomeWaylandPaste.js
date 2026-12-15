@@ -22,6 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const LinuxRemoteDesktopPaste = require("./linuxRemoteDesktopPaste");
 const LinuxSelectionPaste = require("./linuxSelectionPaste");
+const { writePrivateFile } = require("./privateFile");
 
 const { OUTCOME } = LinuxRemoteDesktopPaste;
 const STATE_FILE = "gnome-remote-desktop.json";
@@ -54,7 +55,7 @@ function createStateStore(file) {
   const write = (state) => {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
+      writePrivateFile(file, JSON.stringify(state));
     } catch {}
   };
   return {

@@ -1,5 +1,6 @@
 /**
- * Tells a real press of the dictation key from the repeats of a held one.
+ * Tells a real press of a shortcut key from the repeats of a held one: the
+ * dictation key, Read Aloud's key and its playback keys.
  *
  * Electron's globalShortcut on Linux sees key presses only. X11 repeats a held
  * key, and every repeat arrives as one more press, so a 1.5 second press in Tap
@@ -44,30 +45,60 @@ function takesKeysFromX11({ platform = process.platform, env = process.env, ozon
   return !wayland;
 }
 
-let repeatDelayRead = null;
-
-/** The X server's repeat delay, read once per process; the default if xset fails. */
+/**
+ * The X server's repeat delay now, or null if xset fails. On GNOME Wayland,
+ * XWayland carries GNOME's own setting, so this is right there too.
+ */
 function readRepeatDelayMs() {
-  if (!repeatDelayRead) {
-    repeatDelayRead = new Promise((resolve) => {
-      execFile("xset", ["q"], { timeout: 2000 }, (error, stdout) => {
-        resolve((!error && parseXsetRepeatDelay(stdout)) || DEFAULT_REPEAT_DELAY_MS);
-      });
+  return new Promise((resolve) => {
+    execFile("xset", ["q"], { timeout: 2000 }, (error, stdout) => {
+      resolve(error ? null : parseXsetRepeatDelay(stdout));
     });
-  }
-  return repeatDelayRead;
+  });
+}
+
+/**
+ * A guard for one key that repeats while held, or null where presses don't
+ * repeat. X11 repeats a held key as more presses, and GNOME runs a custom
+ * shortcut's command again on every repeat tick (#214): during a 2 s hold on
+ * Ubuntu 26.04, 52 calls, the first at the press, the next 500 ms later, then
+ * one every 30 ms. Each key needs its own guard.
+ */
+function createRepeatGuard({ ozonePlatform = "", gnomeShortcuts = false, platform, env } = {}) {
+  if (!gnomeShortcuts && !takesKeysFromX11({ platform, env, ozonePlatform })) return null;
+  const guard = new KeyRepeatGuard({ readDelay: readRepeatDelayMs });
+  guard.refreshRepeatDelay();
+  return guard;
+}
+
+/** Wraps a key handler so a held key runs it once; with no guard, unchanged. */
+function onePerHold(guard, handler) {
+  if (!guard) return handler;
+  return (...args) => {
+    if (!guard.accept()) return undefined;
+    return handler(...args);
+  };
 }
 
 class KeyRepeatGuard {
-  constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now } = {}) {
+  constructor({ repeatDelayMs = DEFAULT_REPEAT_DELAY_MS, now = Date.now, readDelay = null } = {}) {
     this.quietMs = repeatDelayMs + MARGIN_MS;
     this.now = now;
+    this.readDelay = readDelay;
     this.lastAcceptedAt = null;
     this.lastFireAt = null;
   }
 
   setRepeatDelay(repeatDelayMs) {
     this.quietMs = repeatDelayMs + MARGIN_MS;
+  }
+
+  /** Reads the delay again; a failed read keeps the last known one. */
+  refreshRepeatDelay() {
+    if (!this.readDelay) return;
+    void this.readDelay().then((ms) => {
+      if (ms) this.setRepeatDelay(ms);
+    });
   }
 
   /** Call on every fire. True for a real press, false for a repeat. */
@@ -79,6 +110,10 @@ class KeyRepeatGuard {
     const inRepeatDelay = this.lastAcceptedAt !== null && at - this.lastAcceptedAt <= this.quietMs;
     if (inRepeatStream || inRepeatDelay) return false;
     this.lastAcceptedAt = at;
+    // The app runs for days and the delay is a desktop setting, so it may have
+    // changed since the last press. This read is back well before the first
+    // repeat, which comes a whole delay after the press.
+    this.refreshRepeatDelay();
     return true;
   }
 }
@@ -87,6 +122,8 @@ module.exports = KeyRepeatGuard;
 module.exports.parseXsetRepeatDelay = parseXsetRepeatDelay;
 module.exports.readRepeatDelayMs = readRepeatDelayMs;
 module.exports.takesKeysFromX11 = takesKeysFromX11;
+module.exports.createRepeatGuard = createRepeatGuard;
+module.exports.onePerHold = onePerHold;
 module.exports.DEFAULT_REPEAT_DELAY_MS = DEFAULT_REPEAT_DELAY_MS;
 module.exports.MARGIN_MS = MARGIN_MS;
 module.exports.REPEAT_STREAM_MS = REPEAT_STREAM_MS;

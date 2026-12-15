@@ -83,7 +83,7 @@ import {
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
 import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
-import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import { canHoldToTalk, isWaitingForGnomeHold, setGnomeHoldAvailable } from "../utils/holdToTalk";
 import type { GnomeHoldState } from "../types/electron";
 
 /**
@@ -2326,9 +2326,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
   useEffect(() => {
     let probeRecheck: number | undefined;
     let tries = 0;
+    let mounted = true;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
+        if (!mounted) return;
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
@@ -2338,6 +2340,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
         // GNOME's portal check runs at launch; ask again until it has ended.
         if (info?.gnomeHold?.probed === false && tries++ < 20) {
           probeRecheck = window.setTimeout(checkHotkeyMode, 500);
+        } else if (isWaitingForGnomeHold(info?.gnomeHold, activationMode)) {
+          // The focus can come back before GNOME's answer is saved, and nothing
+          // else says when it is: keep asking while the page says "Waiting" (#219).
+          window.clearTimeout(probeRecheck);
+          probeRecheck = window.setTimeout(checkHotkeyMode, 1000);
         }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
@@ -2345,17 +2352,23 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
     };
     checkHotkeyMode();
     // Only GNOME on Wayland binds the key through a window that takes time.
-    if (platform !== "linux") return () => window.clearTimeout(probeRecheck);
+    if (platform !== "linux") {
+      return () => {
+        mounted = false;
+        window.clearTimeout(probeRecheck);
+      };
+    }
     // A mode change binds the key again, which takes a moment. GNOME's
     // approval dialog takes the focus, so its answer is known when it returns.
     const recheck = window.setTimeout(checkHotkeyMode, 1500);
     window.addEventListener("focus", checkHotkeyMode);
     return () => {
+      mounted = false;
       window.clearTimeout(recheck);
       window.clearTimeout(probeRecheck);
       window.removeEventListener("focus", checkHotkeyMode);
     };
-  }, [setActivationMode, activationMode, platform]);
+  }, [setActivationMode, activationMode, dictationKey, platform]);
 
   useEffect(() => {
     if (updateError) {

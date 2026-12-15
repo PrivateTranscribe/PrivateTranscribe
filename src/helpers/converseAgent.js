@@ -16,6 +16,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { writePrivateFile } = require("./privateFile");
 
 /**
  * Modeled on the communication rules of OpenAI Codex's realtime voice mode
@@ -696,7 +697,9 @@ class ConverseAgent {
         os.tmpdir(),
         `pt-converse-mcp-${process.pid}-${Date.now()}.json`
       );
-      fs.writeFileSync(mcpConfigPath, JSON.stringify(mcpConfig));
+      // It holds the relay's token, and on Linux /tmp is shared: with it,
+      // another user could put a false permission question on screen (#215).
+      writePrivateFile(mcpConfigPath, JSON.stringify(mcpConfig));
       this.mcpConfigPath = mcpConfigPath;
       args.push(
         "--permission-prompt-tool",
