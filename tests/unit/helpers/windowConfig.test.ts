@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { MAIN_WINDOW_CONFIG, CONTROL_PANEL_CONFIG } = require("../../../src/helpers/windowConfig");
+const {
+  MAIN_WINDOW_CONFIG,
+  CONTROL_PANEL_CONFIG,
+  overlayWindowTraits,
+} = require("../../../src/helpers/windowConfig");
 
 /**
  * Electron paints a window's `backgroundColor` for every frame before the
@@ -38,5 +42,16 @@ describe("window pre-paint background", () => {
   it("keeps both windows hidden until something asks for them", () => {
     expect(MAIN_WINDOW_CONFIG.show).toBe(false);
     expect(CONTROL_PANEL_CONFIG.show).toBe(false);
+  });
+});
+
+describe("what the overlay is to the desktop", () => {
+  // Ubuntu Dock focuses the first window GNOME lists for the app, so on Linux
+  // the overlay must be one the window manager does not manage (#218).
+  it("is a toolbar that takes no focus on Linux, and focusable elsewhere", () => {
+    expect(overlayWindowTraits("linux")).toEqual({ type: "toolbar", focusable: false });
+    expect(overlayWindowTraits("win32")).toEqual({ type: "normal", focusable: true });
+    expect(overlayWindowTraits("darwin")).toEqual({ type: "panel", focusable: true });
+    expect(MAIN_WINDOW_CONFIG).toMatchObject(overlayWindowTraits(process.platform));
   });
 });

@@ -42,7 +42,7 @@ describe("windowConfig.js — setupAlwaysOnTop", () => {
 
   test("Windows overlay is hidden from taskbar but focusable for clicks and drag", () => {
     expect(windowConfig).toContain('skipTaskbar: process.platform === "win32"');
-    expect(windowConfig).toContain("focusable: true,");
+    expect(windowConfig).toContain('return { type: "normal", focusable: true };');
   });
 
   test("Linux uses screen-saver level (highest X11 hint available)", () => {
