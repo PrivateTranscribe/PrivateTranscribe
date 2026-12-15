@@ -523,7 +523,7 @@ class WindowManager {
     );
 
     this.mainWindow.webContents.on("did-finish-load", () => {
-      this.mainWindow.setTitle("Voice Recorder");
+      this.mainWindow.setTitle(MAIN_WINDOW_CONFIG.title);
       this.enforceMainWindowOnTop();
     });
 

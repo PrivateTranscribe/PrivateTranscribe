@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Software centres read the name, licence, publisher and website from here. -->
+<component type="desktop-application">
+  <id>com.privatetranscribe.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>PrivateTranscribe</name>
+  <summary>Local voice dictation, with cloud as an option</summary>
+  <developer id="com.privatetranscribe">
+    <name>PrivateTranscribe</name>
+  </developer>
+  <description>
+    <p>
+      Press a key, talk, and the text lands in the app you are using. Speech is turned into text on
+      your own computer, or in the cloud if you choose it.
+    </p>
+  </description>
+  <launchable type="desktop-id">privatetranscribe.desktop</launchable>
+  <icon type="stock">privatetranscribe</icon>
+  <url type="homepage">https://privatetranscribe.com</url>
+  <url type="bugtracker">https://github.com/PrivateTranscribe/PrivateTranscribe/issues</url>
+  <url type="vcs-browser">https://github.com/PrivateTranscribe/PrivateTranscribe</url>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+</component>

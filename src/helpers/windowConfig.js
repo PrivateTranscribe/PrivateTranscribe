@@ -55,7 +55,7 @@ function getWindowIcon(platform = process.platform) {
 const MAIN_WINDOW_CONFIG = {
   width: CONTAINER_W,
   height: CONTAINER_H,
-  title: "Voice Recorder",
+  title: "PrivateTranscribe", // GNOME names the overlay by this, such as in "... is ready"
   icon: getWindowIcon(),
   webPreferences: {
     preload: path.join(__dirname, "..", "..", "preload.js"),

@@ -1,0 +1,47 @@
+import { describe, expect, test } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+const repoRoot = resolve(__dirname, "../../..");
+const config = JSON.parse(readFileSync(resolve(repoRoot, "electron-builder.json"), "utf8"));
+
+/**
+ * Without its own icon the Linux package silently took the macOS one, which still
+ * held an old logo. The dock, app grid and notifications all showed that.
+ */
+describe("what Linux shows for the package", () => {
+  const iconDir = resolve(repoRoot, config.linux.icon);
+
+  test("the icon folder holds each size at the size its name says", () => {
+    const files = readdirSync(iconDir);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const png = readFileSync(resolve(iconDir, file));
+      const size = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}.png`;
+      expect(file).toBe(size);
+    }
+    // 48 is the app list, 64 and 128 the dock and app grid at 100% and 200%.
+    for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+      expect(files).toContain(`${size}x${size}.png`);
+    }
+  });
+
+  test("the window icon ships beside the app", () => {
+    const icon = config.linux.extraResources.find(
+      (entry: { to?: string }) => entry.to === "linux-window-icon.png"
+    );
+    expect(icon.from).toBe("resources/linux/icons/256x256.png");
+  });
+
+  test("the package and the software centre page say the same about the app", () => {
+    const metainfo = readFileSync(
+      resolve(repoRoot, "resources/linux/com.privatetranscribe.app.metainfo.xml"),
+      "utf8"
+    ).replace(/\s+/g, " ");
+    const { license } = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+    expect(config.linux.synopsis).toMatch(/dictation/i);
+    expect(metainfo).toContain(`<summary>${config.linux.synopsis}</summary>`);
+    expect(metainfo).toContain(config.linux.description);
+    expect(metainfo).toContain(`<project_license>${license}</project_license>`);
+  });
+});
