@@ -1,0 +1,115 @@
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The Control Panel never opens or lands wider or taller than its screen
+ * (#217), and a size that had to shrink comes back when there is room.
+ */
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { keepControlPanelOnScreen, SETTLE_MS } = require("../../../src/helpers/controlPanelFit");
+
+type Rect = { x: number; y: number; width: number; height: number };
+const MINIMUM = { width: 960, height: 640 };
+// Ubuntu 24.04 at 1024x768: the Dock on the left, the top bar above.
+const SMALL = { id: 1, workArea: { x: 70, y: 32, width: 954, height: 736 } };
+const LARGE = { id: 2, workArea: { x: 1024, y: 0, width: 2560, height: 1400 } };
+
+class FakeWindow extends EventEmitter {
+  bounds: Rect;
+  minimum = { ...MINIMUM };
+  state = "normal";
+  constructor(bounds: Rect) {
+    super();
+    this.bounds = bounds;
+  }
+  isDestroyed = () => false;
+  isMinimized = () => this.state === "minimized";
+  isMaximized = () => this.state === "maximized";
+  isFullScreen = () => false;
+  getBounds = () => ({ ...this.bounds });
+  setBounds = vi.fn((bounds: Rect) => {
+    this.bounds = { ...bounds };
+  });
+  setMinimumSize = (width: number, height: number) => {
+    this.minimum = { width, height };
+  };
+}
+
+function setup(bounds: Rect, first = SMALL) {
+  let display = first;
+  const screen = Object.assign(new EventEmitter(), { getDisplayMatching: () => display });
+  const win = new FakeWindow(bounds);
+  keepControlPanelOnScreen(win, screen, MINIMUM);
+  const moveTo = (next: typeof SMALL, at: Partial<Rect> = {}) => {
+    display = next;
+    win.bounds = { ...win.bounds, ...at };
+    win.emit("move");
+    vi.advanceTimersByTime(SETTLE_MS);
+  };
+  return { win, screen, moveTo, setDisplay: (next: typeof SMALL) => (display = next) };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the Control Panel on a small screen", () => {
+  it("opens within a 1024x768 work area, with a minimum that fits it", () => {
+    const { win } = setup({ x: -88, y: -16, width: 1200, height: 800 });
+    expect(win.bounds).toEqual({ x: 70, y: 32, width: 954, height: 736 });
+    expect(win.minimum).toEqual({ width: 954, height: 640 });
+  });
+
+  it("keeps its usual size and minimum where there is room", () => {
+    const { win } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    expect(win.setBounds).not.toHaveBeenCalled();
+    expect(win.minimum).toEqual(MINIMUM);
+  });
+
+  it("shrinks on a move to a small display, and grows back on the way home", () => {
+    const { win, moveTo } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    moveTo(SMALL, { x: 10, y: 10 });
+    expect(win.bounds).toEqual({ x: 70, y: 32, width: 954, height: 736 });
+    moveTo(LARGE, { x: 1700, y: 300 });
+    expect(win.bounds).toEqual({ x: 1700, y: 300, width: 1200, height: 800 });
+    expect(win.minimum).toEqual(MINIMUM);
+  });
+
+  it("keeps a size the user chose while it was small", () => {
+    const { win, moveTo } = setup({ x: -88, y: -16, width: 1200, height: 800 });
+    win.bounds = { ...win.bounds, height: 650 };
+    moveTo(LARGE, { x: 1700, y: 300 });
+    expect(win.bounds).toMatchObject({ width: 954, height: 650 });
+  });
+
+  it("leaves a window the user spread over two screens alone", () => {
+    const { win, moveTo } = setup({ x: 1100, y: 100, width: 1200, height: 800 }, LARGE);
+    win.bounds = { x: 1100, y: 100, width: 3200, height: 900 };
+    moveTo(LARGE, { x: 1050 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("follows a change of resolution or scaling", () => {
+    const { win, screen, setDisplay } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    setDisplay({ id: 2, workArea: { x: 0, y: 0, width: 900, height: 560 } });
+    screen.emit("display-metrics-changed");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(win.bounds).toEqual({ x: 0, y: 0, width: 900, height: 560 });
+    expect(win.minimum).toEqual({ width: 900, height: 560 });
+  });
+
+  it("waits with a maximised window until it is restored", () => {
+    const { win, moveTo } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE);
+    win.state = "maximized";
+    moveTo(SMALL, { x: 70, y: 32 });
+    expect(win.setBounds).not.toHaveBeenCalled();
+    win.state = "normal";
+    win.emit("unmaximize");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(win.bounds).toMatchObject({ width: 954, height: 736 });
+  });
+});

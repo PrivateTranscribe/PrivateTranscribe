@@ -11,6 +11,7 @@ const DevServerManager = require("./devServerManager");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { applyNavigationGuard } = require("./navigationGuard");
+const { keepControlPanelOnScreen } = require("./controlPanelFit");
 const { attachRendererCrashRecovery } = require("./rendererCrashRecovery");
 const { normalizeControlPanelDestination } = require("./controlPanelNavigation");
 const {
@@ -1318,6 +1319,10 @@ class WindowManager {
     }
 
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
+    keepControlPanelOnScreen(this.controlPanelWindow, screen, {
+      width: CONTROL_PANEL_CONFIG.minWidth,
+      height: CONTROL_PANEL_CONFIG.minHeight,
+    });
 
     this._guardWindowNavigation(this.controlPanelWindow, "control panel");
 
