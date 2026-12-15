@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 
 // Fixed transparent container — the overlay window is always this size.
@@ -15,9 +16,24 @@ const BUTTON_HALF = 22; // half of the 44px overlay button
 const TASKBAR_SNAP_GAP = 4; // visible gap between the overlay button and taskbar/work-area edge
 const TASKBAR_SNAP_OFFSET = BUTTON_HALF + TASKBAR_SNAP_GAP; // button-center distance from that edge
 
-// Helper to get icon path for Windows
-function getWindowIcon() {
-  if (process.platform !== "win32") {
+/**
+ * The window icon on Linux. A desktop that knows the installed app takes the icon
+ * from its launcher. The AppImage installs none, so its window carries this one;
+ * GNOME 50's dock ignores it and shows a gear.
+ */
+function getLinuxWindowIcon() {
+  return [
+    process.resourcesPath && path.join(process.resourcesPath, "linux-window-icon.png"),
+    path.join(__dirname, "..", "..", "resources", "linux", "icons", "256x256.png"),
+  ].find((file) => file && fs.existsSync(file));
+}
+
+// Helper to get icon path for Windows and Linux
+function getWindowIcon(platform = process.platform) {
+  if (platform === "linux") {
+    return getLinuxWindowIcon();
+  }
+  if (platform !== "win32") {
     return undefined;
   }
 
@@ -59,7 +75,7 @@ function overlayWindowTraits(platform) {
 const MAIN_WINDOW_CONFIG = {
   width: CONTAINER_W,
   height: CONTAINER_H,
-  title: "Voice Recorder",
+  title: "PrivateTranscribe", // GNOME names the overlay by this, such as in "... is ready"
   icon: getWindowIcon(),
   webPreferences: {
     preload: path.join(__dirname, "..", "..", "preload.js"),
@@ -323,6 +339,7 @@ function shouldPersistOverlayMove({
 }
 
 module.exports = {
+  getWindowIcon,
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
   overlayWindowTraits,

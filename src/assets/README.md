@@ -1,29 +1,17 @@
 # Assets Directory
 
-This directory contains app icons and other assets for PrivateTranscribe.
+App icons and other assets for PrivateTranscribe.
 
-## Required Icons
+`icon.svg` is the logo. Every other app icon is generated from it, so a new logo is one file:
 
-For proper app packaging, you'll need the following icon files:
+```
+node scripts/generate-icons.js
+```
 
-- `icon.icns` - macOS icon (1024x1024 recommended)
-- `icon.ico` - Windows icon (256x256 recommended)
-- `icon.png` - Linux icon (512x512 recommended)
-
-## Icon Specifications
-
-- **macOS (.icns)**: 1024x1024 pixels, PNG format converted to ICNS
-- **Windows (.ico)**: 256x256 pixels, PNG format converted to ICO
-- **Linux (.png)**: 512x512 pixels, PNG format
-
-## Creating Icons
-
-You can create these icons using:
-
-- Online converters like https://convertio.co/
-- Design tools like Figma, Sketch, or Photoshop
-- Command line tools like ImageMagick
-
-## Placeholder
-
-Until you add your own icons, the app will use system default icons during development.
+| File                    | Used by                                       |
+| ----------------------- | --------------------------------------------- |
+| `icon.ico`              | Windows app, installer and tray               |
+| `icon.png`              | The app's own pages, the Linux tray, README   |
+| `icon.icns`             | macOS app                                     |
+| `iconTemplate@3x.png`   | macOS menu bar, black bars that macOS colours |
+| `resources/linux/icons` | Linux app, one PNG per size                   |

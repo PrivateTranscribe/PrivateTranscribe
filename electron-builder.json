@@ -188,11 +188,14 @@
   "linux": {
     "target": ["AppImage", "deb"],
     "category": "Utility",
+    "icon": "resources/linux/icons",
+    "description": "Local voice dictation, with cloud as an option",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "executableName": "privatetranscribe",
     "desktop": {
       "entry": {
-        "StartupWMClass": "privatetranscribe"
+        "StartupWMClass": "privatetranscribe",
+        "Keywords": "dictation;voice;speech;transcribe;microphone;"
       }
     },
     "asarUnpack": ["**/node_modules/@img/sharp-libvips-*/**"],
@@ -213,6 +216,10 @@
       {
         "from": "resources/linux/privatetranscribe-archive-keyring.asc",
         "to": "privatetranscribe-archive-keyring.asc"
+      },
+      {
+        "from": "resources/linux/icons/256x256.png",
+        "to": "linux-window-icon.png"
       }
     ]
   },
@@ -239,7 +246,17 @@
     "afterInstall": "resources/linux/after-install.sh",
     "afterRemove": "resources/linux/after-remove.sh",
     "appArmorProfile": "resources/linux/apparmor-profile.tpl",
-    "fpm": ["--deb-recommends", "xdotool", "--deb-recommends", "wtype"]
+    "fpm": [
+      "--deb-recommends",
+      "xdotool",
+      "--deb-recommends",
+      "wtype",
+      "--description",
+      "Local voice dictation, with cloud as an option\nPress a key, talk, and the text lands in the app you are using. Speech is turned into text on your own computer, or in the cloud if you choose it.",
+      "--url",
+      "https://privatetranscribe.com",
+      "resources/linux/com.privatetranscribe.app.metainfo.xml=/usr/share/metainfo/com.privatetranscribe.app.metainfo.xml"
+    ]
   },
   "nsis": {
     "oneClick": false,
