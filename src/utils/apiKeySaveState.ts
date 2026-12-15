@@ -74,12 +74,22 @@ const waiting = new Map<ApiKeyId, { timer: ReturnType<typeof setTimeout>; save: 
 const activity = new Map<ApiKeyId, ApiKeyActivity>();
 const activityListeners = new Set<() => void>();
 let flushesOnClose = false;
+let saving = 0;
+let reportedPending = false;
 
 function setActivity(id: ApiKeyId, next: ApiKeyActivity | null) {
   if ((activity.get(id) ?? null) === next) return;
   if (next) activity.set(id, next);
   else activity.delete(id);
   for (const listener of activityListeners) listener();
+}
+
+/** A quit waits for the keys this window has not saved yet. */
+function reportPending() {
+  const pending = waiting.size > 0 || saving > 0;
+  if (pending === reportedPending || typeof window === "undefined") return;
+  reportedPending = pending;
+  window.electronAPI?.setApiKeySavesPending?.(pending);
 }
 
 /**
@@ -94,12 +104,15 @@ export function scheduleApiKeySave(
 ) {
   const run = beginApiKeySave(id);
   const finish = (saved: boolean) => {
+    saving -= 1;
+    reportPending();
     if (!finishApiKeySave(id, run, saved)) return;
     setActivity(id, null);
     onResult(saved);
   };
   const start = () => {
     waiting.delete(id);
+    saving += 1;
     setActivity(id, "saving");
     save().then(finish, () => finish(false));
   };
@@ -108,10 +121,12 @@ export function scheduleApiKeySave(
   if (earlier) clearTimeout(earlier.timer);
   waiting.set(id, { timer: setTimeout(start, API_KEY_SAVE_PAUSE_MS), save: start });
   setActivity(id, "typing");
+  reportPending();
 
   if (!flushesOnClose && typeof window !== "undefined") {
     flushesOnClose = true;
     window.addEventListener?.("pagehide", flushApiKeySaves);
+    window.electronAPI?.onFlushApiKeySaves?.(flushApiKeySaves);
   }
 }
 

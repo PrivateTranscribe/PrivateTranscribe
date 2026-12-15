@@ -156,6 +156,7 @@ const HardwareDetector = require("./src/helpers/hardwareDetector");
 // once left the app open after it had cancelled its own quit.
 const modelManager = require("./src/helpers/modelManagerBridge").default;
 const { createBeforeQuitHandler } = require("./src/helpers/quitSequence");
+const { createApiKeySaveFlush } = require("./src/helpers/apiKeySaveFlush");
 
 // Manager instances - initialized after app.whenReady()
 let environmentManager = null;
@@ -175,6 +176,7 @@ let windowsKeyManager = null;
 let actionEngineManager = null;
 let benchmarkManager = null;
 let ipcHandlers = null;
+let flushApiKeySaves = null;
 let globeKeyAlertShown = false;
 let cudaAutoUpdateFailed = false;
 let cudaAutoUpdateError = null;
@@ -300,6 +302,7 @@ async function initializeManagers() {
   updateManager = new UpdateManager();
   updateManager.setBeforeQuitAndInstall(async () => {
     await Promise.allSettled([
+      flushApiKeySaves ? flushApiKeySaves() : Promise.resolve(),
       whisperManager ? whisperManager.stopServer() : Promise.resolve(),
       parakeetManager ? parakeetManager.stopServer() : Promise.resolve(),
       modelManager.stopServer(),
@@ -351,6 +354,7 @@ async function initializeManagers() {
   }
 
   // Initialize IPC handlers with all managers
+  flushApiKeySaves = createApiKeySaveFlush({ ipcMain });
   ipcHandlers = new IPCHandlers({
     environmentManager,
     databaseManager,
@@ -1230,6 +1234,7 @@ if (gotSingleInstanceLock) {
         ["whisper-server", () => whisperManager && whisperManager.stopServer()],
         ["Parakeet host", () => parakeetManager && parakeetManager.stopServer()],
         ["llama-server", () => modelManager.stopServer()],
+        ["unsaved API keys", () => flushApiKeySaves && flushApiKeySaves()],
         // Let go of a call's mute key before exiting. The helper would also let
         // go when its stdin closes, but only a release seen here deletes the
         // held-key marker, so the next start does not send a key-up for nothing.
