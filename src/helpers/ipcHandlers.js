@@ -21,6 +21,7 @@ const {
   usesGnomeShortcuts,
 } = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
+const { writePrivateFile } = require("./privateFile");
 const ReadAloudHotkey = require("./readAloudHotkey");
 const AgentModeHotkey = require("./agentModeHotkey");
 const { AgentPromptRewriter } = require("./agentPromptRewriter");
@@ -2870,7 +2871,7 @@ class IPCHandlers {
         }
 
         // Write back
-        fs.writeFileSync(envPath, lines.join("\n"), "utf8");
+        writePrivateFile(envPath, lines.join("\n"));
 
         // Update environment variable
         process.env.PT_LOG_LEVEL = enabled ? "debug" : "info";

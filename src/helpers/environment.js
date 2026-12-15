@@ -1,5 +1,6 @@
 const path = require("path");
 const fs = require("fs");
+const { restrictStoredSecrets, writePrivateFile } = require("./privateFile");
 
 /**
  * API keys that contain secrets and must be stored encrypted.
@@ -61,6 +62,7 @@ class EnvironmentManager {
     this._secrets = new Map();
     /** keys.enc writes, one at a time, each with the keys as they are then. */
     this._storeWrites = Promise.resolve();
+    restrictStoredSecrets(app.getPath("userData"));
     // 1. Plain settings (non-secrets + legacy fallback) load at once, because
     //    startup reads them from process.env right after this.
     this._loadPlainEnvFile();
@@ -235,7 +237,7 @@ class EnvironmentManager {
     }
     try {
       const cipherBuf = await this._safeStorage.encryptStringAsync(JSON.stringify(secrets));
-      fs.writeFileSync(this._encryptedStorePath, cipherBuf);
+      writePrivateFile(this._encryptedStorePath, cipherBuf);
       return true;
     } catch (err) {
       // Non-fatal: in-memory value already set; worst case the key is gone on
@@ -335,8 +337,7 @@ class EnvironmentManager {
     if (kept.length > 0) lines.push("", ...kept);
 
     try {
-      fs.writeFileSync(this._plainEnvPath, `${lines.join("\n")}\n`, "utf8");
-      this._restrictEnvFilePermissions(this._plainEnvPath);
+      writePrivateFile(this._plainEnvPath, `${lines.join("\n")}\n`);
       return true;
     } catch (err) {
       console.error("Failed to persist plain env file:", err.message);
@@ -408,20 +409,6 @@ class EnvironmentManager {
       ? await this._persistEncryptedStore()
       : this._persistPlainEnvFile();
     return saved ? { success: true } : { success: false, error: "key-not-written" };
-  }
-
-  /**
-   * Restricts the .env file to owner read/write only (Unix mode 0o600).
-   * Skipped on Windows because NTFS permissions work differently; the userData
-   * directory itself provides sufficient isolation there.
-   */
-  _restrictEnvFilePermissions(filePath) {
-    if (process.platform === "win32") return;
-    try {
-      fs.chmodSync(filePath, 0o600);
-    } catch {
-      // Non-fatal — best-effort on networked / virtual filesystems.
-    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
