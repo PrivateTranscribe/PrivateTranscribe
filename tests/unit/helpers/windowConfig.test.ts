@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const {
-  MAIN_WINDOW_CONFIG,
-  CONTROL_PANEL_CONFIG,
-  getWindowIcon,
-} = require("../../../src/helpers/windowConfig");
+const { MAIN_WINDOW_CONFIG, CONTROL_PANEL_CONFIG } = require("../../../src/helpers/windowConfig");
 
 /**
  * Electron paints a window's `backgroundColor` for every frame before the
@@ -42,17 +38,5 @@ describe("window pre-paint background", () => {
   it("keeps both windows hidden until something asks for them", () => {
     expect(MAIN_WINDOW_CONFIG.show).toBe(false);
     expect(CONTROL_PANEL_CONFIG.show).toBe(false);
-  });
-});
-
-describe("the name and icon a desktop shows for the windows", () => {
-  it("calls both windows PrivateTranscribe", () => {
-    // GNOME put the overlay's old title in "Voice Recorder is ready".
-    expect(MAIN_WINDOW_CONFIG.title).toBe("PrivateTranscribe");
-    expect(CONTROL_PANEL_CONFIG.title).toBe("PrivateTranscribe");
-  });
-
-  it("finds an icon file on Linux", () => {
-    expect(getWindowIcon("linux")).toMatch(/256x256\.png$/);
   });
 });

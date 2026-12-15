@@ -2,6 +2,13 @@ import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const {
+  MAIN_WINDOW_CONFIG,
+  CONTROL_PANEL_CONFIG,
+  getWindowIcon,
+} = require("../../../src/helpers/windowConfig");
+
 const repoRoot = resolve(__dirname, "../../..");
 const config = JSON.parse(readFileSync(resolve(repoRoot, "electron-builder.json"), "utf8"));
 
@@ -43,5 +50,15 @@ describe("what Linux shows for the package", () => {
     expect(metainfo).toContain(`<summary>${config.linux.synopsis}</summary>`);
     expect(metainfo).toContain(config.linux.description);
     expect(metainfo).toContain(`<project_license>${license}</project_license>`);
+  });
+
+  test("both windows are called PrivateTranscribe", () => {
+    // GNOME put the overlay's old title in "Voice Recorder is ready".
+    expect(MAIN_WINDOW_CONFIG.title).toBe("PrivateTranscribe");
+    expect(CONTROL_PANEL_CONFIG.title).toBe("PrivateTranscribe");
+  });
+
+  test("a window finds its icon file on Linux", () => {
+    expect(getWindowIcon("linux")).toMatch(/256x256\.png$/);
   });
 });
