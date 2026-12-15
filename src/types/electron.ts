@@ -689,6 +689,9 @@ declare global {
       submitFeedback?: (payload: FeedbackSubmitPayload) => Promise<FeedbackSubmitResult>;
       getOpenAIKey: () => Promise<string>;
       saveOpenAIKey: (key: string) => Promise<ApiKeySaveResult>;
+      /** Tells the main process a key is not on disk yet, so a quit waits for it. */
+      setApiKeySavesPending?: (pending: boolean) => void;
+      onFlushApiKeySaves?: (callback: () => void) => () => void;
       getKeyProtection?: () => Promise<"none" | "protected" | "obfuscated" | "plain">;
       createProductionEnvFile: (key: string) => Promise<ApiKeySaveResult & { path: string }>;
       getAnthropicKey: () => Promise<string | null>;
