@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 /**
  * Tests for HardwareDetector.generateRecommendations()
@@ -838,7 +838,9 @@ describe("HardwareDetector.buildDetection hardware facts", () => {
     expect(detection.cpu.physicalCores).toBe(8);
     expect(detection.cpu.avx2).toBe(true);
     expect(detection.cpu.count).toBe(os.cpus().length);
-    expect(detection.memory).toEqual({ totalBytes: os.totalmem() });
+    expect(detection.memory).toEqual({
+      totalBytes: os.totalmem() + new HardwareDetector().detectCrashKernelBytes(),
+    });
     expect(detection.recommendations.parakeetHardware).toHaveProperty("eligible");
     expect(Array.isArray(detection.recommendations.parakeetHardware.reasons)).toBe(true);
   });
@@ -872,5 +874,88 @@ describe("HardwareDetector.buildDetection hardware facts", () => {
     expect(eligible).toBe(false);
     expect(reasons).toContain("Needs a processor with at least 4 cores. This PC has 2.");
     expect(reasons).toContain("Needs a newer processor (AVX2 support).");
+  });
+});
+
+// ── detectMemory: Linux's crash-kernel reservation (#210) ──────────────────
+
+describe("HardwareDetector.detectMemory on Linux", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const os = require("os");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { evaluateParakeetHardware } = require("../../../src/helpers/parakeetEligibility");
+
+  const GIB = 1024 ** 3;
+  const CRASH_SIZE_FILE = "/sys/kernel/kexec_crash_size";
+  // MemTotal on the Ubuntu 26.04 test VM with 6144 MB assigned, and Ubuntu's
+  // default crash-kernel size for 4 to 32 GB: crashkernel=4G-32G:512M.
+  const MEASURED_MEMTOTAL_6GB = 5_532_684 * 1024;
+  // MemTotal on the same VM with 8192 MB assigned: 7.25 GiB, under the bar.
+  const MEASURED_MEMTOTAL_8GB = 7_597_072 * 1024;
+  const UBUNTU_CRASH_KERNEL = 512 * 1024 ** 2;
+
+  afterEach(() => vi.restoreAllMocks());
+
+  function onLinux(totalmem: number, crashSize: string | Error) {
+    vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+    vi.spyOn(os, "totalmem").mockReturnValue(totalmem);
+    const realRead = fs.readFileSync;
+    return vi.spyOn(fs, "readFileSync").mockImplementation((file: unknown, ...rest: unknown[]) => {
+      if (file !== CRASH_SIZE_FILE) return realRead(file, ...rest);
+      if (crashSize instanceof Error) throw crashSize;
+      return crashSize;
+    });
+  }
+
+  it("adds the crash kernel's reservation back to os.totalmem()", () => {
+    onLinux(MEASURED_MEMTOTAL_6GB, `${UBUNTU_CRASH_KERNEL}\n`);
+    expect(new HardwareDetector().detectMemory()).toEqual({
+      totalBytes: MEASURED_MEMTOTAL_6GB + UBUNTU_CRASH_KERNEL,
+    });
+  });
+
+  it("lets an 8 GB Ubuntu PC pass the bar it missed before", () => {
+    const hardware = { physicalCores: 4, avx2: true };
+    expect(
+      evaluateParakeetHardware({ ...hardware, totalBytes: MEASURED_MEMTOTAL_8GB }).eligible
+    ).toBe(false);
+    onLinux(MEASURED_MEMTOTAL_8GB, `${UBUNTU_CRASH_KERNEL}\n`);
+    const { totalBytes } = new HardwareDetector().detectMemory();
+    expect(evaluateParakeetHardware({ ...hardware, totalBytes })).toEqual({
+      eligible: true,
+      reasons: [],
+    });
+  });
+
+  it("names the restored size when the PC still falls short", () => {
+    onLinux(MEASURED_MEMTOTAL_6GB, `${UBUNTU_CRASH_KERNEL}\n`);
+    const { totalBytes } = new HardwareDetector().detectMemory();
+    expect(evaluateParakeetHardware({ physicalCores: 4, avx2: true, totalBytes }).reasons).toEqual([
+      "Needs 8 GB of memory. This PC has 5.7 GB.",
+    ]);
+  });
+
+  it("falls back to os.totalmem() when the size is missing, unreadable or nonsense", () => {
+    for (const crashSize of [
+      Object.assign(new Error("no such file"), { code: "ENOENT" }),
+      Object.assign(new Error("permission denied"), { code: "EACCES" }),
+      "",
+      "not a number\n",
+      "-4096\n",
+    ]) {
+      vi.restoreAllMocks();
+      onLinux(7 * GIB, crashSize);
+      expect(new HardwareDetector().detectMemory()).toEqual({ totalBytes: 7 * GIB });
+    }
+  });
+
+  it("reads nothing off Linux", () => {
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    vi.spyOn(os, "totalmem").mockReturnValue(7.8 * GIB);
+    const read = vi.spyOn(fs, "readFileSync");
+    expect(new HardwareDetector().detectMemory()).toEqual({ totalBytes: 7.8 * GIB });
+    expect(read).not.toHaveBeenCalledWith(CRASH_SIZE_FILE, expect.anything());
   });
 });

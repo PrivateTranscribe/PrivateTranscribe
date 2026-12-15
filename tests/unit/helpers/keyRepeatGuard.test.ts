@@ -55,6 +55,43 @@ describe("KeyRepeatGuard", () => {
     const results = fire(held(0, 2000, 900), 900);
     expect(results.filter(Boolean)).toHaveLength(1);
   });
+
+  // Ubuntu 26.04, 15 December: with the delay raised to 1000 ms while the app
+  // ran, the first repeat of a held key stopped the recording it had started.
+  it("follows a repeat delay that was raised while the app runs", async () => {
+    let clock = 0;
+    let desktopDelay = 500;
+    const guard = new KeyRepeatGuard({
+      now: () => clock,
+      readDelay: () => Promise.resolve(desktopDelay),
+    });
+    guard.refreshRepeatDelay();
+    const press = async (times: number[]) => {
+      const counted: boolean[] = [];
+      for (const at of times) {
+        clock = at;
+        counted.push(guard.accept());
+        await Promise.resolve();
+      }
+      return counted.filter(Boolean).length;
+    };
+    expect(await press(held(0, 3000, 500))).toBe(1);
+    desktopDelay = 1000;
+    expect(await press(held(10_000, 3000, 1000))).toBe(1);
+  });
+
+  it("keeps the last known delay when a read fails", async () => {
+    let clock = 0;
+    const guard = new KeyRepeatGuard({
+      repeatDelayMs: 1000,
+      now: () => clock,
+      readDelay: () => Promise.resolve(null),
+    });
+    expect(guard.accept()).toBe(true);
+    await Promise.resolve();
+    clock = 1000;
+    expect(guard.accept()).toBe(false);
+  });
 });
 
 describe("parseXsetRepeatDelay", () => {

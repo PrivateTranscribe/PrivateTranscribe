@@ -174,3 +174,26 @@ describe("ReadAloudHotkey", () => {
     expect(hotkey.getStatus().registered).toBe(false);
   });
 });
+
+describe("a held Read Aloud key", () => {
+  it("starts one read, not one per repeat (#214)", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const KeyRepeatGuard = nodeRequire("../../../src/helpers/keyRepeatGuard.js");
+    let now = 0;
+    const onTrigger = vi.fn();
+    const hotkey = new ReadAloudHotkey(onTrigger, {
+      shortcuts: globalShortcut,
+      repeatGuard: new KeyRepeatGuard({ repeatDelayMs: 500, now: () => now }),
+    });
+    hotkey.apply({ enabled: true, hotkey: "Ctrl+Alt+R" });
+    const press = held.get("Ctrl+Alt+R")!;
+    // A 1.5 s hold as GNOME sends it: the press, 500 ms, then every 30 ms.
+    press();
+    for (now = 500; now <= 1500; now += 30) press();
+    // The next press, a second after the release, stops the read.
+    now = 2500;
+    press();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onTrigger).toHaveBeenCalledTimes(2);
+  });
+});

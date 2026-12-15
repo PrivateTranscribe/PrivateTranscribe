@@ -22,7 +22,7 @@ import { isValidApiUrl } from "../helpers/urlValidation";
 import { createExternalLinkHandler } from "../utils/externalLinks";
 import { shouldSelectDownloadedLocalModel } from "../utils/localModelSelection";
 import { writeLocalStorageValue } from "../hooks/useLocalStorage";
-import { useUnsavedApiKeys, type ApiKeyId } from "../utils/apiKeySaveState";
+import { useApiKeyActivity, useUnsavedApiKeys, type ApiKeyId } from "../utils/apiKeySaveState";
 
 type CloudModelOption = {
   deprecated?: boolean;
@@ -643,11 +643,14 @@ export default function ReasoningModelSelector({
   // "Saved" only once the key reached the disk: a key whose latest save failed
   // works until the app closes and is then gone.
   const keyNotSaved = Boolean(connection?.key.trim() && unsavedApiKeys.has(connection.id));
+  const keyActivity = useApiKeyActivity(connection?.id);
   const keyStatus = !connection?.key.trim()
     ? "API key needed"
-    : keyNotSaved
-      ? "API key not saved"
-      : "API key saved";
+    : keyActivity
+      ? "Saving API key…"
+      : keyNotSaved
+        ? "API key not saved"
+        : "API key saved";
 
   return (
     <div className="rounded-xl border border-border bg-card divide-y divide-border">
@@ -757,6 +760,7 @@ export default function ReasoningModelSelector({
                     {!connection.key.trim() || editingConnection ? (
                       <div className="space-y-2">
                         <ApiKeyInput
+                          keyId={connection.id}
                           apiKey={connection.key}
                           setApiKey={(key) => {
                             setEditingConnection(true);
@@ -786,6 +790,7 @@ export default function ReasoningModelSelector({
                     ) : (
                       <SettingsDisclosure title="Connection" status={keyStatus}>
                         <ApiKeyInput
+                          keyId={connection.id}
                           apiKey={connection.key}
                           setApiKey={connection.setKey}
                           label={connection.name + " API key"}
@@ -861,6 +866,7 @@ export default function ReasoningModelSelector({
                         <div className="space-y-3 pt-4">
                           <h4 className="font-medium text-foreground">API Key (Optional)</h4>
                           <ApiKeyInput
+                            keyId="customReasoning"
                             apiKey={customReasoningApiKey}
                             setApiKey={setCustomReasoningApiKey || (() => {})}
                             label=""

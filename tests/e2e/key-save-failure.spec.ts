@@ -9,11 +9,24 @@ import { unlockTesterAccess } from "./fixtures/tester-access";
  * success whatever happened to the file, so the key worked until the app
  * closed and was then gone with no clue why.
  *
- * keys.enc is made read-only after the app has started, so its write fails the
+ * keys.enc is made unwritable after the app has started, so its write fails the
  * way a locked or full disk would.
  */
 
 test.use({ appEnv: { PRIVATETRANSCRIBE_DIAG_DISABLE_OVERLAY_WINDOW: "1" } });
+
+/**
+ * Off Windows the app replaces keys.enc, which a read-only file does not stop,
+ * so a folder with something in it takes the file's place.
+ */
+function lockStore(storePath: string, locked: boolean) {
+  if (process.platform === "win32") {
+    fs.chmodSync(storePath, locked ? 0o444 : 0o666);
+    return;
+  }
+  fs.rmSync(storePath, { recursive: true, force: true });
+  if (locked) fs.mkdirSync(path.join(storePath, "taken"), { recursive: true });
+}
 
 const UNSAVED_KEY = "sk-e2e-made-up-unsaved";
 // Set PT_PROOF_DIR to keep the screenshot for a pull request.
@@ -61,7 +74,7 @@ test("a key that cannot be written shows a notice and still works until the app 
     (await safeStorage.encryptStringAsync("{}")).toString("base64")
   );
   fs.writeFileSync(storePath, Buffer.from(emptyStore, "base64"));
-  fs.chmodSync(storePath, 0o444);
+  lockStore(storePath, true);
 
   try {
     const field = await openOpenAIKeyField(page);
@@ -87,13 +100,13 @@ test("a key that cannot be written shows a notice and still works until the app 
     await expect(page.getByText("API key saved", { exact: true })).toHaveCount(0);
 
     // Once the disk takes the write, the next keystroke saves it and the card says so.
-    fs.chmodSync(storePath, 0o666);
+    lockStore(storePath, false);
     await field.press("End");
     await field.pressSequentially("x");
     await expect(page.getByText("API key saved", { exact: true })).toBeVisible();
     await expect(page.getByText("API key not saved", { exact: true })).toHaveCount(0);
   } finally {
-    fs.chmodSync(storePath, 0o666);
+    if (process.platform === "win32") fs.chmodSync(storePath, 0o666);
   }
 });
 

@@ -128,6 +128,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Environment variables
   getOpenAIKey: () => ipcRenderer.invoke("get-openai-key"),
   saveOpenAIKey: (key) => ipcRenderer.invoke("save-openai-key", key),
+  setApiKeySavesPending: (pending) => ipcRenderer.send("api-key-saves-pending", pending),
+  onFlushApiKeySaves: registerListener("flush-api-key-saves", (callback) => () => callback()),
   getKeyProtection: () => ipcRenderer.invoke("get-key-protection"),
   createProductionEnvFile: (key) => ipcRenderer.invoke("create-production-env-file", key),
 

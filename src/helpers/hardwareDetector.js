@@ -131,10 +131,26 @@ class HardwareDetector {
 
   detectMemory() {
     try {
-      return { totalBytes: os.totalmem() };
+      return { totalBytes: os.totalmem() + this.detectCrashKernelBytes() };
     } catch (error) {
       debugLogger.warn("Memory detection failed", { error: error.message });
       return { totalBytes: 0 };
+    }
+  }
+
+  /**
+   * Memory Linux sets aside for a crash kernel, which os.totalmem() leaves out.
+   * Ubuntu reserves 512 MiB on every machine with 4 to 32 GB, so without it an
+   * 8 GB PC reports about 7.3 GiB and misses Parakeet's 7.5 GiB bar (#210).
+   * @returns {number} bytes, or 0 off Linux and whenever the size is unknown
+   */
+  detectCrashKernelBytes() {
+    if (process.platform !== "linux") return 0;
+    try {
+      const bytes = Number(fs.readFileSync("/sys/kernel/kexec_crash_size", "utf8").trim());
+      return Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+    } catch {
+      return 0;
     }
   }
 

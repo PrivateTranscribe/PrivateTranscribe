@@ -2,8 +2,8 @@ const path = require("path");
 const fs = require("fs");
 const { app, screen, powerMonitor, BrowserWindow, dialog } = require("electron");
 const HotkeyManager = require("./hotkeyManager");
-const KeyRepeatGuard = require("./keyRepeatGuard");
-const { readRepeatDelayMs, takesKeysFromX11 } = KeyRepeatGuard;
+const { createRepeatGuard } = require("./keyRepeatGuard");
+const { usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
 const { normalizeActivationMode, shouldUseWindowsNativeListener } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MenuManager = require("./menuManager");
@@ -11,6 +11,7 @@ const DevServerManager = require("./devServerManager");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { applyNavigationGuard } = require("./navigationGuard");
+const { keepControlPanelOnScreen } = require("./controlPanelFit");
 const { attachRendererCrashRecovery } = require("./rendererCrashRecovery");
 const { normalizeControlPanelDestination } = require("./controlPanelNavigation");
 const {
@@ -491,7 +492,8 @@ class WindowManager {
 
     // Main window (dictation overlay) should never appear in dock/taskbar
     // On macOS, users access the app via the menu bar tray icon
-    // On Windows/Linux, the control panel stays in the taskbar when minimized
+    // On Windows/Linux, the control panel stays in the taskbar when minimized.
+    // This call does nothing on Linux; overlayWindowTraits does the job there.
     this.mainWindow.setSkipTaskbar(true);
 
     this.setMainWindowInteractivity(false);
@@ -967,18 +969,14 @@ class WindowManager {
   createHotkeyCallback() {
     let lastToggleTime = 0;
     const DEBOUNCE_MS = 150;
-    // Linux sees only key presses, and X11 repeats a held key (#194).
-    let repeatGuard = null;
+    // Linux sees only key presses. X11 repeats a held key (#194), and GNOME
+    // runs its custom shortcut again on every repeat tick (#214), so both
+    // Electron's shortcut and GNOME's { source: "gnome" } go through the guard.
     const ozonePlatform = app?.commandLine?.getSwitchValue?.("ozone-platform") ?? "";
-    if (takesKeysFromX11({ ozonePlatform })) {
-      repeatGuard = new KeyRepeatGuard();
-      void readRepeatDelayMs().then((ms) => repeatGuard.setRepeatDelay(ms));
-    }
+    const repeatGuard = createRepeatGuard({ ozonePlatform, gnomeShortcuts: usesGnomeShortcuts() });
 
-    // GNOME's custom shortcut sends { source: "gnome" }: GNOME runs it once
-    // per press, so only Electron's shortcuts need the repeat guard.
-    return async (trigger) => {
-      if (repeatGuard && trigger?.source !== "gnome" && !repeatGuard.accept()) {
+    return async () => {
+      if (repeatGuard && !repeatGuard.accept()) {
         return;
       }
 
@@ -1318,6 +1316,10 @@ class WindowManager {
     }
 
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
+    keepControlPanelOnScreen(this.controlPanelWindow, screen, {
+      width: CONTROL_PANEL_CONFIG.minWidth,
+      height: CONTROL_PANEL_CONFIG.minHeight,
+    });
 
     this._guardWindowNavigation(this.controlPanelWindow, "control panel");
 
@@ -1537,7 +1539,7 @@ class WindowManager {
           this.mainWindow.show();
         }
       }
-      if (focus) {
+      if (focus && this.mainWindow.isFocusable?.() !== false) {
         this.mainWindow.focus();
       }
       this.enforceMainWindowOnTop();
