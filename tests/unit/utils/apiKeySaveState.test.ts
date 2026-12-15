@@ -2,11 +2,11 @@
  * Which API keys read as saved on the AI Enhancement card.
  * @module tests/unit/utils/apiKeySaveState
  *
- * A key field saves on every keystroke, and saves can finish out of order, so
- * only the latest save of a key decides whether it reads as saved.
+ * Saves can finish out of order, so only the latest save of a key decides
+ * whether it reads as saved. A save waits until typing has settled (#216).
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 async function freshStore() {
   vi.resetModules();
@@ -58,5 +58,98 @@ describe("apiKeySaveState", () => {
     unsubscribe();
     store.finishApiKeySave("gemini", store.beginApiKeySave("gemini"), true);
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saving a key once typing has settled", () => {
+  let store: Awaited<ReturnType<typeof freshStore>>;
+  const written: string[] = [];
+  const results: boolean[] = [];
+  let answer: (saved: boolean) => void = () => {};
+
+  const type = (text: string, msPerKey = 100) => {
+    for (let end = 1; end <= text.length; end++) {
+      store.scheduleApiKeySave(
+        "openai",
+        () => {
+          written.push(text.slice(0, end));
+          return new Promise((resolve) => (answer = resolve));
+        },
+        (saved) => results.push(saved)
+      );
+      vi.advanceTimersByTime(msPerKey);
+    }
+  };
+
+  beforeEach(async () => {
+    store = await freshStore();
+    vi.useFakeTimers();
+    written.length = 0;
+    results.length = 0;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const KEY = "sk-test-only-" + "k".repeat(37);
+
+  it("writes nothing while a 50-character key is typed, then the whole key once", () => {
+    type(KEY);
+    expect(written).toEqual([]);
+    expect(store.getApiKeyActivity("openai")).toBe("typing");
+
+    vi.advanceTimersByTime(store.API_KEY_SAVE_PAUSE_MS);
+    expect(written).toEqual([KEY]);
+    expect(store.getApiKeyActivity("openai")).toBe("saving");
+  });
+
+  it("writes at once on blur or Enter, and not again after the pause", () => {
+    type(KEY);
+    store.flushApiKeySaves();
+    expect(written).toEqual([KEY]);
+    vi.advanceTimersByTime(store.API_KEY_SAVE_PAUSE_MS * 2);
+    expect(written).toEqual([KEY]);
+  });
+
+  it("reads as saving until the keyring answers", async () => {
+    type("k");
+    store.flushApiKeySaves();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.getApiKeyActivity("openai")).toBe("saving");
+    expect(results).toEqual([]);
+
+    answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getApiKeyActivity("openai")).toBeNull();
+    expect(results).toEqual([true]);
+  });
+
+  it("lands a key finished while the keyring's window was open", async () => {
+    type("sk-ha");
+    store.flushApiKeySaves();
+    const keyringAnswers = answer;
+    type("sk-half-and-the-rest");
+
+    keyringAnswers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    // The first save's answer is not the key's: the rest is still to be saved.
+    expect(results).toEqual([]);
+    expect(store.getApiKeyActivity("openai")).toBe("typing");
+
+    await vi.advanceTimersByTimeAsync(store.API_KEY_SAVE_PAUSE_MS);
+    answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(written).toEqual(["sk-ha", "sk-half-and-the-rest"]);
+    expect(results).toEqual([true]);
+  });
+
+  it("reports a save that fails", async () => {
+    type("k");
+    store.flushApiKeySaves();
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(results).toEqual([false]);
+    expect(store.isApiKeyUnsaved("openai")).toBe(true);
   });
 });

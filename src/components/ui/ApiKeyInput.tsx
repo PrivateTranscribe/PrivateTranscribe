@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { Input } from "./input";
+import { flushApiKeySaves, useApiKeyActivity, type ApiKeyId } from "../../utils/apiKeySaveState";
 
 interface ApiKeyInputProps {
+  /** Which key this field holds, so it can show that key's save. */
+  keyId: ApiKeyId;
   apiKey: string;
   setApiKey: (key: string) => void;
   className?: string;
@@ -15,6 +18,7 @@ interface ApiKeyInputProps {
 }
 
 export default function ApiKeyInput({
+  keyId,
   apiKey,
   setApiKey,
   className = "",
@@ -24,7 +28,9 @@ export default function ApiKeyInput({
   variant = "default",
   saved = true,
 }: ApiKeyInputProps) {
-  const hasKey = apiKey.length > 0 && saved;
+  const activity = useApiKeyActivity(keyId);
+  const hasKey = apiKey.length > 0 && saved && !activity;
+  const waitingForKeyring = useWaitingForKeyring(activity === "saving");
   const protection = useKeyProtection(hasKey, apiKey);
   const variantClasses = variant === "purple" ? "border-primary focus:border-primary" : "";
 
@@ -38,6 +44,10 @@ export default function ApiKeyInput({
           placeholder={placeholder}
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
+          onBlur={flushApiKeySaves}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") flushApiKeySaves();
+          }}
           className={`h-8 text-sm ${hasKey ? "pr-8" : ""} ${variantClasses}`}
         />
         {hasKey && (
@@ -47,6 +57,11 @@ export default function ApiKeyInput({
         )}
       </div>
       {helpText && <p className="text-[11px] text-muted-foreground/70 mt-1">{helpText}</p>}
+      {waitingForKeyring && (
+        <p className="text-[11px] text-warning mt-1" role="status">
+          Waiting for the keyring…
+        </p>
+      )}
       {protection && PROTECTION_NOTES[protection] && (
         <p className="text-[11px] text-warning mt-1" data-testid="key-protection-note">
           {PROTECTION_NOTES[protection]}
@@ -54,6 +69,23 @@ export default function ApiKeyInput({
       )}
     </div>
   );
+}
+
+/** A save the keyring answers at once takes a few ms, so this long means a window is open. */
+const KEYRING_NOTE_DELAY_MS = 600;
+
+/** Linux only: GNOME can ask for a keyring password, and the save waits for the answer. */
+function useWaitingForKeyring(saving: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!saving || window.electronAPI?.getPlatform?.() !== "linux") return;
+    const timer = setTimeout(() => setSlow(true), KEYRING_NOTE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [saving]);
+  return saving && slow;
 }
 
 type KeyProtection = "none" | "protected" | "obfuscated" | "plain";

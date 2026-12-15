@@ -1134,6 +1134,7 @@ export default function TranscriptionModelPicker({
 
                 {/* API Key */}
                 <ApiKeyInput
+                  keyId="customTranscription"
                   apiKey={customTranscriptionApiKey}
                   setApiKey={setCustomTranscriptionApiKey || (() => {})}
                   label="API Key (Optional)"
@@ -1170,6 +1171,7 @@ export default function TranscriptionModelPicker({
                     </button>
                   </div>
                   <ApiKeyInput
+                    keyId={selectedCloudProvider === "groq" ? "groq" : "openai"}
                     apiKey={selectedCloudProvider === "groq" ? groqApiKey : openaiApiKey}
                     setApiKey={selectedCloudProvider === "groq" ? setGroqApiKey : setOpenaiApiKey}
                     label=""
