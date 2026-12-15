@@ -13,6 +13,7 @@ type Rect = { x: number; y: number; width: number; height: number };
 const MINIMUM = { width: 960, height: 640 };
 // Ubuntu 24.04 at 1024x768: the Dock on the left, the top bar above.
 const SMALL = { id: 1, workArea: { x: 70, y: 32, width: 954, height: 736 } };
+const UBUNTU = { id: 5, workArea: { x: 66, y: 32, width: 958, height: 736 } };
 const LARGE = { id: 2, workArea: { x: 1024, y: 0, width: 2560, height: 1400 } };
 const LEFT = { id: 3, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const RIGHT = { id: 4, workArea: { x: 1920, y: 0, width: 1920, height: 1040 } };
@@ -38,14 +39,14 @@ class FakeWindow extends EventEmitter {
   };
 }
 
-function setup(bounds: Rect, first = SMALL, displays = 2) {
+function setup(bounds: Rect, first = SMALL, displays = 2, platform = "win32") {
   let display = first;
   const screen = Object.assign(new EventEmitter(), {
     getDisplayMatching: () => display,
     getAllDisplays: () => Array(displays).fill(display),
   });
   const win = new FakeWindow(bounds);
-  keepControlPanelOnScreen(win, screen, MINIMUM);
+  keepControlPanelOnScreen(win, screen, MINIMUM, platform);
   const moveTo = (next: typeof SMALL, at: Partial<Rect> = {}) => {
     display = next;
     win.bounds = { ...win.bounds, ...at };
@@ -67,6 +68,19 @@ describe("the Control Panel on a small screen", () => {
     const { win } = setup({ x: -88, y: -16, width: 1200, height: 800 });
     expect(win.bounds).toEqual({ x: 70, y: 32, width: 954, height: 736 });
     expect(win.minimum).toEqual({ width: 954, height: 640 });
+  });
+
+  // Ubuntu 24.04 at 1024x768, 15 December: GNOME maximised the window, and its
+  // minimum of 958 plus Electron's border held it 32 px past the right edge.
+  it("leaves room in the minimum for the border Electron adds on Linux", () => {
+    const { win } = setup({ x: 66, y: 32, width: 960, height: 736 }, UBUNTU, 1, "linux");
+    expect(win.minimum.width + 32).toBeLessThanOrEqual(UBUNTU.workArea.width);
+    expect(win.bounds).toEqual(UBUNTU.workArea);
+  });
+
+  it("keeps the usual minimum on Linux where there is room for the border", () => {
+    const { win } = setup({ x: 1700, y: 300, width: 1200, height: 800 }, LARGE, 1, "linux");
+    expect(win.minimum).toEqual(MINIMUM);
   });
 
   it("keeps its usual size and minimum where there is room", () => {

@@ -9,20 +9,29 @@
 const SETTLE_MS = 400;
 /** Fractional scaling can give a size back a pixel off from what was set. */
 const ROUNDING_PX = 2;
+/**
+ * The invisible border Electron draws the shadow in around a frameless window
+ * on Linux, both sides together (measured on Ubuntu 24.04 and 26.04). Electron
+ * adds it to the minimum size, also for a maximised window, which has none: a
+ * minimum as wide as the screen then ran off it by this much.
+ */
+const LINUX_BORDER = { width: 32, height: 42 };
+const NO_BORDER = { width: 0, height: 0 };
 
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
 /**
  * The window's minimum size and bounds on a display with this work area.
- * `wanted` is the size it has when there is room for it.
+ * `wanted` is the size it has when there is room for it, and `border` what the
+ * platform adds to the minimum size.
  */
-function fitToWorkArea({ bounds, wanted, minimum, workArea }) {
+function fitToWorkArea({ bounds, wanted, minimum, workArea, border = NO_BORDER }) {
   const width = Math.min(wanted.width, workArea.width);
   const height = Math.min(wanted.height, workArea.height);
   return {
     minimum: {
-      width: Math.min(minimum.width, workArea.width),
-      height: Math.min(minimum.height, workArea.height),
+      width: Math.min(minimum.width, workArea.width - border.width),
+      height: Math.min(minimum.height, workArea.height - border.height),
     },
     bounds: {
       x: clamp(bounds.x, workArea.x, workArea.x + workArea.width - width),
@@ -45,7 +54,8 @@ const holds = (area, size) =>
  * display too small for its usual minimum, and to give back a size this had to
  * shrink. A window the user spread over several displays keeps its size.
  */
-function keepControlPanelOnScreen(win, screen, minimum) {
+function keepControlPanelOnScreen(win, screen, minimum, platform = process.platform) {
+  const border = platform === "linux" ? LINUX_BORDER : NO_BORDER;
   let fittedTo = null;
   let lastArea = null;
   let wanted = null;
@@ -67,14 +77,15 @@ function keepControlPanelOnScreen(win, screen, minimum) {
     lastArea = workArea;
 
     if (!wasShrunk) wanted = { width: bounds.width, height: bounds.height };
-    const next = fitToWorkArea({ bounds, wanted, minimum, workArea });
+    const next = fitToWorkArea({ bounds, wanted, minimum, workArea, border });
     win.setMinimumSize(next.minimum.width, next.minimum.height);
     if (spread || !(atStart || wasShrunk || !holds(workArea, minimum))) {
       shrunkTo = null;
       return;
     }
     shrunkTo = sameSize(next.bounds, wanted) ? null : next.bounds;
-    if (!sameSize(next.bounds, bounds)) win.setBounds(next.bounds);
+    const tooLarge = bounds.width > workArea.width || bounds.height > workArea.height;
+    if (tooLarge || !sameSize(next.bounds, bounds)) win.setBounds(next.bounds);
   };
   const fitOnceSettled = () => {
     clearTimeout(timer);
