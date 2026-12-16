@@ -2297,6 +2297,7 @@ class AudioManager {
       this.isStartingRecording = false;
       this.isStoppingRecording = false;
       this.emitStateChange();
+      void this.warmLocalCleanupModel();
 
       if (this.pendingCancelAfterStart) {
         this.pendingCancelAfterStart = false;
@@ -3608,6 +3609,24 @@ class AudioManager {
       this.cleanupSkippedForProvider = true;
       this.cachedReasoningPreference = cacheKey;
       return false;
+    }
+  }
+
+  /**
+   * Loads the local cleanup model while the user speaks. It is unloaded after a
+   * quiet period, and loading it takes seconds that otherwise come after the
+   * recording. A failure is left to the cleanup, which starts the model itself
+   * and tells the user when it cannot.
+   */
+  async warmLocalCleanupModel() {
+    try {
+      const model = localStorage.getItem("reasoningModel")?.trim();
+      if (!model) return;
+      if (getModelProvider(model, localStorage.getItem("reasoningProvider")) !== "local") return;
+      if (!(await this.isReasoningAvailable())) return;
+      await window.electronAPI?.llamaServerStart?.(model);
+    } catch (error) {
+      logger.debug("Local cleanup model was not warmed up", { error: error.message }, "reasoning");
     }
   }
 
