@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +19,11 @@ afterEach(() => {
  * The real ClipboardManager on Linux, with Electron's clipboard faked and
  * xdotool's presence set. `session` is the session's environment.
  */
-function linuxSession(session: Record<string, string>, hasXdotool = true) {
+function linuxSession(
+  session: Record<string, string>,
+  hasXdotool = true,
+  modules: Record<string, unknown> = {}
+) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "pt-x11-route-"));
   dirs.push(userData);
   const selections = { clipboard: "before", primary: "selected before" };
@@ -60,7 +65,7 @@ function linuxSession(session: Record<string, string>, hasXdotool = true) {
         };
         return { clipboard, ClipboardItem, app };
       }
-      return requireHelper(name);
+      return modules[name] ?? requireHelper(name);
     },
   });
   const manager = new module.exports();
@@ -119,5 +124,49 @@ describe("ClipboardManager on X11", () => {
     expect(manager.getX11Paste()).toBeNull();
     await manager.pasteText("dictated");
     expect(oldRouting).toHaveBeenCalledTimes(1);
+  });
+
+  test('with "Copy to clipboard" on, the dictated text stays on the clipboard', async () => {
+    vi.useFakeTimers();
+    const { manager, selections } = linuxSession(XORG);
+    const x11Paste = manager.getX11Paste();
+    x11Paste.wait = async () => {};
+    x11Paste.run = async () => ({ code: 0, stdout: "4242\n", stderr: "" });
+    await manager.pasteText("dictated");
+    await manager.writeClipboard("dictated");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(selections).toEqual({ clipboard: "dictated", primary: "selected before" });
+  });
+
+  test("the old routing's restore does not undo a copy either", async () => {
+    vi.useFakeTimers();
+    const spawn = () => {
+      const proc = new EventEmitter();
+      setTimeout(() => proc.emit("close", 0), 1);
+      return proc;
+    };
+    const kde = {
+      XDG_SESSION_TYPE: "wayland",
+      XDG_CURRENT_DESKTOP: "KDE",
+      WAYLAND_DISPLAY: "wayland-0",
+    };
+    const paste = async () => {
+      const session = linuxSession(kde, false, { child_process: { spawn, spawnSync: vi.fn() } });
+      session.oldRouting.mockRestore();
+      session.manager.commandExists.mockImplementation((cmd: string) => cmd === "wtype");
+      const pasted = session.manager.pasteText("dictated");
+      await vi.advanceTimersByTimeAsync(5);
+      await pasted;
+      return session;
+    };
+
+    const without = await paste();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(without.selections.clipboard).toBe("before");
+
+    const withCopy = await paste();
+    await withCopy.manager.writeClipboard("dictated");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(withCopy.selections.clipboard).toBe("dictated");
   });
 });
