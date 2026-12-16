@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
-import { expectFileDone, FILE_SPEC_TIMEOUT_MS } from "./fixtures/file-run";
+import { expectFileDone, fileSpecTimeout, SUITE_TIMEOUT_MS } from "./fixtures/file-run";
 
 /**
  * What the page says about speakers — audit F8.
@@ -64,7 +64,7 @@ async function prepare(page: Page, speakerLabels: boolean): Promise<void> {
 
 test.describe("Transcribe page speaker reporting", () => {
   // A slow PC needs minutes for these files.
-  test.describe.configure({ timeout: FILE_SPEC_TIMEOUT_MS });
+  test.describe.configure({ timeout: fileSpecTimeout(SUITE_TIMEOUT_MS) });
 
   test("says no turns were found instead of claiming one speaker", async ({ controlPanel }) => {
     fs.mkdirSync(GOAL_EVIDENCE_DIR, { recursive: true });
@@ -72,7 +72,7 @@ test.describe("Transcribe page speaker reporting", () => {
     await prepare(controlPanel, true);
     await controlPanel.locator('input[type="file"]').setInputFiles(INTERVIEW_WAV);
 
-    await expectFileDone(controlPanel);
+    await expectFileDone(controlPanel, 300_000);
     await expect(controlPanel.locator("textarea[readonly]")).not.toBeEmpty();
 
     // The detector ran and found no speaker change. That is what it says, in
@@ -101,7 +101,7 @@ test.describe("Transcribe page speaker reporting", () => {
     await prepare(controlPanel, false);
     await controlPanel.locator('input[type="file"]').setInputFiles(INTERVIEW_WAV);
 
-    await expectFileDone(controlPanel);
+    await expectFileDone(controlPanel, 300_000);
 
     // Speaker labels are off, so every segment carries the same placeholder
     // label. Counting it produced the old "1 speaker" badge; there is nothing

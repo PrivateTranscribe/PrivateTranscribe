@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
-import { expectFileDone, FILE_SPEC_TIMEOUT_MS } from "./fixtures/file-run";
+import { expectFileDone, fileSpecTimeout, SUITE_TIMEOUT_MS } from "./fixtures/file-run";
 
 /**
  * The Transcribe page's language control, checked at both ends: the picker the
@@ -89,7 +89,7 @@ async function transcribeControlFile(page: Page): Promise<InferenceRequest[]> {
   const seen = (await readWhisperDiagnostics(page)).recentInferenceRequests.length;
 
   await page.locator('input[type="file"]').setInputFiles(CONTROL_WAV);
-  await expectFileDone(page);
+  await expectFileDone(page, 180_000);
 
   const diagnostics = await readWhisperDiagnostics(page);
   return diagnostics.recentInferenceRequests.slice(seen);
@@ -124,7 +124,7 @@ async function prepareForLocalTranscription(page: Page): Promise<void> {
 
 test.describe("Transcribe page language selection", () => {
   // A slow PC needs minutes for these files.
-  test.describe.configure({ timeout: FILE_SPEC_TIMEOUT_MS });
+  test.describe.configure({ timeout: fileSpecTimeout(SUITE_TIMEOUT_MS) });
 
   test("offers every language through the shared searchable selector", async ({ controlPanel }) => {
     // Local mode, so the evidence screenshots show the page as a local

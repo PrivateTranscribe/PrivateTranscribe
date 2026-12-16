@@ -12,7 +12,7 @@ import {
   toggleDictation,
 } from "./fixtures/app-drive";
 import { startStubServer } from "./fixtures/local-stub-server";
-import { expectFileDone, FILE_SPEC_TIMEOUT_MS } from "./fixtures/file-run";
+import { expectFileDone, fileSpecTimeout } from "./fixtures/file-run";
 
 /**
  * The local Whisper engine has to survive what a user does while it works.
@@ -130,7 +130,7 @@ function engineState(app: ElectronApplication): Promise<EngineState | null> {
 const chooseFile = (panel: Page, file: string) =>
   panel.locator('input[type="file"]').setInputFiles(file);
 
-async function expectDone(panel: Page, timeout?: number): Promise<string> {
+async function expectDone(panel: Page, timeout: number): Promise<string> {
   await expectFileDone(panel, timeout);
   return (await panel.locator("textarea[readonly]").inputValue()).trim();
 }
@@ -157,7 +157,7 @@ test.describe("local Whisper engine under load", () => {
     overlayWindow,
     controlPanel,
   }) => {
-    test.setTimeout(FILE_SPEC_TIMEOUT_MS);
+    test.setTimeout(fileSpecTimeout(420_000));
     await prepare(electronApp, overlayWindow, controlPanel);
     const pidDuringRun = await startLongRun(electronApp, controlPanel);
 
@@ -180,7 +180,7 @@ test.describe("local Whisper engine under load", () => {
     await overlayWindow.waitForTimeout(3_000);
     await overlayWindow.keyboard.press("Escape");
 
-    const text = await expectDone(controlPanel);
+    const text = await expectDone(controlPanel, 300_000);
     expect(text.length).toBeGreaterThan(200);
     expect((await engineState(electronApp))?.pid).toBe(pidDuringRun);
   });
@@ -190,7 +190,7 @@ test.describe("local Whisper engine under load", () => {
     overlayWindow,
     controlPanel,
   }) => {
-    test.setTimeout(FILE_SPEC_TIMEOUT_MS);
+    test.setTimeout(fileSpecTimeout(420_000));
     await prepare(electronApp, overlayWindow, controlPanel);
     const pidDuringRun = await startLongRun(electronApp, controlPanel);
 
@@ -205,7 +205,7 @@ test.describe("local Whisper engine under load", () => {
       })
       .toContain(2);
 
-    const text = await expectDone(controlPanel);
+    const text = await expectDone(controlPanel, 300_000);
     expect(text.length).toBeGreaterThan(200);
     expect((await engineState(electronApp))?.pid).toBe(pidDuringRun);
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
-import { expectFileDone, FILE_SPEC_TIMEOUT_MS } from "./fixtures/file-run";
+import { expectFileDone, fileSpecTimeout, SUITE_TIMEOUT_MS } from "./fixtures/file-run";
 
 /**
  * A forced wrong language is surfaced, not swallowed — audit F5.
@@ -38,8 +38,8 @@ const GOAL_EVIDENCE_DIR = evidenceDir("transcribe-language-mismatch");
 type InferenceRequest = { language: string | null; detectLanguage: boolean; fileMode: boolean };
 
 async function readInferenceRequests(page: Page): Promise<InferenceRequest[]> {
-  const diagnostics = await page.evaluate(
-    () => (window as unknown as { electronAPI: any }).electronAPI.getAudioDiagnostics()
+  const diagnostics = await page.evaluate(() =>
+    (window as unknown as { electronAPI: any }).electronAPI.getAudioDiagnostics()
   );
   return diagnostics?.recentInferenceRequests ?? [];
 }
@@ -65,7 +65,7 @@ async function openTranscribePage(page: Page): Promise<void> {
 
 test.describe("Transcribe page wrong-language notice", () => {
   // A slow PC needs minutes for these files.
-  test.describe.configure({ timeout: FILE_SPEC_TIMEOUT_MS });
+  test.describe.configure({ timeout: fileSpecTimeout(SUITE_TIMEOUT_MS) });
 
   test("warns when the engine heard a different language, and offers the re-run", async ({
     controlPanel,
@@ -83,7 +83,7 @@ test.describe("Transcribe page wrong-language notice", () => {
     );
 
     await controlPanel.locator('input[type="file"]').setInputFiles(CONTROL_WAV);
-    await expectFileDone(controlPanel);
+    await expectFileDone(controlPanel, 180_000);
 
     // The engine's own verdict, in the page's own words.
     const notice = controlPanel.getByText("This audio sounds like English, not Danish");
@@ -111,7 +111,7 @@ test.describe("Transcribe page wrong-language notice", () => {
 
     const before = (await readInferenceRequests(controlPanel)).length;
     await controlPanel.getByRole("button", { name: "Transcribe again in English" }).click();
-    await expectFileDone(controlPanel);
+    await expectFileDone(controlPanel, 180_000);
 
     // Wire-level, not UI-level: the re-run really asked the engine for English.
     const rerun = (await readInferenceRequests(controlPanel)).slice(before);
@@ -139,7 +139,7 @@ test.describe("Transcribe page wrong-language notice", () => {
     await openTranscribePage(controlPanel);
 
     await controlPanel.locator('input[type="file"]').setInputFiles(CONTROL_WAV);
-    await expectFileDone(controlPanel);
+    await expectFileDone(controlPanel, 180_000);
 
     await expect(controlPanel.getByText(/This audio sounds like/)).toHaveCount(0);
   });
