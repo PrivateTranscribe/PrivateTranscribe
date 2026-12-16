@@ -98,10 +98,23 @@ class ParakeetManager {
 
   async startServer(modelName) {
     this.validateModelName(modelName);
+    // The renderer calls this when a recording starts. Parakeet dictation goes
+    // through the same speech detector as Whisper, so start it now.
+    this.prewarmSpeechDetector();
     return this.engine.start(modelName);
   }
 
+  prewarmSpeechDetector() {
+    try {
+      require("./dictationSpeechRunner").prewarmDictationSpeech();
+    } catch (error) {
+      // Only an early start: the dictation forks its own detector as before.
+      debugLogger.debug("Speech detector pre-start failed", { error: error.message });
+    }
+  }
+
   async stopServer() {
+    require("./dictationSpeechRunner").disposeSpareDictationSpeech();
     return this.engine.stop();
   }
 

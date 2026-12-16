@@ -10,6 +10,8 @@ import { useTheme } from "./hooks/useTheme";
 import { trackAnalyticsEventOnce } from "./utils/analytics.ts";
 import { applyStoredHotkeyMigrations } from "./utils/hotkeys.ts";
 import { cleanUpLegacyPlanState } from "./utils/legacyPlanCleanup.ts";
+import { watchRetiredModels } from "./models/retiredModels.ts";
+import { createPaintReporter } from "./utils/paintReport.ts";
 import "./index.css";
 
 // Repair stored hotkeys before anything reads them. useSettings persists its
@@ -20,6 +22,11 @@ applyStoredHotkeyMigrations();
 // Same reason: the beta switch is read on first render, so a former tester's
 // switch has to be on before then.
 cleanUpLegacyPlanState();
+
+// A model its provider shut down fails every cleanup, so a saved one moves to
+// its replacement before the first dictation reads it, and again within the
+// hour when a shutdown date passes while the app runs.
+watchRetiredModels();
 
 // A file dragged anywhere but a drop area is refused, so it can never open as a page with the
 // preload bridge, even if Electron's navigateOnDragDrop gets turned on. Drop areas cancel
@@ -36,23 +43,14 @@ window.addEventListener("drop", (event) => {
   if (isFileDrag(event)) event.preventDefault();
 });
 
-// Tell the main process the window now has real content on it.
-//
-// Electron's own `ready-to-show` fires at the first composited frame, which for
-// a React SPA is the empty <div id="root"> — showing on it is what produced a
-// blank window while the bundle was still booting. Two nested rAFs put this
-// after the commit that actually drew the first screen: the first fires before
-// that paint, the second after it.
-let paintedNotified = false;
-function notifyPaintedOnce() {
-  if (paintedNotified) return;
-  paintedNotified = true;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      window.electronAPI?.notifyRendererPainted?.();
-    });
-  });
-}
+// Tell the main process the window now has real content on it; paintReport.ts
+// says when, and why Linux also reports from a timer.
+const notifyPaintedOnce = createPaintReporter({
+  platform: window.electronAPI?.getPlatform?.(),
+  report: () => window.electronAPI?.notifyRendererPainted?.(),
+  requestFrame: (callback) => requestAnimationFrame(callback),
+  setTimer: (callback, ms) => setTimeout(callback, ms),
+});
 
 // eslint-disable-next-line react-refresh/only-export-components
 function AppRouter() {

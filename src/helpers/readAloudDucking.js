@@ -66,6 +66,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const debugLogger = require("./debugLogger");
 const { psQuote, withUtf8Bom } = require("./powershellQuote");
+const { PowerShellWorker } = require("./powershellWorker");
 
 /** Every other app drops to this fraction of its own current level. */
 const DEFAULT_DUCK_FRACTION = 0.3;
@@ -381,12 +382,13 @@ function psFloat(value) {
 }
 
 /**
- * Default runner: write a .ps1 into the temp dir and execute it. A script file
- * avoids every -Command quoting and newline hazard, exactly as
- * audioDuckingManager does. The filename is distinct from that module's so the
- * two can never clobber each other's script mid-write.
+ * One-shot fallback: write a .ps1 into the temp dir and execute it in a fresh
+ * PowerShell. A script file avoids every -Command quoting and newline hazard,
+ * exactly as audioDuckingManager does. The filename is distinct from that
+ * module's so the two can never clobber each other's script mid-write. Used
+ * only when the warm worker below cannot start, or to retry a restore.
  */
-function defaultRunPowerShell(scriptBody, { timeout = 15000 } = {}) {
+function runPowerShellOneShot(scriptBody, { timeoutMs: timeout = 15000 } = {}) {
   return new Promise((resolve, reject) => {
     const scriptPath = path.join(os.tmpdir(), "privatetranscribe_session_duck.ps1");
     const fullScript = ['Add-Type -TypeDefinition @"', SESSION_CS, '"@', "", scriptBody].join("\n");
@@ -410,6 +412,28 @@ function defaultRunPowerShell(scriptBody, { timeout = 15000 } = {}) {
       );
     });
   });
+}
+
+/**
+ * The warm helper: compiles AudioSessions once, on the first read that quiets
+ * other apps, and runs every duck and restore after that without a new
+ * process. Before, each read paid a PowerShell start and a compile at its start
+ * and again at its end (#160). It leaves after 3 minutes without a call. See
+ * powershellWorker.js.
+ */
+const sessionWorker = new PowerShellWorker({
+  name: "session_duck",
+  typeDefinition: SESSION_CS,
+  runOneShot: runPowerShellOneShot,
+  logger: debugLogger,
+});
+
+/**
+ * Default runner. `retryOneShot` marks a call that is safe to run twice (a
+ * read, a restore to recorded levels); a duck is not.
+ */
+function defaultRunPowerShell(scriptBody, { timeout = 15000, retryOneShot = false } = {}) {
+  return sessionWorker.run(scriptBody, { timeoutMs: timeout, retryOneShot });
 }
 
 // ─── Pure decisions, kept out of PowerShell so they can be unit tested ───────
@@ -661,7 +685,8 @@ class ReadAloudDucking {
   async listSessions() {
     if (this._blocked()) return [];
     const stdout = await this.runPowerShell(
-      "foreach ($row in [AudioSessions]::List()) { Write-Output $row }"
+      "foreach ($row in [AudioSessions]::List()) { Write-Output $row }",
+      { retryOneShot: true }
     );
     return parseSessionList(stdout);
   }
@@ -724,6 +749,11 @@ class ReadAloudDucking {
       this._writeState(sessions);
       this.saved = sessions;
       this.ducked = true;
+      // Keep the warm worker for this duck's restore, however long the read.
+      if (this.runPowerShell === defaultRunPowerShell && !this._holdingWorker) {
+        this._holdingWorker = true;
+        sessionWorker.hold();
+      }
       this.stats.lastReason = null;
       this._armWatchdog();
       this.logger.debug?.(
@@ -752,7 +782,20 @@ class ReadAloudDucking {
     // After the wait, not before: the duck we just waited on arms the backstop
     // when it lands, and disarming ahead of that would leave it running.
     this._clearWatchdog();
-    if (!this.ducked) return this.getStatus();
+    // The restore still runs in the worker; release only restarts its idle
+    // clock, which counts from the end of the last call.
+    if (this._holdingWorker) {
+      this._holdingWorker = false;
+      sessionWorker.release();
+    }
+    if (!this.ducked) {
+      // Nothing of ours stands, but a state file means a duck that failed
+      // partway already lowered some apps. Put them back now rather than at
+      // the next read or app start, as the music ducker's restore does.
+      const state = this.supported ? this._readState() : null;
+      if (state) await this._restoreSessions(state.sessions, "a duck failed partway");
+      return this.getStatus();
+    }
 
     const sessions = this.saved || [];
     this.ducked = false;
@@ -784,7 +827,7 @@ class ReadAloudDucking {
         'Write-Output ("restored=" + $n)',
       ].join("\n");
 
-      const stdout = await this.runPowerShell(body);
+      const stdout = await this.runPowerShell(body, { retryOneShot: true });
       const restored = Number.parseInt(String(stdout).replace(/[^0-9]/g, ""), 10) || 0;
       this.logger.debug?.(
         `[ReadAloudDucking] Restored ${restored}/${sessions.length} session(s) (${why})`
@@ -826,6 +869,11 @@ class ReadAloudDucking {
   }
 }
 
+/** Stop the warm helper. It also leaves by itself when the app exits. */
+ReadAloudDucking.prototype.dispose = function dispose() {
+  if (this.runPowerShell === defaultRunPowerShell) sessionWorker.dispose();
+};
+
 module.exports = ReadAloudDucking;
 module.exports.ReadAloudDucking = ReadAloudDucking;
 module.exports.buildExcludedPids = buildExcludedPids;
@@ -840,3 +888,4 @@ module.exports.RESTORE_WATCHDOG_MS = RESTORE_WATCHDOG_MS;
 module.exports.STATE_HEADER = STATE_HEADER;
 module.exports.DIAG_DISABLE_FLAG = DIAG_DISABLE_FLAG;
 module.exports.SESSION_CS = SESSION_CS;
+module.exports.sessionWorker = sessionWorker;

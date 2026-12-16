@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
+import { RTX_DESKTOP, fakeGpu } from "./fixtures/hardware";
 
 /**
  * A GPU engine card follows the broadcast download progress, also for a
@@ -13,7 +14,8 @@ import { evidenceDir } from "./fixtures/evidence";
  * main broadcasts them and checks what the General tab card shows.
  *
  * No download runs: the engine status is stubbed as "supported, not
- * installed", so the card looks the same on any PC.
+ * installed" and the hardware as an NVIDIA card, so the card looks the same on
+ * any PC.
  */
 
 async function broadcast(app: ElectronApplication, progress: Record<string, unknown>) {
@@ -51,6 +53,7 @@ test("a download that fails in the background ends on the card with its error", 
       activeDownload: null,
     }));
   });
+  await fakeGpu(electronApp, controlPanel, RTX_DESKTOP);
   await openGpuCard(controlPanel);
 
   // The startup update runs; this card did not start it.
@@ -77,6 +80,7 @@ test("a download cancelled elsewhere puts the card back", async ({ electronApp, 
       activeDownload: null,
     }));
   });
+  await fakeGpu(electronApp, controlPanel, RTX_DESKTOP);
   await openGpuCard(controlPanel);
 
   await broadcast(electronApp, { phase: "downloading", percent: 12 });

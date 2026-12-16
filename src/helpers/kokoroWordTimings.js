@@ -1,4 +1,5 @@
 /** Map Kokoro's spoken phoneme durations back to source words. No audio re-transcription. */
+const { halveText } = require("./readAloudText");
 const SPACE_ID = 16;
 const FRAMES_PER_SECOND = 40;
 const pronunciationCaches = new WeakMap();
@@ -99,18 +100,49 @@ function buildWordTimings(words, parts, inputIds, durations, audioSeconds) {
   return spans.filter(Boolean);
 }
 
-async function synthesizeWithWordTimings(tts, text, options) {
-  let inputIds, durations;
+/**
+ * Kokoro tokenizes with truncation at 512 ids (510 phonemes plus start and
+ * end), so a text that reaches it has lost its end before the model runs.
+ */
+const MAX_INPUT_IDS = 512;
+/** Halving 8 times leaves pieces of a 256th; deeper means the cut is not helping. */
+const MAX_HALVINGS = 8;
+
+/**
+ * One generate call that also reports the ids and durations the model saw.
+ * When the ids reach the limit and `skipTooLong()` says the text will be read
+ * in halves instead, the model does not run on the truncated ids at all.
+ */
+async function generateCounted(tts, text, options, skipTooLong = null) {
+  let inputIds = [];
+  let durations;
+  let skipped = false;
   // Per-call wrappers keep concurrent requests from overwriting each other's
   // timings. Kokoro still owns text normalization, phonemization and voices.
-  const timed = new tts.constructor(async (inputs) => {
-    const output = await tts.model(inputs);
+  const counted = new tts.constructor(async (inputs) => {
     inputIds = Array.from(inputs.input_ids.data, Number);
+    if (inputIds.length >= MAX_INPUT_IDS && skipTooLong?.()) {
+      skipped = true;
+      return { waveform: { data: new Float32Array(0) } };
+    }
+    const output = await tts.model(inputs);
     durations = output.durations?.data;
     return output;
   }, tts.tokenizer);
-  const audio = await timed.generate(text, options);
-  if (!durations || inputIds.length >= 512) return { audio, wordTimings: [] };
+  const audio = await counted.generate(text, options);
+  return { audio, inputIds, durations, skipped };
+}
+
+async function synthesizeWithWordTimings(tts, text, options, skipTooLong = null) {
+  const { audio, inputIds, durations, skipped } = await generateCounted(
+    tts,
+    text,
+    options,
+    skipTooLong
+  );
+  if (skipped || !durations || inputIds.length >= MAX_INPUT_IDS) {
+    return { audio, wordTimings: [], inputIdCount: inputIds.length, skipped };
+  }
   const words = sourceWords(text);
   const phonemizer = new tts.constructor(null, tts.tokenizer);
   phonemizer.generate_from_ids = async (ids) => Array.from(ids.data, Number).slice(1, -1);
@@ -131,7 +163,7 @@ async function synthesizeWithWordTimings(tts, text, options) {
     }
   } catch {
     // Optional positioning metadata must never discard successfully generated audio.
-    return { audio, wordTimings: [] };
+    return { audio, wordTimings: [], inputIdCount: inputIds.length };
   }
   return {
     audio,
@@ -142,7 +174,113 @@ async function synthesizeWithWordTimings(tts, text, options) {
       durations,
       audio.audio.length / audio.sampling_rate
     ),
+    inputIdCount: inputIds.length,
   };
 }
 
-module.exports = { sourceWords, alignWordTokens, buildWordTimings, synthesizeWithWordTimings };
+/**
+ * Kokoro pads every utterance with silence, about 450 ms after and 320 ms
+ * before (measured for the first-chunk seam, readAloudFirstChunk.js). At a
+ * halved seam that is a hole mid-sentence, so the head keeps 60 ms of its
+ * trail and the tail 60 ms of its lead, the gap the model puts between
+ * words. Same threshold and lengths as the first-chunk seam.
+ */
+const SEAM_SILENCE_THRESHOLD = 0.005;
+const SEAM_KEEP_MS = 60;
+
+/** Samples of silence at the end (`fromEnd`) or start of `pcm`, less what is kept. */
+function seamTrim(pcm, sampleRate, fromEnd) {
+  let silent = 0;
+  while (
+    silent < pcm.length &&
+    Math.abs(pcm[fromEnd ? pcm.length - 1 - silent : silent]) < SEAM_SILENCE_THRESHOLD
+  ) {
+    silent++;
+  }
+  // All silence is kept whole rather than trimmed into nothing.
+  if (silent >= pcm.length) return 0;
+  return Math.max(0, silent - Math.round((SEAM_KEEP_MS / 1000) * sampleRate));
+}
+
+/**
+ * Synthesize a text whole. The splitter's estimate keeps nearly every text
+ * under Kokoro's limit, so the normal path is one generate call. When a text
+ * still reaches the limit, its truncated audio is dropped and the text is
+ * read as two halves cut at the space nearest the middle, each halved again
+ * if needed. The halves' audio is joined with the padding at the seam
+ * trimmed, and the second half's word timings move by the first half's
+ * characters and the joined duration.
+ */
+async function synthesizeWhole(
+  tts,
+  text,
+  options,
+  { withWordTimings = false, onTooLong = null, depth = 0 } = {}
+) {
+  // The cut is worked out only once the ids are known to reach the limit, so
+  // the normal path pays nothing for it.
+  let cut = null;
+  const skipTooLong = () => depth < MAX_HALVINGS && Boolean((cut = halveText(text)));
+  const result = withWordTimings
+    ? await synthesizeWithWordTimings(tts, text, options, skipTooLong)
+    : await generateCounted(tts, text, options, skipTooLong).then(
+        ({ audio, inputIds, skipped }) => ({
+          audio,
+          wordTimings: [],
+          inputIdCount: inputIds.length,
+          skipped,
+        })
+      );
+  if (!result.skipped) {
+    // Too long with no cut left (halved 8 times, or no place to cut): the
+    // model read the truncated ids, so the end of this text is lost. Said in
+    // the log, with counts only.
+    if (result.inputIdCount >= MAX_INPUT_IDS) {
+      onTooLong?.({ inputIds: result.inputIdCount, chars: text.length, depth, gaveUp: true });
+    }
+    return result;
+  }
+  onTooLong?.({ inputIds: result.inputIdCount, chars: text.length, depth, gaveUp: false });
+
+  const next = { withWordTimings, onTooLong, depth: depth + 1 };
+  const head = await synthesizeWhole(tts, cut.head, options, next);
+  const tail = await synthesizeWhole(tts, cut.tail, options, next);
+  const rate = head.audio.sampling_rate;
+  const headAll = head.audio.audio;
+  const tailAll = tail.audio.audio;
+  const headSamples = headAll.subarray(0, headAll.length - seamTrim(headAll, rate, true));
+  const tailLead = seamTrim(tailAll, rate, false);
+  const tailSamples = tailAll.subarray(tailLead);
+  const samples = new Float32Array(headSamples.length + tailSamples.length);
+  samples.set(headSamples, 0);
+  samples.set(tailSamples, headSamples.length);
+  const headSeconds = headSamples.length / rate;
+  const tailShift = headSeconds - tailLead / rate;
+  return {
+    audio: { audio: samples, sampling_rate: rate },
+    wordTimings: [
+      ...head.wordTimings.map((word) => ({
+        ...word,
+        startTime: Math.min(word.startTime, headSeconds),
+        endTime: Math.min(word.endTime, headSeconds),
+      })),
+      ...tail.wordTimings.map((word) => ({
+        ...word,
+        start: word.start + cut.tailStart,
+        end: word.end + cut.tailStart,
+        startTime: Math.max(headSeconds, word.startTime + tailShift),
+        endTime: Math.max(headSeconds, word.endTime + tailShift),
+      })),
+    ],
+    inputIdCount: Math.max(head.inputIdCount, tail.inputIdCount),
+  };
+}
+
+module.exports = {
+  sourceWords,
+  alignWordTokens,
+  buildWordTimings,
+  synthesizeWithWordTimings,
+  synthesizeWhole,
+  MAX_INPUT_IDS,
+};

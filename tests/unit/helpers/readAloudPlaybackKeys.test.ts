@@ -34,6 +34,17 @@ function makeDeps() {
   return { shortcuts: { register, unregister }, logger };
 }
 
+// The defaults differ on Linux, so these run as Windows on any CI runner.
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+beforeEach(() => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  vi.resetModules();
+});
+afterEach(() => {
+  Object.defineProperty(process, "platform", realPlatform);
+  vi.resetModules();
+});
+
 describe("ReadAloudPlaybackKeys", () => {
   it("replaces active shortcuts and routes custom keys to the right action", async () => {
     const ReadAloudPlaybackKeys = await loadPlaybackKeys();
@@ -153,5 +164,49 @@ describe("ReadAloudPlaybackKeys", () => {
     for (const call of register.mock.calls) (call[1] as () => void)();
 
     expect(onControl.mock.calls.map((call) => call[0])).toEqual(["toggle", "back", "forward"]);
+  });
+
+  it("uses Ctrl+Alt+Comma and Period on Linux, where GNOME switches workspaces with the arrows", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+    try {
+      vi.resetModules();
+      const ReadAloudPlaybackKeys = await loadPlaybackKeys();
+      const keys = new ReadAloudPlaybackKeys(vi.fn(), makeDeps());
+      keys.apply({ active: true });
+      expect(register.mock.calls.map(([accelerator]) => accelerator)).toEqual([
+        "Ctrl+Alt+Space",
+        "Ctrl+Alt+,",
+        "Ctrl+Alt+.",
+      ]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      vi.resetModules();
+    }
+  });
+});
+
+describe("a held playback key", () => {
+  it("pauses once, with each key guarded on its own (#214)", async () => {
+    const ReadAloudPlaybackKeys = await loadPlaybackKeys();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const KeyRepeatGuard = require("../../../src/helpers/keyRepeatGuard.js");
+    let now = 0;
+    const onControl = vi.fn();
+    const keys = new ReadAloudPlaybackKeys(onControl, {
+      ...makeDeps(),
+      createRepeatGuard: () => new KeyRepeatGuard({ repeatDelayMs: 500, now: () => now }),
+    });
+    keys.apply({ active: true });
+    const handlers = Object.fromEntries(
+      register.mock.calls.map(([key, cb]: [string, () => void]) => [key, cb])
+    );
+    const [pauseKey, otherKey] = Object.keys(handlers);
+    handlers[pauseKey]();
+    for (now = 500; now <= 2000; now += 30) handlers[pauseKey]();
+    // Another key right after the hold still counts.
+    now = 2010;
+    handlers[otherKey]();
+    expect(onControl).toHaveBeenCalledTimes(2);
   });
 });

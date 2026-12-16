@@ -1,0 +1,179 @@
+{
+  "kind": "control",
+  "verdict": "pass",
+  "ranAt": "2026-12-13T20:02:48.708Z",
+  "appVersion": "0.28.2",
+  "commit": "bbe6cf5a",
+  "build": "source checkout",
+  "os": "Microsoft Windows 11 Home, build 26300",
+  "conditions": {
+    "microphone": "none: Chromium's fake capture device plays tests/fixtures/dictation/banana.wav",
+    "profile": "throwaway user-data folder from the e2e fixture",
+    "analytics": "denied before launch",
+    "apiKeys": "all blank",
+    "updater": "off: a build from source never checks for updates; an installed copy checks updates.privatetranscribe.com",
+    "aiCleanup": "off"
+  },
+  "watchingBeforeLaunch": true,
+  "requests": {
+    "url": "https://example.com/",
+    "results": ["electron net 200", "node https 200"]
+  },
+  "control": {
+    "durationMs": 2134,
+    "samples": 80,
+    "gapMs": {
+      "median": 27,
+      "p95": 29,
+      "max": 33
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [43392],
+        "samples": 41,
+        "firstAtMs": 16,
+        "lastAtMs": 1067
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [43392],
+        "samples": 80,
+        "firstAtMs": 16,
+        "lastAtMs": 2123
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "SYN_SENT",
+        "pids": [34372],
+        "samples": 1,
+        "firstAtMs": 67,
+        "lastAtMs": 67
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [34372],
+        "samples": 77,
+        "firstAtMs": 94,
+        "lastAtMs": 2123
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:49721",
+      "electron.exe TCP 127.0.0.1:49723",
+      "node.exe TCP 127.0.0.1:49720",
+      "node.exe TCP 127.0.0.1:49722"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 1,
+      "electron.exe": 8,
+      "powershell.exe": 1,
+      "conhost.exe": 1
+    },
+    "processTables": 30,
+    "appStartedAtMs": -4147
+  },
+  "session": {
+    "durationMs": 6486,
+    "samples": 227,
+    "gapMs": {
+      "median": 26,
+      "p95": 42,
+      "max": 122
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [43392],
+        "samples": 157,
+        "firstAtMs": 1158,
+        "lastAtMs": 5235
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "SYN_SENT",
+        "pids": [43392],
+        "samples": 1,
+        "firstAtMs": 4159,
+        "lastAtMs": 4159
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [43392],
+        "samples": 80,
+        "firstAtMs": 4184,
+        "lastAtMs": 6291
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "SYN_SENT",
+        "pids": [34372],
+        "samples": 1,
+        "firstAtMs": 4235,
+        "lastAtMs": 4235
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [34372],
+        "samples": 77,
+        "firstAtMs": 4262,
+        "lastAtMs": 6291
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "FIN_WAIT_1",
+        "pids": [34372],
+        "samples": 1,
+        "firstAtMs": 6321,
+        "lastAtMs": 6321
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:49721",
+      "electron.exe TCP 127.0.0.1:49723",
+      "node.exe TCP 127.0.0.1:49720",
+      "node.exe TCP 127.0.0.1:49722"
+    ],
+    "udpBeyondLoopback": [],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 3,
+      "electron.exe": 8,
+      "powershell.exe": 4,
+      "conhost.exe": 5,
+      "nvidia-smi.exe": 1
+    },
+    "processTables": 30,
+    "appStartedAtMs": 21
+  }
+}

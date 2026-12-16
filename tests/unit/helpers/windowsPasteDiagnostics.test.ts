@@ -30,6 +30,7 @@ describe("local Windows paste diagnostics", () => {
       evidence: "PRIVATE",
       heldModifierCount: 99,
       targetChanged: true,
+      clipboardBusyMs: 40,
     });
     const raw = await fs.readFile(path.join(directory, "windows-paste.jsonl"), "utf8");
     expect(raw).not.toContain("PRIVATE");
@@ -44,6 +45,7 @@ describe("local Windows paste diagnostics", () => {
       isTerminal: null,
       targetChanged: true,
       heldModifierCount: 8,
+      clipboardBusyMs: 40,
     });
   });
 

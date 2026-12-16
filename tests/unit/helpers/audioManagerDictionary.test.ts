@@ -134,6 +134,67 @@ describe("AudioManager custom dictionary", () => {
     );
   });
 
+  // #154: the rule is keepsEngineCasing in src/utils/ordinaryWords.js.
+  it("leaves a saved name that is also an ordinary word as the engine wrote it", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["Hans", "Mark", "Will"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["da", "en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("hans bil er rød og hans hus er stort")).toBe(
+      "hans bil er rød og hans hus er stort"
+    );
+    expect(manager.applyDictionaryReplacements("I will mark the task")).toBe(
+      "I will mark the task"
+    );
+    expect(manager.applyDictionaryReplacements("Hans kommer i morgen")).toBe(
+      "Hans kommer i morgen"
+    );
+  });
+
+  it("still capitalises a saved name that is only a name", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["Hans", "Søren"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["da"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("hans bil og søren")).toBe("hans bil og Søren");
+  });
+
+  it("leaves an all-caps word that spells an ordinary word as the engine wrote it", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["IT", "US", "HTTP"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("it is late")).toBe("it is late");
+    expect(manager.applyDictionaryReplacements("the IT department told us")).toBe(
+      "the IT department told us"
+    );
+    expect(manager.applyDictionaryReplacements("the http server")).toBe("the HTTP server");
+  });
+
+  it("does not join ordinary words into a saved name at a sentence start", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["Fisker", "Heather"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["da", "en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("Fisk er sundt.")).toBe("Fisk er sundt.");
+    expect(manager.applyDictionaryReplacements("Heat her soup first.")).toBe(
+      "Heat her soup first."
+    );
+  });
+
+  it("capitalises a name that is ordinary only in a language the user does not speak", () => {
+    localStorageMock.setItem("customDictionary", JSON.stringify(["Hans"]));
+    localStorageMock.setItem("spokenLanguages", JSON.stringify(["en"]));
+
+    const manager = new AudioManager();
+
+    expect(manager.applyDictionaryReplacements("hans is coming")).toBe("Hans is coming");
+  });
+
   it("writes a term holding $ as it is stored", () => {
     localStorageMock.setItem("customDictionary", JSON.stringify(["Ca$$h"]));
 

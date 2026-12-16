@@ -30,9 +30,11 @@ class FakeClipboardItem {
 // writeText deliberately replaces every format, as Electron does; a mock that
 // only changed text would hide the data loss this regression test exercises.
 // Only clear() empties it.
-function createCapture(original: ClipboardContents, platform = "win32") {
+function createCapture(original: ClipboardContents, platform = "win32", primary = "") {
   let contents = { ...original };
   const clipboard = {
+    // Linux only: the primary selection, which Electron exposes as its own clipboard.
+    selection: { readText: vi.fn(async () => primary) },
     read: vi.fn(async () =>
       Object.keys(contents).length > 0 ? [new FakeClipboardItem({ ...contents })] : []
     ),
@@ -259,7 +261,7 @@ describe("Read Aloud selection capture clipboard preservation", () => {
 
   test("leaves the clipboard untouched on unsupported platforms", async () => {
     const original = { "image/png": screenshot };
-    const { capture, clipboard, contents } = createCapture(original, "linux");
+    const { capture, clipboard, contents } = createCapture(original, "darwin");
 
     expect(await capture.captureSelection()).toMatchObject({ text: "", source: "unsupported" });
     expect(contents()).toEqual(original);
@@ -268,6 +270,43 @@ describe("Read Aloud selection capture clipboard preservation", () => {
     expect(clipboard.writeText).not.toHaveBeenCalled();
     expect(clipboard.write).not.toHaveBeenCalled();
   });
+  // Linux keeps the last selected text in the primary selection, so the read
+  // needs no copy keystroke and must not touch the clipboard at all (#193).
+  test("reads the primary selection on Linux and leaves the clipboard alone", async () => {
+    const original = { "text/plain": "Clipboard text", "image/png": screenshot };
+    const { capture, clipboard, contents } = createCapture(original, "linux", "Selected on Linux.");
+
+    expect(await capture.captureSelection()).toMatchObject({
+      text: "Selected on Linux.",
+      source: "selection",
+      detail: "OK primary selection",
+    });
+    expect(contents()).toEqual(original);
+    expect(clipboard.readText).not.toHaveBeenCalled();
+    expect(clipboard.writeText).not.toHaveBeenCalled();
+    expect(capture.sendCopyKeystroke).not.toHaveBeenCalled();
+  });
+
+  // Falling back to the clipboard would read something the user never
+  // selected, so an empty selection on Linux reads nothing.
+  test("reads nothing on Linux when nothing is selected", async () => {
+    const { capture, clipboard } = createCapture({ "text/plain": "Clipboard text" }, "linux", "  ");
+
+    expect(await capture.captureSelection()).toMatchObject({ text: "", source: "none" });
+    expect(clipboard.readText).not.toHaveBeenCalled();
+  });
+
+  test("reports a failed primary selection read on Linux as nothing to read", async () => {
+    const { capture, clipboard } = createCapture({}, "linux");
+    clipboard.selection.readText.mockRejectedValueOnce(new Error("no owner"));
+
+    expect(await capture.captureSelection()).toMatchObject({
+      text: "",
+      source: "none",
+      detail: "ERR no owner",
+    });
+  });
+
   // A second press of the shortcut can land while the first capture still
   // runs: the worker waits up to two seconds for the trigger keys to be let go
   // before it copies. The second capture then took the first one's sentinel

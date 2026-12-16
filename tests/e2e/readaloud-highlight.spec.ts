@@ -7,6 +7,11 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
 
+test.skip(
+  process.platform !== "win32",
+  "Windows only: the in-place highlight drives Notepad through a PowerShell worker"
+);
+
 /**
  * Ledger gate `readaloud-follow-highlight`: the word being read is shown
  * where it lives, in the app it was copied from.

@@ -71,7 +71,11 @@ describe("analytics manager privacy boundary", () => {
   it("nests only constrained properties in the backend payload", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201 });
     vi.stubGlobal("fetch", fetchMock);
+    // A test run never sends, so this one stands in for a user's copy instead.
+    vi.stubEnv("PRIVATETRANSCRIBE_OFFICIAL_BUILD", undefined);
+    vi.stubEnv("PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS", undefined);
     const manager = await loadAnalyticsManager();
+    manager._officialBuild = true;
     manager._consent = "granted";
     manager._deviceId = "00000000-0000-4000-8000-000000000000";
     manager._supabaseAnonKey = "test-publishable-key";

@@ -29,24 +29,26 @@ test.describe("installed voice model", () => {
       await overlayWindow.evaluate(() => {
         void (window as any).__readAloudTest.speak("Testing the reading speed.");
       });
+      // Read inside the poll: a read that ends frees its audio, so the stats
+      // are gone if this short sentence finishes before a later read.
+      let result = { speed: 0, seconds: 0 };
       await expect
         .poll(
-          () =>
-            overlayWindow.evaluate(
-              () => (window as any).__readAloudTest.getFirstBufferStats()?.durationSec
-            ),
+          async () => {
+            result = await overlayWindow.evaluate(() => {
+              const player = (window as any).__readAloudTest;
+              return {
+                speed: player.getState().speed,
+                seconds: player.getFirstBufferStats()?.durationSec ?? 0,
+              };
+            });
+            return result.seconds;
+          },
           { timeout: 60_000 }
         )
         .toBeGreaterThan(0);
-      return overlayWindow.evaluate(() => {
-        const player = (window as any).__readAloudTest;
-        const result = {
-          speed: player.getState().speed,
-          seconds: player.getFirstBufferStats().durationSec,
-        };
-        player.stop();
-        return result;
-      });
+      await overlayWindow.evaluate(() => (window as any).__readAloudTest.stop());
+      return result;
     };
     const normal = await measureRead(1);
     await speed.click();

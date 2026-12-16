@@ -1,3 +1,4 @@
+import { execFileSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,8 @@ const API_KEY_VARS = [
   "CUSTOM_REASONING_API_KEY",
 ];
 
+const ANALYTICS_OFF_FLAG = "PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS";
+
 /**
  * Diagnostic switches main.js already honours. They keep a test run from
  * touching machine-global state: registering the user's real dictation hotkey,
@@ -50,7 +53,27 @@ const DEFAULT_DIAG_FLAGS: Record<string, string> = {
   // registers itself to start at login, replacing the installed app's entry in
   // the user's HKCU Run key.
   PRIVATETRANSCRIBE_DIAG_DISABLE_FIRST_RUN_AUTO_START: "1",
+  // Each run starts with a new profile, so an event sent from one counts as a
+  // new install in the live numbers.
+  [ANALYTICS_OFF_FLAG]: "1",
 };
+
+/**
+ * Refuse a run that can grant analytics consent in a packaged build older than
+ * ANALYTICS_OFF_FLAG: that build ignores the flag and sends for real.
+ */
+function assertPackagedBuildCannotSend(env: Record<string, string>, seedConsentFile: string) {
+  const packagedExe = process.env.PT_E2E_EXECUTABLE;
+  if (!packagedExe) return;
+  const canGrant =
+    env.PRIVATETRANSCRIBE_OFFICIAL_BUILD === "1" || seedConsentFile.startsWith("granted");
+  if (!canGrant) return;
+  const asar = path.join(path.dirname(packagedExe), "resources", "app.asar");
+  if (fs.readFileSync(asar).includes(ANALYTICS_OFF_FLAG)) return;
+  throw new Error(
+    `${packagedExe} is older than ${ANALYTICS_OFF_FLAG}, so a run that grants analytics consent would send real events. Leave the consent specs out for this build.`
+  );
+}
 
 export type ConsoleEntry = { type: string; text: string };
 
@@ -234,6 +257,12 @@ export type PrivateTranscribeOptions = {
    * other spec gets. Windows a spec creates itself are left alone too.
    */
   revealNewWindows: boolean;
+  /**
+   * Record a Playwright trace (screenshots, DOM snapshots) for the failure
+   * report. On by default; the speed benchmark turns it off, because it loads
+   * the app while it is being timed.
+   */
+  tracing: boolean;
 };
 
 /**
@@ -441,6 +470,7 @@ type LaunchInputs = {
   fakeAudioCaptureFile: string;
   appArgs: string[];
   revealNewWindows: boolean;
+  tracing: boolean;
 };
 
 /**
@@ -459,6 +489,7 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     fakeAudioCaptureFile,
     appArgs,
     revealNewWindows,
+    tracing,
   } = inputs;
 
   const args = [
@@ -471,7 +502,8 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
   ];
 
   if (fakeAudioCaptureFile) {
-    if (!fs.existsSync(fakeAudioCaptureFile)) {
+    // Chromium reads a trailing "%noloop" as: play the file once, then silence.
+    if (!fs.existsSync(fakeAudioCaptureFile.replace(/%noloop$/, ""))) {
       throw new Error(`fakeAudioCaptureFile does not exist: ${fakeAudioCaptureFile}`);
     }
     args.push(
@@ -544,34 +576,129 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
 
   // Traces are captured manually: Playwright's `use.trace` option only covers
   // browser contexts created by the runner, not an Electron app's context.
-  await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  if (tracing) {
+    await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  }
 
   return app;
+}
+
+const CLOSE_TIMEOUT_MS = 15_000;
+const KILL_SETTLE_MS = 5_000;
+
+const waitMs = (ms: number) =>
+  new Promise<false>((resolve) => setTimeout(() => resolve(false), ms));
+
+/**
+ * End the process Playwright launched, and everything that process started.
+ *
+ * On Windows Playwright starts Electron through a shell, so `app.process()` is
+ * cmd.exe and the app is its child. Killing that one pid ends the shell and
+ * leaves the app running on its throwaway profile for the rest of the run.
+ * `taskkill /T` ends the whole tree under the pid instead. It goes by pid and
+ * never by image name, so it reaches the tree under this launch's shell and
+ * never an installed PrivateTranscribe running on the same machine.
+ */
+function killLaunchedTree(child: ChildProcess): void {
+  if (!child.pid) return;
+  try {
+    if (process.platform === "win32") {
+      execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 10_000,
+      });
+    } else {
+      process.kill(child.pid);
+    }
+  } catch {
+    // Already gone.
+  }
+}
+
+/**
+ * What is still running under the launched shell, as "name (type) xN" parts.
+ * Read before the tree is killed: live renderers mean a window never closed,
+ * and a lone main process means the app got stuck while exiting.
+ */
+function describeLaunchedTree(child: ChildProcess): string {
+  if (process.platform !== "win32" || !child.pid) return "not read";
+  try {
+    const out = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }
+    );
+    type Row = { ProcessId: number; ParentProcessId: number; Name: string; CommandLine?: string };
+    const rows = JSON.parse(out) as Row[];
+    const counts = new Map<string, number>();
+    const queue = [child.pid];
+    const seen = new Set(queue);
+    while (queue.length > 0) {
+      const parent = queue.shift();
+      for (const row of rows) {
+        if (row.ParentProcessId !== parent || seen.has(row.ProcessId)) continue;
+        seen.add(row.ProcessId);
+        queue.push(row.ProcessId);
+        const type = /--type=([\w-]+)/.exec(row.CommandLine ?? "")?.[1];
+        const label = type ? `${row.Name} (${type})` : row.Name;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    if (counts.size === 0) return "nothing";
+    return [...counts].map(([label, n]) => (n > 1 ? `${label} x${n}` : label)).join(", ");
+  } catch {
+    return "not read";
+  }
 }
 
 /**
  * Shut the app down with a bound. If the main process ever blocks on a native
  * dialog, app.close() never resolves and the whole worker dies on a teardown
  * timeout instead of reporting the real failure.
+ *
+ * An app that ignores its quit is a bug in the app, so the test fails and says
+ * so. It used to fail anyway, on whichever profile file the still-running app
+ * held when the profile was deleted. The failed test keeps its profile.
  */
 async function closeApp(app: ElectronApplication): Promise<void> {
   const child = app.process();
+  // What the app prints while it shuts down, kept for the stall report below.
+  let lastOutput = "";
+  const keepOutput = (chunk: Buffer | string) => {
+    lastOutput = (lastOutput + String(chunk)).slice(-600);
+  };
+  child.stderr?.on("data", keepOutput);
+  child.stdout?.on("data", keepOutput);
   const closed = app.close().then(
     () => true,
     () => true
   );
-  const settled = await Promise.race([
-    closed,
-    new Promise<false>((resolve) => setTimeout(() => resolve(false), 15_000)),
-  ]);
-  if (!settled && child.pid && child.exitCode === null) {
-    console.warn(`[e2e] Electron did not exit cleanly; killing pid ${child.pid}`);
-    try {
-      process.kill(child.pid);
-    } catch {
-      // Already gone.
-    }
-  }
+  const settled = await Promise.race([closed, waitMs(CLOSE_TIMEOUT_MS)]);
+  if (settled) return;
+
+  const running = child.exitCode === null && child.signalCode === null;
+  if (!child.pid || !running) return;
+
+  console.warn(`[e2e] Electron did not exit cleanly; killing the process tree of pid ${child.pid}`);
+  const stillRunning = describeLaunchedTree(child);
+  killLaunchedTree(child);
+  // Give the tree time to let go of the profile before anything reads it.
+  await Promise.race([closed, waitMs(KILL_SETTLE_MS)]);
+  // The app marks each stage of its quit in the debug log only.
+  const hint = lastOutput.includes("Quit: ")
+    ? ""
+    : " Run with PT_LOG_LEVEL=debug to see how far the quit came.";
+  throw new Error(
+    `The app did not quit within ${CLOSE_TIMEOUT_MS / 1000} s of being asked to. ` +
+      `Its process tree (pid ${child.pid}) was killed. Still running then: ${stillRunning}. ` +
+      `Its last output: ${JSON.stringify(lastOutput.trim())}.${hint}`
+  );
 }
 
 /**
@@ -644,6 +771,7 @@ export const test = base.extend<
   seedCudaEngine: [false, { option: true }],
   fakeAudioCaptureFile: ["", { option: true }],
   revealNewWindows: [false, { option: true }],
+  tracing: [true, { option: true }],
 
   fakeHomeDir: async (
     { seedWhisperModels, seedRealWhisperModels, seedKokoroModel, useThrowawayHome },
@@ -758,6 +886,7 @@ export const test = base.extend<
   appController: async (
     {
       userDataDir,
+      seedConsentFile,
       fakeHomeDir,
       appEnv,
       appArgs,
@@ -767,6 +896,7 @@ export const test = base.extend<
       experimentalFeatures,
       fakeAudioCaptureFile,
       revealNewWindows,
+      tracing,
     },
     use,
     testInfo
@@ -784,11 +914,18 @@ export const test = base.extend<
 
     for (const key of API_KEY_VARS) env[key] = "";
     Object.assign(env, DEFAULT_DIAG_FLAGS);
+    // On Linux the app writes its start-at-login entry under XDG_CONFIG_HOME
+    // (#184). Pointing that into the throwaway profile means a run can never
+    // add or remove an autostart entry in the real home folder.
+    if (process.platform === "linux") {
+      env.XDG_CONFIG_HOME = path.join(userDataDir, "xdg-config");
+    }
     if (seedKokoroModel) {
       // Only a run that seeded the model gets the headless Read Aloud handle.
       env.PRIVATETRANSCRIBE_DIAG_ENABLE_READALOUD_TEST = "1";
     }
     Object.assign(env, appEnv);
+    assertPackagedBuildCannotSend(env, seedConsentFile);
 
     const inputs: LaunchInputs = {
       env,
@@ -799,6 +936,7 @@ export const test = base.extend<
       fakeAudioCaptureFile,
       appArgs,
       revealNewWindows,
+      tracing,
     };
 
     let app = await launchApp(inputs);
@@ -811,7 +949,7 @@ export const test = base.extend<
         // The old instance's trace is discarded: a restart spec's evidence is
         // what the new instance reports, and the failure capture below runs
         // against whichever instance is live when the test ends.
-        await app.context().tracing.stop();
+        if (tracing) await app.context().tracing.stop();
         await closeApp(app);
         await options.whileClosed?.();
 
@@ -828,9 +966,21 @@ export const test = base.extend<
 
     const failed = testInfo.status !== testInfo.expectedStatus;
     if (failed) {
-      const tracePath = testInfo.outputPath("trace.zip");
-      await app.context().tracing.stop({ path: tracePath });
-      await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+      if (tracing) {
+        const tracePath = testInfo.outputPath("trace.zip");
+        // The app may already be gone: a relaunch that could not close it has
+        // stopped the trace and killed the process before the test failed.
+        const saved = await app
+          .context()
+          .tracing.stop({ path: tracePath })
+          .then(
+            () => true,
+            () => false
+          );
+        if (saved) {
+          await testInfo.attach("trace", { path: tracePath, contentType: "application/zip" });
+        }
+      }
 
       for (const [index, page] of app.windows().entries()) {
         const shot = await page.screenshot({ fullPage: true }).catch(() => null);
@@ -844,7 +994,7 @@ export const test = base.extend<
           contentType: "text/plain",
         });
       }
-    } else {
+    } else if (tracing) {
       await app.context().tracing.stop();
     }
 

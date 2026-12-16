@@ -130,7 +130,9 @@ function runListener(hotkey: string, lines: string[] = []): Promise<ListenerRun>
         events: stdout
           .split(/\r?\n/)
           .map((line) => line.trim())
-          .filter((line) => line === "KEY_DOWN" || line === "KEY_UP" || line === "KEY_CANCEL"),
+          .filter((line) =>
+            ["KEY_DOWN", "KEY_UP", "KEY_CANCEL", "KEY_LOST", "REHOOKED"].includes(line)
+          ),
         stderr,
       });
     };
@@ -829,5 +831,179 @@ describe.skipIf(!exePath)("windows-key-listener modifier-only hotkeys during a d
     ]);
 
     expect(run.events).toEqual(["KEY_DOWN", "KEY_UP"]);
+  });
+});
+
+// A hotkey held while the PC locks or a secure prompt takes the desktop: its
+// release never reaches the hook. Off the active desktop the system reports
+// every key up, which UNSEEN_UP stands in for. The recording that press started
+// used to run on through the lock, and the next release pasted all of it.
+describe.skipIf(!exePath)("windows-key-listener when a held hotkey's release is lost", () => {
+  const F20 = hex(0x83);
+
+  test("reports the press lost, and the next press works as usual", async () => {
+    const run = await runListener("F20", [
+      `DOWN ${F20} 1000`,
+      `UNSEEN_UP ${F20}`,
+      "TICK 1100",
+      "TICK 1200",
+      "TICK 1600",
+      "TICK 1700",
+      `DOWN ${F20} 5000`,
+      `UP ${F20} 5200`,
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN", "KEY_LOST", "KEY_DOWN", "KEY_UP"]);
+  });
+
+  test("waits half a second before it calls a release lost", async () => {
+    const run = await runListener("F20", [
+      `DOWN ${F20} 1000`,
+      `UNSEEN_UP ${F20}`,
+      "TICK 1200",
+      "TICK 1650",
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN"]);
+  });
+
+  test("never calls a key that is still held lost, however long the hold", async () => {
+    const ticks = Array.from({ length: 50 }, (_, i) => `TICK ${1100 + i * 100}`);
+    const run = await runListener("F20", [`DOWN ${F20} 1000`, ...ticks, `UP ${F20} 6200`]);
+
+    expect(run.events).toEqual(["KEY_DOWN", "KEY_UP"]);
+  });
+
+  test("a key the hook sees again in time is not lost", async () => {
+    const run = await runListener("F20", [
+      `DOWN ${F20} 1000`,
+      `UNSEEN_UP ${F20}`,
+      "TICK 1200",
+      `DOWN ${F20} 1400`,
+      "TICK 1700",
+      "TICK 2500",
+      `UP ${F20} 2600`,
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN", "KEY_UP"]);
+  });
+
+  test("Ctrl+Space held through Win+L is lost", async () => {
+    const run = await runListener("CommandOrControl+Space", [
+      "DOWN LCTRL 1000",
+      "DOWN SPACE 1050",
+      "UNSEEN_UP SPACE",
+      "UNSEEN_UP LCTRL",
+      "TICK 1200",
+      "TICK 1800",
+      "DOWN LCTRL 5000",
+      "DOWN SPACE 5050",
+      "UP SPACE 5200",
+      "UP LCTRL 5250",
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN", "KEY_LOST", "KEY_DOWN", "KEY_UP"]);
+  });
+
+  test("a modifier-only hotkey held through a UAC prompt is lost", async () => {
+    const run = await runListener("Control+Shift", [
+      "DOWN LCTRL 1000",
+      "DOWN LSHIFT 1020",
+      "TICK 1300",
+      "UNSEEN_UP LSHIFT",
+      "UNSEEN_UP LCTRL",
+      "TICK 1500",
+      "TICK 2100",
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN", "KEY_LOST"]);
+  });
+
+  test("Print Screen, whose state Windows does not keep, is never called lost", async () => {
+    const run = await runListener("PrintScreen", [
+      `DOWN ${hex(0x2c)} 1000`,
+      `UNSEEN_UP ${hex(0x2c)}`,
+      "TICK 1200",
+      "TICK 3000",
+    ]);
+
+    expect(run.events).toEqual(["KEY_DOWN"]);
+  });
+});
+
+// Windows removes a low-level hook that answers too slowly, and says nothing.
+// RAW is a key the PC got that the hook never saw.
+describe.skipIf(!exePath)("windows-key-listener when Windows removed its hook", () => {
+  test("installs the hook again after six keys the hook did not see", async () => {
+    const run = await runListener("F20", [
+      "RAW 1000",
+      "RAW 1010",
+      "RAW 1020",
+      "RAW 1030",
+      "RAW 1040",
+      "RAW 1050",
+    ]);
+
+    expect(run.events).toEqual(["REHOOKED"]);
+  });
+
+  test("a hook that sees the same keys is left alone", async () => {
+    const keys = Array.from({ length: 10 }, (_, i) => [
+      `DOWN 0x41 ${1000 + i * 100}`,
+      `RAW ${1000 + i * 100}`,
+      `UP 0x41 ${1050 + i * 100}`,
+      `RAW ${1050 + i * 100}`,
+    ]).flat();
+    const run = await runListener("F20", keys);
+
+    expect(run.events).toEqual([]);
+  });
+
+  test("installs it again at most once in five seconds", async () => {
+    const raws = Array.from({ length: 18 }, (_, i) => `RAW ${1000 + i * 100}`);
+    const run = await runListener("F20", [...raws, "RAW 7000", ...raws.map(() => "RAW 7100")]);
+
+    expect(run.events).toEqual(["REHOOKED", "REHOOKED"]);
+  });
+
+  // Typing into a program run as administrator reaches raw input but not the
+  // hook, so it looks like a removed hook for as long as the typing goes on.
+  const rawEvery500ms = (fromMs: number, toMs: number) =>
+    Array.from({ length: (toMs - fromMs) / 500 + 1 }, (_, i) => `RAW ${fromMs + i * 500}`);
+
+  test("waits twice as long after each reinstall the hook saw nothing between", async () => {
+    // Reinstalls at 3.5 s, then 5, 10 and 20 s apart: 8.5, 18.5 and 38.5 s.
+    // A fixed 5 s would have reinstalled eight times by 40 s.
+    const run = await runListener("F20", rawEvery500ms(1000, 40000));
+
+    expect(run.events).toEqual(["REHOOKED", "REHOOKED", "REHOOKED", "REHOOKED"]);
+  });
+
+  test("starts the wait over once the hook sees a key again", async () => {
+    // Three reinstalls by 18.5 s leave a 20 s wait. A key the hook sees resets
+    // it to 5 s, so the next comes at 23.5 s rather than 38.5 s.
+    const run = await runListener("F20", [
+      ...rawEvery500ms(1000, 18500),
+      "DOWN 0x41 19000",
+      "UP 0x41 19050",
+      ...rawEvery500ms(19500, 25000),
+    ]);
+
+    expect(run.events).toEqual(["REHOOKED", "REHOOKED", "REHOOKED", "REHOOKED"]);
+  });
+});
+
+describe.skipIf(!exePath)("windows-key-listener output", () => {
+  test("writes every line, in order, before it exits", async () => {
+    const presses = Array.from({ length: 300 }, (_, i) => [
+      `DOWN ${hex(0x83)} ${1000 + i * 10}`,
+      `UP ${hex(0x83)} ${1005 + i * 10}`,
+    ]).flat();
+    const run = await runListener("F20", presses);
+
+    expect(run.events).toHaveLength(600);
+    expect(run.events.every((line, i) => line === (i % 2 === 0 ? "KEY_DOWN" : "KEY_UP"))).toBe(
+      true
+    );
   });
 });

@@ -1,0 +1,159 @@
+{
+  "kind": "control",
+  "verdict": "pass",
+  "ranAt": "2026-12-13T20:01:13.473Z",
+  "appVersion": "0.28.2",
+  "commit": "bbe6cf5a",
+  "build": "source checkout",
+  "os": "Microsoft Windows 11 Home, build 26300",
+  "conditions": {
+    "microphone": "none: Chromium's fake capture device plays tests/fixtures/dictation/banana.wav",
+    "profile": "throwaway user-data folder from the e2e fixture",
+    "analytics": "denied before launch",
+    "apiKeys": "all blank",
+    "updater": "off: a build from source never checks for updates; an installed copy checks updates.privatetranscribe.com",
+    "aiCleanup": "off"
+  },
+  "watchingBeforeLaunch": true,
+  "requests": {
+    "url": "https://example.com/",
+    "results": ["electron net 200", "node https 200"]
+  },
+  "control": {
+    "durationMs": 2105,
+    "samples": 79,
+    "gapMs": {
+      "median": 26,
+      "p95": 29,
+      "max": 32
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [5436],
+        "samples": 41,
+        "firstAtMs": 9,
+        "lastAtMs": 1065
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [5436],
+        "samples": 79,
+        "firstAtMs": 9,
+        "lastAtMs": 2087
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [114176],
+        "samples": 78,
+        "firstAtMs": 41,
+        "lastAtMs": 2087
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "FIN_WAIT_1",
+        "pids": [5436],
+        "samples": 1,
+        "firstAtMs": 1092,
+        "lastAtMs": 1092
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:56559",
+      "electron.exe TCP 127.0.0.1:56561",
+      "node.exe TCP 127.0.0.1:56558",
+      "node.exe TCP 127.0.0.1:56560"
+    ],
+    "udpBeyondLoopback": ["electron.exe 0.0.0.0:52627"],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 1,
+      "electron.exe": 8,
+      "powershell.exe": 1,
+      "conhost.exe": 1
+    },
+    "processTables": 29,
+    "appStartedAtMs": -4214
+  },
+  "session": {
+    "durationMs": 6534,
+    "samples": 222,
+    "gapMs": {
+      "median": 27,
+      "p95": 43,
+      "max": 117
+    },
+    "external": [
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "ESTABLISHED",
+        "pids": [5436],
+        "samples": 154,
+        "firstAtMs": 1203,
+        "lastAtMs": 5296
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.20.23.154:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [5436],
+        "samples": 80,
+        "firstAtMs": 4240,
+        "lastAtMs": 6349
+      },
+      {
+        "process": "electron.exe",
+        "remote": "172.66.147.243:443",
+        "host": "example.com",
+        "state": "ESTABLISHED",
+        "pids": [114176],
+        "samples": 79,
+        "firstAtMs": 4272,
+        "lastAtMs": 6349
+      },
+      {
+        "process": "electron.exe",
+        "remote": "104.21.17.91:443",
+        "host": "updates.privatetranscribe.com",
+        "state": "FIN_WAIT_1",
+        "pids": [5436],
+        "samples": 1,
+        "firstAtMs": 5323,
+        "lastAtMs": 5323
+      }
+    ],
+    "unattributedExternal": 0,
+    "loopbackPeers": [
+      "electron.exe TCP 127.0.0.1:56559",
+      "electron.exe TCP 127.0.0.1:56561",
+      "node.exe TCP 127.0.0.1:56558",
+      "node.exe TCP 127.0.0.1:56560"
+    ],
+    "udpBeyondLoopback": ["electron.exe 0.0.0.0:52627"],
+    "processes": {
+      "node.exe": 1,
+      "cmd.exe": 3,
+      "electron.exe": 8,
+      "powershell.exe": 4,
+      "conhost.exe": 5,
+      "nvidia-smi.exe": 1
+    },
+    "processTables": 29,
+    "appStartedAtMs": 17
+  }
+}

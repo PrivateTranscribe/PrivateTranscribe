@@ -1,10 +1,16 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import type { PasteToolsResult } from "../types/electron";
+import { classifyMicrophoneError, type MicrophoneStatus } from "../utils/microphoneSetup";
 
 export interface UsePermissionsReturn {
   // State
-  /** Allow pressed and the microphone opened. */
+  /**
+   * Allow pressed and a microphone is there to use. Never true on a PC with
+   * no microphone, whatever was allowed.
+   */
   micPermissionGranted: boolean;
+  /** What happened the last time the microphone was opened. */
+  micStatus: MicrophoneStatus;
   /**
    * The in-app consent the main process enforces. Until it is true, every
    * capture request from any window is refused.
@@ -72,6 +78,24 @@ const getPlatform = (): "darwin" | "win32" | "linux" => {
   return "darwin"; // Default fallback
 };
 
+const NO_MICROPHONE_MESSAGE =
+  "No microphone found. Dictation needs one; transcribing files works without. Plug one in and it shows up here.";
+
+const MIC_DIALOG_TITLES: Record<"blocked" | "failed", string> = {
+  blocked: "Microphone blocked",
+  failed: "Microphone could not start",
+};
+
+/** False only when the PC reports no audio input; an unreadable list is not proof of none. */
+const hasAudioInput = async (): Promise<boolean> => {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.some((device) => device.kind === "audioinput");
+  } catch {
+    return true;
+  }
+};
+
 const describeMicError = (error: unknown): string => {
   if (!error || typeof error !== "object") {
     return "Microphone access failed. Please try again.";
@@ -83,8 +107,8 @@ const describeMicError = (error: unknown): string => {
   const settingsPath = getPlatformSettingsPath();
   const privacyPath = getPlatformPrivacyPath();
 
-  if (name === "NotFoundError") {
-    return `No microphones were detected. Connect or select a microphone in ${settingsPath}.`;
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return NO_MICROPHONE_MESSAGE;
   }
 
   if (name === "NotAllowedError" || name === "SecurityError") {
@@ -109,12 +133,34 @@ const describeMicError = (error: unknown): string => {
 
 export const usePermissions = (
   showAlertDialog?: UsePermissionsProps["showAlertDialog"],
-  options: { checkPasteToolsOnMount?: boolean } = {}
+  options: {
+    checkPasteToolsOnMount?: boolean;
+    /**
+     * Open the microphone once on mount when Allow was pressed earlier, so a
+     * blocked or missing microphone shows instead of a stale "Granted". Off
+     * where merely visiting a page should not switch the microphone on.
+     */
+    verifyMicOnMount?: boolean;
+  } = {}
 ): UsePermissionsReturn => {
-  const { checkPasteToolsOnMount = true } = options;
+  const { checkPasteToolsOnMount = true, verifyMicOnMount = false } = options;
   const [micPermissionGranted, setMicPermissionGranted] = useState(false);
-  const [micAccessAllowed, setMicAccessAllowed] = useState(false);
+  const [micAccessAllowed, setMicAccessAllowedState] = useState(false);
+  const [micStatus, setMicStatusState] = useState<MicrophoneStatus>("unknown");
   const [micPermissionError, setMicPermissionError] = useState<string | null>(null);
+  // Read by the devicechange listener, which outlives any one render.
+  const micAccessAllowedRef = useRef(false);
+  const micStatusRef = useRef<MicrophoneStatus>("unknown");
+  // A probe that finishes after a newer one started must not overwrite it.
+  const probeIdRef = useRef(0);
+  const setMicAccessAllowed = useCallback((allowed: boolean) => {
+    micAccessAllowedRef.current = allowed;
+    setMicAccessAllowedState(allowed);
+  }, []);
+  const setMicStatus = useCallback((status: MicrophoneStatus) => {
+    micStatusRef.current = status;
+    setMicStatusState(status);
+  }, []);
   const [accessibilityPermissionGranted, setAccessibilityPermissionGranted] = useState(false);
   const [pasteToolsInfo, setPasteToolsInfo] = useState<PasteToolsResult | null>(null);
   const [isCheckingPasteTools, setIsCheckingPasteTools] = useState(false);
@@ -160,22 +206,87 @@ export const usePermissions = (
     [openSystemSettings]
   );
 
+  const markNoMicrophone = useCallback(() => {
+    probeIdRef.current += 1;
+    setMicStatus("no-device");
+    setMicPermissionGranted(false);
+    setMicPermissionError(NO_MICROPHONE_MESSAGE);
+  }, [setMicStatus]);
+
+  /**
+   * Open the microphone once and close it again. Only after Allow: the main
+   * process refuses every capture request before that.
+   */
+  const probeMicrophone = useCallback(async (): Promise<{
+    status: MicrophoneStatus;
+    message: string | null;
+  } | null> => {
+    const probeId = ++probeIdRef.current;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stopTracks(stream);
+      if (probeId !== probeIdRef.current) return null;
+      setMicStatus("ready");
+      setMicPermissionGranted(true);
+      setMicPermissionError(null);
+      return { status: "ready", message: null };
+    } catch (err) {
+      if (probeId !== probeIdRef.current) return null;
+      console.error("Microphone could not be opened:", err);
+      const status = classifyMicrophoneError(err);
+      const message = describeMicError(err);
+      setMicStatus(status);
+      setMicPermissionGranted(false);
+      setMicPermissionError(message);
+      return { status, message };
+    }
+  }, [setMicStatus]);
+
   // Start from the answer the main process holds, so a user who allowed the
-  // microphone earlier sees it allowed instead of being asked again.
+  // microphone earlier is not asked again. Allowed is not the same as working:
+  // a PC with no microphone says so rather than "Granted".
   useEffect(() => {
     let cancelled = false;
     window.electronAPI
       ?.getMicrophoneAccess?.()
-      .then((state) => {
+      .then(async (state) => {
         if (cancelled || !state) return;
         setMicAccessAllowed(state.allowed);
-        if (state.allowed) setMicPermissionGranted(true);
+        if (!state.allowed) return;
+        if (!(await hasAudioInput())) {
+          if (!cancelled) markNoMicrophone();
+          return;
+        }
+        if (cancelled) return;
+        if (verifyMicOnMount) {
+          await probeMicrophone();
+        } else {
+          setMicStatus("ready");
+          setMicPermissionGranted(true);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [markNoMicrophone, probeMicrophone, setMicAccessAllowed, setMicStatus, verifyMicOnMount]);
+
+  // A headset plugged in after Allow is picked up without another press, and
+  // the last microphone unplugged is reported rather than left as "Granted".
+  useEffect(() => {
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const handleDeviceChange = async () => {
+      if (!micAccessAllowedRef.current) return;
+      if (!(await hasAudioInput())) {
+        markNoMicrophone();
+      } else if (micStatusRef.current !== "ready") {
+        await probeMicrophone();
+      }
+    };
+    mediaDevices.addEventListener("devicechange", handleDeviceChange);
+    return () => mediaDevices.removeEventListener("devicechange", handleDeviceChange);
+  }, [markNoMicrophone, probeMicrophone]);
 
   const requestMicPermission = useCallback(async () => {
     if (!navigator?.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
@@ -213,25 +324,17 @@ export const usePermissions = (
       }
     }
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stopTracks(stream);
-      setMicPermissionGranted(true);
-      setMicPermissionError(null);
-    } catch (err) {
-      console.error("Microphone permission denied:", err);
-      const message = describeMicError(err);
-      setMicPermissionError(message);
+    const result = await probeMicrophone();
+    // No microphone is a state of the PC, not an error to dismiss: the line on
+    // the page says it, and setup goes on.
+    if (result?.message && (result.status === "blocked" || result.status === "failed")) {
       if (showAlertDialog) {
-        showAlertDialog({
-          title: "Microphone Permission Required",
-          description: message,
-        });
+        showAlertDialog({ title: MIC_DIALOG_TITLES[result.status], description: result.message });
       } else {
-        alert(message);
+        alert(result.message);
       }
     }
-  }, [showAlertDialog]);
+  }, [probeMicrophone, setMicAccessAllowed, showAlertDialog]);
 
   const checkPasteToolsAvailability = useCallback(async (): Promise<PasteToolsResult | null> => {
     setIsCheckingPasteTools(true);
@@ -351,6 +454,7 @@ export const usePermissions = (
 
   return {
     micPermissionGranted,
+    micStatus,
     micAccessAllowed,
     accessibilityPermissionGranted,
     micPermissionError,

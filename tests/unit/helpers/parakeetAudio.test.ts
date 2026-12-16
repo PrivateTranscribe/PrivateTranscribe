@@ -95,6 +95,8 @@ describe.runIf(ffmpegAvailable)("prepareParakeetAudio", () => {
     const result = await prepareParakeetAudio(banana);
 
     expect(result.speechFound).toBe(true);
+    expect(result.detectedSpeechSeconds).toBeGreaterThan(0);
+    expect(result.detectedSpeechSeconds).toBeLessThan(result.durationSec);
     expect(result.chunks).toHaveLength(1);
     expect(result.durationSec).toBeGreaterThan(3);
   }, 30000);

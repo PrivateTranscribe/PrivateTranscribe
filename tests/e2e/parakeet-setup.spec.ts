@@ -19,6 +19,12 @@ const MODEL = "parakeet-tdt-0.6b-v3";
 
 const PASS = { success: true, decodeMs: 220, audioSec: 10, thresholdMs: 1500, passed: true };
 const FAIL = { success: true, decodeMs: 2400, audioSec: 10, thresholdMs: 1500, passed: false };
+// What the speed test answers when the engine stops under it, as a quit makes it.
+const COULD_NOT_RUN = {
+  success: false,
+  error: "parakeet-stopped",
+  message: "Parakeet engine was stopped",
+};
 
 type FakePc = {
   gpuCategory: "non_nvidia_gpu" | "nvidia_cuda" | "cpu_only";
@@ -110,7 +116,7 @@ async function fakeHardware(electronApp: ElectronApplication, page: Page, pc: Fa
 /** Fake the Parakeet model on disk, its download and its speed test. */
 async function stubParakeet(
   electronApp: ElectronApplication,
-  speedTest: typeof PASS | typeof FAIL,
+  speedTest: typeof PASS | typeof FAIL | typeof COULD_NOT_RUN,
   { downloaded = false }: { downloaded?: boolean } = {}
 ) {
   await electronApp.evaluate(
@@ -272,6 +278,33 @@ test.describe("Parakeet in setup", () => {
     await shoot(page, "after-5-setup-speed-test-fallback");
   });
 
+  test("a speed test that could not run keeps the model and falls back to Whisper", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, COULD_NOT_RUN);
+    await openSetupThroughHardware(page, ["en"]);
+    await page.getByTestId("parakeet-panel").getByRole("button", { name: "Download" }).click();
+
+    await expect(page.getByTestId("parakeet-fallback")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 1, speedTests: 1, deletes: 0 });
+  });
+
+  test("a model that was there before setup stays, even when this PC is too slow for it", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, FAIL, { downloaded: true });
+    await openSetupThroughHardware(page, ["en"]);
+
+    await expect(page.getByTestId("parakeet-fallback")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 0, speedTests: 1, deletes: 0 });
+  });
+
   test("a small NVIDIA card gets Parakeet, since Whisper only fits Small on it", async ({
     controlPanel: page,
     electronApp,
@@ -419,37 +452,45 @@ test.describe("Parakeet in settings", () => {
     await expect.poll(() => stored(page, "localTranscriptionProvider")).toBe("whisper");
   });
 
-  test("a small NVIDIA card gets its own card copy, and none once on Turbo", async ({
-    controlPanel: page,
-    electronApp,
-  }) => {
-    await page.setViewportSize(VIEWPORT);
-    await fakeHardware(electronApp, page, SMALL_NVIDIA);
-    await stubParakeet(electronApp, PASS);
-    await openDictationPage(page, {
-      spokenLanguages: JSON.stringify(["da"]),
-      whisperModel: "small",
-      whisperForceCpu: "false",
-    });
+  // Settings swaps a model that is not on disk for one that is, so both
+  // models the test stores have to be there, whatever this machine holds.
+  test.describe("with Small and Turbo on disk", () => {
+    test.use({ seedWhisperModels: ["small", "turbo"] });
 
-    const card = page.getByTestId("parakeet-offer");
-    await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card).toContainText("Your graphics card only has room for a small Whisper model");
-    await card.scrollIntoViewIfNeeded();
-    await shoot(page, "after-14-settings-small-nvidia-card");
+    test("a small NVIDIA card gets its own card copy, and none once on Turbo", async ({
+      controlPanel: page,
+      electronApp,
+    }) => {
+      await page.setViewportSize(VIEWPORT);
+      await fakeHardware(electronApp, page, SMALL_NVIDIA);
+      await stubParakeet(electronApp, PASS);
+      await openDictationPage(page, {
+        spokenLanguages: JSON.stringify(["da"]),
+        whisperModel: "small",
+        whisperForceCpu: "false",
+      });
 
-    // Someone who picked Turbo by hand already runs the stronger engine.
-    await openDictationPage(page, {
-      spokenLanguages: JSON.stringify(["da"]),
-      whisperModel: "turbo",
-      whisperForceCpu: "false",
+      const card = page.getByTestId("parakeet-offer");
+      await expect(card).toBeVisible({ timeout: 15_000 });
+      await expect(card).toContainText(
+        "Your graphics card only has room for a small Whisper model"
+      );
+      await card.scrollIntoViewIfNeeded();
+      await shoot(page, "after-14-settings-small-nvidia-card");
+
+      // Someone who picked Turbo by hand already runs the stronger engine.
+      await openDictationPage(page, {
+        spokenLanguages: JSON.stringify(["da"]),
+        whisperModel: "turbo",
+        whisperForceCpu: "false",
+      });
+      await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+      await page.waitForTimeout(800);
+      await expect(page.getByTestId("parakeet-offer")).toHaveCount(0);
+      // The picker agrees with the card: Whisper stays the recommended engine.
+      await expect(page.getByTestId("engine-whisper")).toContainText("Recommended");
+      await expect(page.getByTestId("engine-parakeet")).not.toContainText("Recommended");
     });
-    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(800);
-    await expect(page.getByTestId("parakeet-offer")).toHaveCount(0);
-    // The picker agrees with the card: Whisper stays the recommended engine.
-    await expect(page.getByTestId("engine-whisper")).toContainText("Recommended");
-    await expect(page.getByTestId("engine-parakeet")).not.toContainText("Recommended");
   });
 
   test("a spoken language outside the 25 gets a plain warning and no card", async ({

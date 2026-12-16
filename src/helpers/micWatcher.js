@@ -57,8 +57,14 @@ function resolveMicWatchExecutable(options = {}) {
 }
 
 class MicWatcher extends EventEmitter {
-  constructor() {
+  /**
+   * `spawn` and `resolveExecutable` are injectable because vitest cannot mock a
+   * require inside src/helpers.
+   */
+  constructor({ spawn: spawnHelper = spawn, resolveExecutable = resolveMicWatchExecutable } = {}) {
     super();
+    this._spawn = spawnHelper;
+    this._resolveExecutable = resolveExecutable;
     this.isSupported = process.platform === "win32";
     this.process = null;
     this.buffer = "";
@@ -67,6 +73,90 @@ class MicWatcher extends EventEmitter {
     this.restartCount = 0;
     this.restartTimer = null;
     this.isStopping = false;
+    // The helper kept exiting and was given up on; nothing starts it again.
+    this.gaveUp = false;
+    // Session lists the helper has printed since it last started.
+    this.readings = 0;
+  }
+
+  /**
+   * Starts the helper at launch for someone who turned on muting a call while
+   * dictating. The setting lives in the page's localStorage, so it is read from
+   * a loaded window. When it cannot be read, the helper starts anyway, as it
+   * did for everyone before: a call that is not muted is worse than a helper
+   * that polls. For everyone with the setting off, the helper, which walks the
+   * audio sessions once a second, does not run until setEnabled(true).
+   *
+   * @param {{ executeJavaScript(code: string): Promise<unknown> } | null | undefined} webContents
+   * @returns {Promise<boolean>} whether the helper was started.
+   */
+  async startIfVoiceMuteOn(webContents) {
+    if (!this.isSupported) return false;
+    let isOn = true;
+    try {
+      if (!webContents) throw new Error("no window to read the setting from");
+      isOn =
+        (await webContents.executeJavaScript(
+          `localStorage.getItem("muteVoiceCallOnRecord") === "true"`
+        )) === true;
+    } catch (error) {
+      debugLogger.debug("micWatcher: could not read the voice mute setting; starting anyway", {
+        error: error?.message || String(error),
+      });
+    }
+    if (!isOn) {
+      debugLogger.debug("micWatcher: not started, muting a call while dictating is off");
+      return false;
+    }
+    this.ensureStarted();
+    return true;
+  }
+
+  /**
+   * Follows the setting while the app runs: on starts the helper at once, and
+   * a helper given up on gets a fresh try; off stops it, and nothing starts it
+   * again until the setting is back on.
+   */
+  setEnabled(enabled) {
+    if (!this.isSupported) return;
+    if (enabled) {
+      this.isStopping = false;
+      this.gaveUp = false;
+      this.restartCount = 0;
+      this.ensureStarted();
+    } else {
+      this.stop();
+    }
+  }
+
+  /** Starts the helper unless it runs, is restarting, was stopped or was given up on. */
+  ensureStarted() {
+    if (this.process || this.restartTimer || this.isStopping || this.gaveUp) return;
+    this.start();
+  }
+
+  /**
+   * Starts the helper when needed, then resolves once it has printed a
+   * session list, or after timeoutMs. A call check right after the helper
+   * started would otherwise read "no call" before the helper had looked.
+   */
+  whenFirstReading(timeoutMs = 1500) {
+    try {
+      this.ensureStarted();
+    } catch (error) {
+      debugLogger.debug("micWatcher: could not start the helper", { error: error?.message });
+    }
+    if (this.readings > 0 || !this.process) return Promise.resolve(this.readings > 0);
+    return new Promise((resolve) => {
+      const done = (value) => {
+        clearTimeout(timer);
+        this.off("reading", onReading);
+        resolve(value);
+      };
+      const onReading = () => done(true);
+      const timer = setTimeout(() => done(false), timeoutMs);
+      this.on("reading", onReading);
+    });
   }
 
   /**
@@ -78,7 +168,9 @@ class MicWatcher extends EventEmitter {
     return this.sessions.length > 0 || this.activeApps.length > 0 || this.process !== null;
   }
 
+  /** The voice apps in a call now. Asking starts the helper if it is not running. */
   getActiveApps() {
+    this.ensureStarted();
     return this.activeApps;
   }
 
@@ -87,28 +179,39 @@ class MicWatcher extends EventEmitter {
       return false;
     }
 
-    const executable = resolveMicWatchExecutable();
+    const executable = this._resolveExecutable();
     if (!executable) {
       debugLogger.debug("micWatcher: helper not found, voice-call detection disabled");
       return false;
     }
 
     this.isStopping = false;
+    this.readings = 0;
+    this.buffer = "";
 
+    let child;
     try {
-      this.process = spawn(executable, [`--poll=${pollMs}`], { windowsHide: true });
+      child = this._spawn(executable, [`--poll=${pollMs}`], { windowsHide: true });
     } catch (error) {
       debugLogger.warn("micWatcher: failed to spawn helper", { error: error.message });
       this.process = null;
       return false;
     }
+    this.process = child;
 
-    this.process.stdout.setEncoding("utf8");
-    this.process.stdout.on("data", (chunk) => this._consume(chunk));
-    this.process.on("error", (error) => {
+    // Output and exit count only from the helper running now. A helper that
+    // was stopped can still close after its successor started; taken as the
+    // current one, its close dropped the successor and started a third.
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (this.process === child) this._consume(chunk);
+    });
+    child.on("error", (error) => {
       debugLogger.warn("micWatcher: helper error", { error: error.message });
     });
-    this.process.on("close", (code) => this._handleClose(code));
+    child.on("close", (code) => {
+      if (this.process === child) this._handleClose(code);
+    });
 
     debugLogger.debug("micWatcher: started", { executable, pollMs });
     return true;
@@ -142,7 +245,9 @@ class MicWatcher extends EventEmitter {
     for (const line of lines) {
       const sessions = parseMicWatchLine(line);
       if (sessions === null) continue;
+      this.readings += 1;
       this._update(sessions);
+      this.emit("reading");
     }
   }
 
@@ -172,6 +277,7 @@ class MicWatcher extends EventEmitter {
     // forever against a broken audio stack.
     if (this.restartCount >= MAX_RESTARTS) {
       debugLogger.warn("micWatcher: helper keeps exiting, giving up", { code });
+      this.gaveUp = true;
       this._update([]);
       return;
     }

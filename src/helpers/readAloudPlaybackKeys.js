@@ -21,7 +21,12 @@
 
 const { globalShortcut } = require("electron");
 const debugLogger = require("./debugLogger");
-const DEFAULT_PLAYBACK_HOTKEYS = require("../config/readAloudPlaybackHotkeys.json");
+// GNOME switches workspaces with Ctrl+Alt+Left and Right, so Linux uses
+// Ctrl+Alt+Comma and Period (src/config/readAloudPlaybackDefaults.ts).
+const DEFAULT_PLAYBACK_HOTKEYS =
+  process.platform === "linux"
+    ? require("../config/readAloudPlaybackHotkeysLinux.json")
+    : require("../config/readAloudPlaybackHotkeys.json");
 
 /** Accelerator -> the op sent to the overlay when it fires. */
 const PLAYBACK_ACCELERATORS = Object.freeze(
@@ -40,10 +45,17 @@ class ReadAloudPlaybackKeys {
    * @param {(op: "toggle"|"back"|"forward") => void} onControl Runs on every press.
    * @param {{ shortcuts?: object, logger?: object }} [deps]
    */
-  constructor(onControl, { shortcuts = globalShortcut, logger = debugLogger } = {}) {
+  constructor(
+    onControl,
+    { shortcuts = globalShortcut, logger = debugLogger, createRepeatGuard = () => null } = {}
+  ) {
     this.onControl = onControl;
     this.shortcuts = shortcuts || null;
     this.logger = logger;
+    // A held key fires again on every repeat on Linux: one guard per key, so
+    // a held pause key toggles once (#214).
+    this.createRepeatGuard = createRepeatGuard;
+    this.repeatGuards = {};
     /** Accelerators currently held with the OS. */
     this.registered = [];
     /** Whether the last apply() asked for them to be held. */
@@ -109,7 +121,12 @@ class ReadAloudPlaybackKeys {
 
     for (const [op, accelerator] of Object.entries(this.hotkeys)) {
       try {
-        const ok = this.shortcuts.register(accelerator, () => this.fire(op));
+        if (!(op in this.repeatGuards)) this.repeatGuards[op] = this.createRepeatGuard();
+        const guard = this.repeatGuards[op];
+        const ok = this.shortcuts.register(accelerator, () => {
+          if (guard && !guard.accept()) return;
+          this.fire(op);
+        });
         if (ok) {
           this.registered.push(accelerator);
         } else {

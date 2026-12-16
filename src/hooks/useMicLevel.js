@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   __resetSharedAudioContextForTests,
   getSharedAudioContext,
@@ -7,6 +7,7 @@ import {
 } from "../utils/sharedAudioContext";
 import { createMeterStallWatchdog } from "../utils/meterStallWatchdog";
 import { nextVoiceLevel } from "../utils/voiceBars";
+import { createLevelSignal } from "../utils/levelSignal";
 
 /**
  * useMicLevel - real-time microphone amplitude tracking for voice-reactive UI.
@@ -23,9 +24,15 @@ import { nextVoiceLevel } from "../utils/voiceBars";
  * The AnalyserNode and MediaStreamSourceNode are still created/destroyed per
  * recording because they are bound to the stream. Only the AudioContext is shared.
  *
+ * The level is not React state. It changes every display frame, and state at
+ * the top of the overlay re-rendered the whole overlay on each one. The hook
+ * returns a signal instead (see utils/levelSignal.js), and only the parts that
+ * draw the level subscribe to it.
+ *
  * @param {React.RefObject} audioManagerRef - ref holding the AudioManager instance
  * @param {boolean} isRecording - current recording state
- * @returns {number} micLevel - smoothed amplitude in [0, 1]
+ * @returns {{ get(): number, subscribe(listener: () => void): () => void }}
+ *   the smoothed amplitude in [0, 1], as a signal
  */
 
 export { waitForAudioContextRunning };
@@ -38,7 +45,7 @@ export function __resetMicLevelAudioContextForTests() {
 // Hook
 // ---------------------------------------------------------------------------
 export function useMicLevel(audioManagerRef, isRecording) {
-  const [micLevel, setMicLevel] = useState(0);
+  const [micLevel] = useState(() => createLevelSignal(0));
   const smoothedRef = useRef(0);
   const rafRef = useRef(null);
   const cleanupRef = useRef(null);
@@ -49,7 +56,7 @@ export function useMicLevel(audioManagerRef, isRecording) {
       cleanupRef.current?.();
       cleanupRef.current = null;
       smoothedRef.current = 0;
-      setMicLevel(0);
+      micLevel.set(0);
       return;
     }
 
@@ -138,7 +145,7 @@ export function useMicLevel(audioManagerRef, isRecording) {
           // Asymmetric exponential smoothing: attack fast, decay slow
           smoothedRef.current = nextVoiceLevel(smoothedRef.current, rms);
 
-          setMicLevel(smoothedRef.current);
+          micLevel.set(smoothedRef.current);
           rafRef.current = requestAnimationFrame(tick);
         };
 
@@ -304,9 +311,9 @@ export function useMicLevel(audioManagerRef, isRecording) {
       cleanupRef.current?.();
       cleanupRef.current = null;
       smoothedRef.current = 0;
-      setMicLevel(0);
+      micLevel.set(0);
     };
-  }, [isRecording, audioManagerRef]);
+  }, [isRecording, audioManagerRef, micLevel]);
 
   return micLevel;
 }

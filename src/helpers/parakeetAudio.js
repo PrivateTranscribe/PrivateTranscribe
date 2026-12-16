@@ -93,11 +93,13 @@ async function prepareParakeetAudio(audioBuffer, { signal } = {}) {
 
     // true, false, or null when the detector could not run.
     let detectorHeardSpeech = null;
+    let detectedSpeechSeconds;
     let speechPcm = wav.subarray(info.dataOffset, info.dataOffset + info.dataSize);
     try {
       const detected = await speechRunner.prepareDictationSpeech(speechPcm, { signal });
       throwIfAborted(signal);
       if (detected.available) {
+        detectedSpeechSeconds = detected.detectedSpeechSeconds;
         detectorHeardSpeech = detected.mode !== "unchanged";
         if (detectorHeardSpeech) speechPcm = detected.pcm;
         debugLogger.debug("Prepared Parakeet speech", {
@@ -179,6 +181,7 @@ async function prepareParakeetAudio(audioBuffer, { signal } = {}) {
       chunks,
       sampleRate: SAMPLE_RATE,
       speechFound: detectorHeardSpeech === true || (audible && detectorHeardSpeech !== false),
+      detectedSpeechSeconds,
       durationSec,
     };
   } finally {

@@ -8,10 +8,10 @@
  * depends on. This owns nothing but its own registration.
  *
  * Two things it must survive:
- *  - HotkeyManager calls globalShortcut.unregisterAll() when the dictation
- *    hotkey is re-registered or captured, which silently drops every other
- *    shortcut in the process. `reapply()` exists so the caller can put this one
- *    back afterwards.
+ *  - Changing or capturing the dictation hotkey can drop other shortcuts in
+ *    the process. On Linux it once called globalShortcut.unregisterAll() at
+ *    startup, which silently took this key (#193). `reapply()` exists so the
+ *    caller can put this one back afterwards.
  *  - e2e runs must never bind a machine-global key, so the same diagnostic flag
  *    HotkeyManager honours skips registration here too.
  */
@@ -32,9 +32,16 @@ const isDiagFlagEnabled = (name) => {
 class ReadAloudHotkey {
   /**
    * @param {() => Promise<unknown>|unknown} onTrigger Runs on every press.
+   * @param {{ shortcuts?: object, repeatGuard?: object|null }} [deps]
+   *   globalShortcut, or on GNOME Wayland the custom-shortcut registry with the
+   *   same methods; and a KeyRepeatGuard where held keys repeat
    */
-  constructor(onTrigger) {
+  constructor(onTrigger, { shortcuts = globalShortcut, repeatGuard = null } = {}) {
     this.onTrigger = onTrigger;
+    this.shortcuts = shortcuts;
+    // A held key fires again on every repeat on Linux, and each fire would
+    // restart the read (#214).
+    this.repeatGuard = repeatGuard;
     /** The accelerator currently held with the OS, or null. */
     this.registered = null;
     /** Last requested configuration, so reapply() has something to restore. */
@@ -60,14 +67,15 @@ class ReadAloudHotkey {
       return { registered: false, hotkey: accelerator, reason: "diagnostic-flag" };
     }
 
-    if (this.registered === accelerator && globalShortcut.isRegistered(accelerator)) {
+    if (this.registered === accelerator && this.shortcuts.isRegistered(accelerator)) {
       return { registered: true, hotkey: accelerator };
     }
 
     this.unregister();
 
     try {
-      const ok = globalShortcut.register(accelerator, () => {
+      const ok = this.shortcuts.register(accelerator, () => {
+        if (this.repeatGuard && !this.repeatGuard.accept()) return;
         Promise.resolve()
           .then(() => this.onTrigger?.())
           .catch((error) => {
@@ -92,7 +100,7 @@ class ReadAloudHotkey {
   /** Re-run the last apply(), for after something called unregisterAll(). */
   reapply() {
     const { enabled, hotkey } = this.lastRequest;
-    if (enabled && this.registered === hotkey && globalShortcut.isRegistered(hotkey)) {
+    if (enabled && this.registered === hotkey && this.shortcuts.isRegistered(hotkey)) {
       return { registered: true, hotkey };
     }
     // The OS no longer holds it, whatever this object believed.
@@ -103,7 +111,7 @@ class ReadAloudHotkey {
   unregister() {
     if (!this.registered) return;
     try {
-      globalShortcut.unregister(this.registered);
+      this.shortcuts.unregister(this.registered);
     } catch {
       // Already gone, or the app is shutting down.
     }

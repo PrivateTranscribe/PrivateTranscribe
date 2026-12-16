@@ -2,6 +2,8 @@ const path = require("path");
 const fs = require("fs");
 const { app, screen, powerMonitor, BrowserWindow, dialog } = require("electron");
 const HotkeyManager = require("./hotkeyManager");
+const { createRepeatGuard } = require("./keyRepeatGuard");
+const { usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
 const { normalizeActivationMode, shouldUseWindowsNativeListener } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MenuManager = require("./menuManager");
@@ -9,6 +11,7 @@ const DevServerManager = require("./devServerManager");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { applyNavigationGuard } = require("./navigationGuard");
+const { keepControlPanelOnScreen } = require("./controlPanelFit");
 const { attachRendererCrashRecovery } = require("./rendererCrashRecovery");
 const { normalizeControlPanelDestination } = require("./controlPanelNavigation");
 const {
@@ -48,6 +51,8 @@ const INTERACTIVITY_REFRESH_COOLDOWN_MS = 3000;
 // showing the window regardless. Generous enough for a cold start on a slow
 // disk, short enough that a broken renderer is never an invisible app.
 const CONTROL_PANEL_PAINT_TIMEOUT_MS = 5000;
+// A Linux minimised start minimises once the panel has drawn on screen, or after this.
+const LINUX_MINIMISE_FALLBACK_MS = 3000;
 
 class WindowManager {
   constructor() {
@@ -63,6 +68,7 @@ class WindowManager {
     this._windowsKeyManagerRef = null;
     this.activationModeCache = "tap";
     this.isMainWindowOverlaySuspended = false;
+    this._canRestoreRecordingOverlay = false;
     this.mainWindowRendererReady = false;
     this._overlayStateChangeCallback = null;
     // Overlay visibility mode — the single source of truth for whether the
@@ -98,6 +104,7 @@ class WindowManager {
     this._lastKnownButtonPosition = null;
     this._ignoreOverlayMoveSaveUntil = 0;
     this._hoverInteractivityTimer = null;
+    this._hoverProbeWanted = false;
     this._overlayMouseCaptured = null;
     this._lastInteractivityRefreshAt = 0;
     this._deferredInteractivityRefreshTimer = null;
@@ -477,11 +484,16 @@ class WindowManager {
       ...position,
     });
 
+    // Clicking the overlay gives it focus when we press the call's mute key.
+    // Electron's default menu would treat Ctrl+M as Minimize and Ctrl+W as Close.
+    if (process.platform === "win32") this.mainWindow.removeMenu();
+
     this._guardWindowNavigation(this.mainWindow, "dictation overlay");
 
     // Main window (dictation overlay) should never appear in dock/taskbar
     // On macOS, users access the app via the menu bar tray icon
-    // On Windows/Linux, the control panel stays in the taskbar when minimized
+    // On Windows/Linux, the control panel stays in the taskbar when minimized.
+    // This call does nothing on Linux; overlayWindowTraits does the job there.
     this.mainWindow.setSkipTaskbar(true);
 
     this.setMainWindowInteractivity(false);
@@ -513,7 +525,7 @@ class WindowManager {
     );
 
     this.mainWindow.webContents.on("did-finish-load", () => {
-      this.mainWindow.setTitle("Voice Recorder");
+      this.mainWindow.setTitle(MAIN_WINDOW_CONFIG.title);
       this.enforceMainWindowOnTop();
     });
 
@@ -695,8 +707,20 @@ class WindowManager {
     }
   }
 
+  /**
+   * Start the probe that makes the mic button clickable under the pointer.
+   *
+   * It runs only while the overlay is on screen. A hidden or snoozed overlay
+   * has nothing to hover, and the probe used to keep reading the cursor 20
+   * times a second all day anyway (#160). Asked for while hidden, it is only
+   * remembered, and the window's show event starts it.
+   */
   _startHoverInteractivityProbe() {
+    this._hoverProbeWanted = true;
     if (this._hoverInteractivityTimer) {
+      return;
+    }
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) {
       return;
     }
 
@@ -705,11 +729,25 @@ class WindowManager {
     }, BUTTON_HOVER_POLL_MS);
   }
 
-  _stopHoverInteractivityProbe() {
+  /** Stop the probe while the overlay is off screen; show starts it again. */
+  _pauseHoverInteractivityProbe() {
     if (this._hoverInteractivityTimer) {
       clearInterval(this._hoverInteractivityTimer);
       this._hoverInteractivityTimer = null;
     }
+  }
+
+  _resumeHoverInteractivityProbe() {
+    if (!this._hoverProbeWanted) {
+      return;
+    }
+    this._startHoverInteractivityProbe();
+    this._refreshHoverInteractivity("show");
+  }
+
+  _stopHoverInteractivityProbe() {
+    this._hoverProbeWanted = false;
+    this._pauseHoverInteractivityProbe();
   }
 
   _refreshMainWindowInteractivity(reason) {
@@ -862,6 +900,7 @@ class WindowManager {
   }
 
   async loadMainWindow() {
+    this._canRestoreRecordingOverlay = false;
     this.mainWindowRendererReady = false;
     await this.loadWindowContent(this.mainWindow, false);
   }
@@ -930,8 +969,17 @@ class WindowManager {
   createHotkeyCallback() {
     let lastToggleTime = 0;
     const DEBOUNCE_MS = 150;
+    // Linux sees only key presses. X11 repeats a held key (#194), and GNOME
+    // runs its custom shortcut again on every repeat tick (#214), so both
+    // Electron's shortcut and GNOME's { source: "gnome" } go through the guard.
+    const ozonePlatform = app?.commandLine?.getSwitchValue?.("ozone-platform") ?? "";
+    const repeatGuard = createRepeatGuard({ ozonePlatform, gnomeShortcuts: usesGnomeShortcuts() });
 
     return async () => {
+      if (repeatGuard && !repeatGuard.accept()) {
+        return;
+      }
+
       if (this.hotkeyManager.isInListeningMode()) {
         return;
       }
@@ -1072,6 +1120,17 @@ class WindowManager {
 
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send("cancel-dictation", holdToken);
+    }
+  }
+
+  /**
+   * Ends whatever dictation is recording without transcribing or pasting it,
+   * whoever started it. For a locked PC, where a paste would land on the lock
+   * screen. Sent even in hotkey capture mode: a lock ends a recording anyway.
+   */
+  sendDiscardDictation() {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.webContents.send("discard-dictation");
     }
   }
 
@@ -1257,6 +1316,10 @@ class WindowManager {
     }
 
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
+    keepControlPanelOnScreen(this.controlPanelWindow, screen, {
+      width: CONTROL_PANEL_CONFIG.minWidth,
+      height: CONTROL_PANEL_CONFIG.minHeight,
+    });
 
     this._guardWindowNavigation(this.controlPanelWindow, "control panel");
 
@@ -1287,6 +1350,38 @@ class WindowManager {
         debugLogger.debug(
           "[Window] Control panel painted but startup mode is tray-only, keeping hidden"
         );
+      } else if (this._controlPanelStartMinimized && process.platform === "linux") {
+        // GNOME and other Linux window managers ignore minimize() on a window that was
+        // never mapped and later open it as a normal window (#184). Show it without
+        // focus first, and minimise it once it has drawn on screen: a window minimised
+        // before its first frame sometimes came back from the dock black for good on
+        // GNOME Wayland. Two animation frames mean a frame was presented, since GNOME
+        // Wayland runs them only for a visible window. Retry the minimise until the
+        // window reports it, since one sent too early is dropped.
+        const win = this.controlPanelWindow;
+        const retryDelaysMs = [100, 300, 600, 1000];
+        let minimiseStarted = false;
+        const minimiseOnScreen = () => {
+          if (win.isDestroyed() || win.isMinimized()) return;
+          win.minimize();
+          const next = retryDelaysMs.shift();
+          if (next !== undefined) setTimeout(minimiseOnScreen, next);
+        };
+        const startMinimising = () => {
+          if (minimiseStarted) return;
+          minimiseStarted = true;
+          minimiseOnScreen();
+        };
+        win.once("show", () => {
+          win.webContents
+            .executeJavaScript(
+              "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+              true
+            )
+            .then(startMinimising, startMinimising);
+          setTimeout(startMinimising, LINUX_MINIMISE_FALLBACK_MS);
+        });
+        win.showInactive();
       } else if (this._controlPanelStartMinimized) {
         // Show minimized to taskbar — gives Windows a taskbar entry without
         // stealing focus on startup (the overlay is now skipTaskbar:true so
@@ -1301,8 +1396,11 @@ class WindowManager {
     };
 
     // Scoped to this window's own renderer, so a paint report from the overlay
-    // can never release the control panel early.
-    this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    // can never release the control panel early. The diagnostic flag drops the
+    // report so a test can prove the fallback below still shows the window.
+    if (!isEnvFlagEnabled("PRIVATETRANSCRIBE_DIAG_DROP_CONTROL_PANEL_PAINT_REPORT")) {
+      this.controlPanelWindow.webContents.ipc.once("renderer-painted", revealControlPanel);
+    }
 
     // Escape hatch for a renderer that never reports — a crash caught by the
     // error boundary, say. Short, because the window now opens on its own
@@ -1332,11 +1430,24 @@ class WindowManager {
       this.controlPanelWindow = null;
     });
 
+    // The renderer cannot tell: its document reports "visible" while the
+    // window is minimised or hidden to the tray. A notice waits for this.
+    const notifyControlPanelShown = () => {
+      if (!this.isControlPanelShown()) return;
+      this.controlPanelWindow.webContents.send("control-panel-shown");
+    };
+    this.controlPanelWindow.on("show", notifyControlPanelShown);
+    this.controlPanelWindow.on("restore", notifyControlPanelShown);
+    this.controlPanelWindow.on("focus", notifyControlPanelShown);
+
     // Set up menu for control panel to ensure text input works
     MenuManager.setupControlPanelMenu(this.controlPanelWindow);
 
+    // The page finishing its load is not a paint: the fallback above stays armed
+    // until the renderer reports one. Cancelling it here left a renderer that
+    // never reports (GNOME Wayland, a crash before the first screen) with no
+    // window at all (#182).
     this.controlPanelWindow.webContents.on("did-finish-load", () => {
-      clearVisibilityTimer();
       this.controlPanelWindow.setTitle("PrivateTranscribe");
     });
 
@@ -1360,6 +1471,12 @@ class WindowManager {
 
     await this.loadControlPanel();
     await this.initializeHotkey(this.controlPanelWindow);
+  }
+
+  /** Whether the Control Panel is on screen: shown, and not minimised. */
+  isControlPanelShown() {
+    const win = this.controlPanelWindow;
+    return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
   }
 
   /**
@@ -1414,7 +1531,7 @@ class WindowManager {
     }
 
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      if (!this.mainWindow.isVisible()) {
+      if (!this.isDictationPanelVisible()) {
         this.resumeMainWindowOverlay();
         if (typeof this.mainWindow.showInactive === "function") {
           this.mainWindow.showInactive();
@@ -1422,7 +1539,7 @@ class WindowManager {
           this.mainWindow.show();
         }
       }
-      if (focus) {
+      if (focus && this.mainWindow.isFocusable?.() !== false) {
         this.mainWindow.focus();
       }
       this.enforceMainWindowOnTop();
@@ -1436,8 +1553,21 @@ class WindowManager {
     return null;
   }
 
+  /** Lets main.js say whether a hidden window can be found again in the tray. */
+  setTrayAvailabilityCheck(check) {
+    this._canHideToTray = typeof check === "function" ? check : null;
+  }
+
   hideControlPanelToTray() {
     if (!this.controlPanelWindow || this.controlPanelWindow.isDestroyed()) {
+      return;
+    }
+
+    // A Linux desktop may have no tray host, and then a hidden window has no
+    // way back but starting the app again (#183). Keep it in the dock instead.
+    if (process.platform === "linux" && !this._canHideToTray?.()) {
+      debugLogger.info("[Window] No tray host; minimising the control panel instead of hiding it");
+      this.controlPanelWindow.minimize();
       return;
     }
 
@@ -1623,6 +1753,32 @@ class WindowManager {
     return this.overlaySnapToTaskbar;
   }
 
+  setOverlayRecording(active) {
+    // A native hide can arrive before the mic opens or while it is live.
+    // Allow one repair per recording so we never fight a window manager in a loop.
+    this._canRestoreRecordingOverlay = process.platform === "win32" && active;
+    if (active) this._restoreRecordingOverlay("mic-start");
+  }
+
+  _restoreRecordingOverlay(reason) {
+    if (
+      !this._canRestoreRecordingOverlay ||
+      this.isQuitting ||
+      this.isOverlaySuppressed() ||
+      !this.mainWindow ||
+      this.mainWindow.isDestroyed() ||
+      this.isDictationPanelVisible()
+    ) {
+      return;
+    }
+
+    this._canRestoreRecordingOverlay = false;
+    debugLogger.info("[Overlay] Restoring hidden recording window", { reason });
+    void this.showDictationPanel().catch((error) => {
+      debugLogger.warn("[Overlay] Could not restore recording window", error.message);
+    });
+  }
+
   isDictationPanelVisible() {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
       return false;
@@ -1679,6 +1835,7 @@ class WindowManager {
     });
 
     this.mainWindow.on("show", () => {
+      this._resumeHoverInteractivityProbe();
       this.enforceMainWindowOnTop();
       this._notifyOverlayStateChanged();
       // Notify renderer so it can restart the mic-level AudioContext if it was
@@ -1719,6 +1876,7 @@ class WindowManager {
 
     this.mainWindow.on("minimize", () => {
       debugLogger.debug("[Window] main minimize");
+      setImmediate(() => this._restoreRecordingOverlay("minimize"));
     });
 
     this.mainWindow.on("restore", () => {
@@ -1729,7 +1887,9 @@ class WindowManager {
 
     this.mainWindow.on("hide", () => {
       debugLogger.debug("[Window] main hide");
+      this._pauseHoverInteractivityProbe();
       this._notifyOverlayStateChanged();
+      setImmediate(() => this._restoreRecordingOverlay("hide"));
     });
 
     this.mainWindow.on("moved", () => {
@@ -1805,6 +1965,7 @@ class WindowManager {
       }
       this.dragManager.cleanup();
       this.mainWindow = null;
+      this._canRestoreRecordingOverlay = false;
       this.mainWindowRendererReady = false;
       this.isMainWindowInteractive = false;
       this.isMainWindowOverlaySuspended = false;

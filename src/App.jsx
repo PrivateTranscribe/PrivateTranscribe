@@ -21,6 +21,7 @@ import { useWindowDrag } from "./hooks/useWindowDrag";
 import { useAudioRecording } from "./hooks/useAudioRecording";
 import { useHotkey } from "./hooks/useHotkey";
 import { useMicLevel } from "./hooks/useMicLevel";
+import { useLevelSignal } from "./utils/levelSignal";
 import { useReadAloudLevel } from "./hooks/useReadAloudLevel";
 import { VOICE_BAR_HEIGHTS, voiceBarScale } from "./utils/voiceBars";
 import { ReadAloudPlayer } from "./helpers/readAloudPlayer";
@@ -30,13 +31,17 @@ import { buildQuickLanguageCodes, readSpokenLanguages } from "./utils/spokenLang
 import { DEFAULT_READ_ALOUD_HOTKEY } from "./utils/hotkeys";
 import { readStoredReadAloudSpeed } from "./utils/readAloudSpeed";
 import { getHotkeyListenerNotice } from "./utils/hotkeyListenerNotice";
-import { describeEngineFallback } from "./utils/gpuSetupMessages";
+import { describeEngineFallback, GPU_ENGINE_ON_CPU_NOTICE } from "./utils/gpuSetupMessages";
 import { VOICE_STORAGE_KEY, readStoredVoiceId } from "./models/kokoroVoices";
 
 const OVERLAY_SNOOZE_DURATION_MS = 60 * 60 * 1000;
 // Delay between showing the "overlay hidden" toast and actually hiding, so the
 // user sees where the overlay can be turned back on before it disappears.
 const OVERLAY_HIDE_TOAST_MS = 1800;
+/** On Linux the overlay never has the focus, so no key reaches it (#218). */
+const OVERLAY_TAKES_KEYS = window.electronAPI?.getPlatform?.() !== "linux";
+/** How long the mouse may be off the overlay before its menu closes, on Linux. */
+const MENU_LEAVE_CLOSE_MS = 600;
 const LAST_TRANSCRIPT_KEY = "lastTranscriptText";
 const CONTROL_PANEL_PAGE_KEY = "controlPanelInitialPage";
 const CONTROL_PANEL_SETTINGS_TAB_KEY = "controlPanelInitialSettingsTab";
@@ -390,6 +395,29 @@ const ReadAloudVoiceBars = ({ readLevel, speaking }) => {
 };
 
 /**
+ * The button's bars while dictating. Subscribes to the mic level itself, so
+ * each frame re-renders these five bars and not the overlay around them.
+ */
+const MicVoiceBars = ({ micLevel }) => <VoiceBars level={useLevelSignal(micLevel)} />;
+
+/** The mint ring inside the recording button; it brightens with the voice. */
+const MicRing = ({ micLevel }) => {
+  const level = useLevelSignal(micLevel);
+  return (
+    <div
+      className="absolute inset-0 rounded-full"
+      style={{
+        border: `1.5px solid rgba(112,255,186,${0.25 + level * 0.4})`,
+        // Subtle scale-pulse at baseline; the level adds static lift on top
+        animation: "ring-pulse 2.4s ease-in-out infinite",
+        // Translate ring-pulse scale relative to current halo scale
+        transformOrigin: "center",
+      }}
+    />
+  );
+};
+
+/**
  * MicHalo - the outer ambient glow rendered *around* (not inside) the button.
  *
  * A radial gradient disc that scales and brightens with micLevel, creating a
@@ -397,8 +425,9 @@ const ReadAloudVoiceBars = ({ readLevel, speaking }) => {
  * it never intercepts click/drag events on the button.
  */
 const MicHalo = ({ micLevel }) => {
-  const scale = 1 + micLevel * 0.55;
-  const opacity = 0.08 + micLevel * 0.52;
+  const level = useLevelSignal(micLevel);
+  const scale = 1 + level * 0.55;
+  const opacity = 0.08 + level * 0.52;
 
   return (
     <div
@@ -966,6 +995,12 @@ export default function App() {
   const micLevel = useMicLevel(audioManagerRef, isRecording);
 
   useEffect(() => {
+    if (!isRecording) return;
+    window.electronAPI?.setOverlayRecording?.(true);
+    return () => window.electronAPI?.setOverlayRecording?.(false);
+  }, [isRecording]);
+
+  useEffect(() => {
     setWindowInteractivity(false);
     return () => setWindowInteractivity(false);
   }, [setWindowInteractivity]);
@@ -1021,6 +1056,8 @@ export default function App() {
           description: "The CUDA engine started successfully and is back in use.",
           duration: 5000,
         });
+      } else if (data?.gpuEngineOnCpu) {
+        toast({ ...GPU_ENGINE_ON_CPU_NOTICE, duration: 10000 });
       }
     });
     return () => unsubscribe?.();
@@ -1128,26 +1165,52 @@ export default function App() {
     };
   }, [isCommandMenuOpen, closeContextMenu]);
 
+  // On Linux the overlay never has the focus, so a click in another app gives
+  // it no blur. The menu closes once the mouse has been off the overlay a moment.
+  useEffect(() => {
+    if (!isCommandMenuOpen || OVERLAY_TAKES_KEYS) return;
+    const overlay = document.documentElement;
+    let timer = null;
+    const keepOpen = () => clearTimeout(timer);
+    const closeSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setIsCommandMenuOpen(false);
+        setActiveSubmenu("root");
+      }, MENU_LEAVE_CLOSE_MS);
+    };
+    overlay.addEventListener("mouseleave", closeSoon);
+    overlay.addEventListener("mouseenter", keepOpen);
+    return () => {
+      clearTimeout(timer);
+      overlay.removeEventListener("mouseleave", closeSoon);
+      overlay.removeEventListener("mouseenter", keepOpen);
+    };
+  }, [isCommandMenuOpen]);
+
   useEffect(() => {
     const handleKeyPress = (e) => {
+      // The mic can still be opening before React sees the first recording state.
       if (e.key === "Escape") {
+        if (e.repeat) return;
+        const recorder = audioManagerRef.current?.getState();
+        const listening = isRecording || recorder?.isStartingRecording || recorder?.isRecording;
         if (isCommandMenuOpen) {
           if (activeSubmenu !== "root") {
             setActiveSubmenu("root");
           } else {
             closeContextMenu();
           }
-        } else if (isRecording || isProcessing || isRewriting) {
-          // Cancel the active recording/processing rather than hiding the overlay.
-          // Hiding while recording would leave the audio pipeline running invisibly.
-          if (isRecording) {
-            cancelRecording();
-          } else {
-            cancelProcessing();
-          }
+        } else if (listening && !recorder?.isStoppingRecording) {
+          cancelRecording();
+        } else if (
+          isProcessing ||
+          isRewriting ||
+          recorder?.isStoppingRecording ||
+          recorder?.isProcessing
+        ) {
+          cancelProcessing();
         } else if (!isDragging) {
-          // Don't hide while dragging - releasing Escape mid-drag should just
-          // cancel the escape key, not hide the overlay.
           window.electronAPI?.hideWindow?.();
         }
       }
@@ -1165,6 +1228,7 @@ export default function App() {
     activeSubmenu,
     closeContextMenu,
     handlePasteLastTranscript,
+    audioManagerRef,
     isRecording,
     isProcessing,
     isRewriting,
@@ -1670,7 +1734,7 @@ export default function App() {
                   }}
                 >
                   {micState === "recording" ? (
-                    <VoiceBars level={micLevel} />
+                    <MicVoiceBars micLevel={micLevel} />
                   ) : micState === "processing" ? (
                     <VoiceWaveIndicator isListening={true} />
                   ) : readAloudBarsShown ? (
@@ -1683,18 +1747,7 @@ export default function App() {
                   )}
                 </div>
 
-                {micState === "recording" && (
-                  <div
-                    className="absolute inset-0 rounded-full"
-                    style={{
-                      border: `1.5px solid rgba(112,255,186,${0.25 + micLevel * 0.4})`,
-                      // Subtle scale-pulse at baseline; micLevel adds static lift on top
-                      animation: "ring-pulse 2.4s ease-in-out infinite",
-                      // Translate ring-pulse scale relative to current halo scale
-                      transformOrigin: "center",
-                    }}
-                  />
-                )}
+                {micState === "recording" && <MicRing micLevel={micLevel} />}
 
                 {micState === "processing" && (
                   <div className="absolute inset-0 rounded-full border border-primary/15" />
@@ -1983,7 +2036,7 @@ export default function App() {
                 <MenuRow
                   icon={Clipboard}
                   label="Paste last transcript"
-                  hint="alt + shift + z"
+                  hint={OVERLAY_TAKES_KEYS ? "alt + shift + z" : undefined}
                   disabled={!lastTranscript}
                   onClick={() => void handlePasteLastTranscript()}
                 />

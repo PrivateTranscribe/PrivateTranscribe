@@ -20,6 +20,32 @@ const MIN_VALID_MODEL_BYTES = 1_000_000;
 const MIN_EXPECTED_MODEL_RATIO = 0.9;
 const MAX_SPEAKER_LABELS_ERROR_CHARS = 240;
 
+// removeRepetitions runs on every Whisper dictation and these 71 patterns never
+// change, so they are built once, longest phrase first. Only String.replace
+// uses them, which starts a global regex from the beginning on every call.
+const wordRunPattern = (words, repeat) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])((?:\\S+\\s+){${words - 1}}\\S+)(?:\\s+\\1)${repeat}(?![\\p{L}\\p{N}])`,
+    "giu"
+  );
+// A passage of 50 down to 8 words written twice or more in a row.
+const DUPLICATE_PASSAGE_PATTERNS = Array.from({ length: 43 }, (_, i) =>
+  wordRunPattern(50 - i, "+")
+);
+// A phrase of 30 down to 3 words written three times or more in a row. Both
+// ends sit on word edges, so "it" never repeats into "items".
+const REPEATED_PHRASE_PATTERNS = Array.from({ length: 28 }, (_, i) =>
+  wordRunPattern(30 - i, "{2,}")
+);
+
+// A run of digits can be the entire value of a code. Protect it in every
+// pass, including the phrase pass that sees nine zeros as three triples.
+const DIGIT =
+  /^(?:\p{Nd}+|zero|one|two|three|four|five|six|seven|eight|nine|nul|en|én|et|ét|to|tre|fire|fem|seks|syv|otte|ni)[.!?,;:…]*$/iu;
+function collapseRepeat(match, phrase) {
+  return phrase.split(/\s+/u).every((word) => DIGIT.test(word)) ? match : phrase;
+}
+
 /**
  * The reason the Transcribe page gives when speaker labels failed. One line:
  * some errors carry a tool's whole output after the first.
@@ -234,6 +260,10 @@ class WhisperManager {
   }
 
   async startServer(modelName) {
+    // The renderer calls this when a recording starts. Start the speech
+    // detector that dictation's audio will go through, so it is ready when
+    // the key is released.
+    this.prewarmSpeechDetector();
     if (!this.serverManager.isAvailable()) {
       return { success: false, reason: "whisper-server binary not found" };
     }
@@ -257,9 +287,19 @@ class WhisperManager {
     }
   }
 
+  prewarmSpeechDetector() {
+    try {
+      require("./dictationSpeechRunner").prewarmDictationSpeech();
+    } catch (error) {
+      // Only an early start: the dictation forks its own detector as before.
+      debugLogger.debug("Speech detector pre-start failed", { error: error.message });
+    }
+  }
+
   async stopServer() {
     // Callers stop it to quit or install an update, so a start in progress
     // must not launch a server after this.
+    require("./dictationSpeechRunner").disposeSpareDictationSpeech();
     await this.serverManager.stop({ cancelStartup: true });
     this.currentServerModel = null;
   }
@@ -452,6 +492,7 @@ class WhisperManager {
         diarize: options.diarize === true,
         vad: options.vad === true,
         longSessionChunk: options.longSessionChunk === true,
+        longSessionFinalChunk: options.longSessionFinalChunk === true,
         trimTrailingSilence: options.trimTrailingSilence === true,
         onProgress: options.onProgress,
         signal: options.signal,
@@ -489,6 +530,8 @@ class WhisperManager {
       serverPid: this.serverManager.process?.pid || null,
     });
     const modelPath = this.getModelPath(model);
+    // How long each stage took, for the dictation timing log. Durations only.
+    const stageTimings = {};
 
     // Start server if not running, was auto-stopped due to idleness, if model
     // changed, or if a settings change waits for its restart. start() itself
@@ -516,11 +559,13 @@ class WhisperManager {
       });
       // A dictation that would restart the server under a running file is
       // refused there (code WHISPER_BUSY_WITH_FILE); a file run never is.
+      const serverStartedAt = performance.now();
       await this.serverManager.start(modelPath, {
         printRealtime: requestOptions.fileMode === true && requestOptions.speakerDetection === true,
         fileMode: requestOptions.fileMode === true,
       });
       this.currentServerModel = model;
+      stageTimings.serverStartMs = Math.round(performance.now() - serverStartedAt);
     }
 
     // Convert audioBlob to Buffer if needed
@@ -557,6 +602,7 @@ class WhisperManager {
       initialPrompt,
       inputFileName,
       ...requestOptions,
+      stageTimings,
     });
     const elapsed = Date.now() - startTime;
 
@@ -612,6 +658,10 @@ class WhisperManager {
       ...transcript,
       computeMode,
       inferenceDurationMs,
+      stageTimings,
+      ...(Number.isFinite(result?.detectedSpeechSeconds)
+        ? { detectedSpeechSeconds: result.detectedSpeechSeconds }
+        : {}),
       ...(detectedLanguage ? { detectedLanguage } : {}),
       ...(languageDetection ? { languageDetection } : {}),
     };
@@ -789,7 +839,10 @@ class WhisperManager {
     // Whisper-on-silence artifact (for example, "Yeah. Yeah. Yeah..."). Drop
     // the whole tail rather than preserving one invented word.
     cleaned = cleaned
-      .replace(/(?:^|\s)([\p{L}\p{N}'’]+)(?:[.!?,;:…]+)?(?:\s+\1(?:[.!?,;:…]+)?){4,}\s*$/iu, "")
+      .replace(
+        /(?:^|\s)([\p{L}\p{N}'’]+)(?:[.!?,;:…]+)?(?:\s+\1(?:[.!?,;:…]+)?){4,}\s*$/iu,
+        (match, word) => (DIGIT.test(word) ? match : "")
+      )
       .trim();
 
     // 1) Collapse long repeated phrases (3–30 word n-grams repeated 3+ times)
@@ -797,27 +850,16 @@ class WhisperManager {
     // Whisper can also emit a whole sentence or passage twice around long-form
     // decode boundaries. Collapse exact adjacent duplicates only when the phrase
     // is long enough that an intentional repeat is unlikely.
-    for (let n = 50; n >= 8; n--) {
-      const duplicatePassagePattern = new RegExp(
-        `(?<![\\p{L}\\p{N}])((?:\\S+\\s+){${n - 1}}\\S+)(?:\\s+\\1)+(?![\\p{L}\\p{N}])`,
-        "giu"
-      );
-      cleaned = cleaned.replace(duplicatePassagePattern, "$1");
+    for (const duplicatePassagePattern of DUPLICATE_PASSAGE_PATTERNS) {
+      cleaned = cleaned.replace(duplicatePassagePattern, collapseRepeat);
     }
 
-    for (let n = 30; n >= 3; n--) {
-      // Build a regex that matches an n-word phrase repeated 3+ times in a row.
-      // The phrase is captured, then required to repeat (with whitespace) 2+ more times.
-      // Both ends sit on word edges, so "it" never repeats into "items".
-      const phrasePattern = new RegExp(
-        `(?<![\\p{L}\\p{N}])((?:\\S+\\s+){${n - 1}}\\S+)(?:\\s+\\1){2,}(?![\\p{L}\\p{N}])`,
-        "giu"
-      );
-      cleaned = cleaned.replace(phrasePattern, "$1");
+    for (const phrasePattern of REPEATED_PHRASE_PATTERNS) {
+      cleaned = cleaned.replace(phrasePattern, collapseRepeat);
     }
 
     // 2) Collapse single-word stutters (5+ consecutive identical words)
-    cleaned = cleaned.replace(/\b(\w+)(?:\s+\1){4,}\b/gi, "$1");
+    cleaned = cleaned.replace(/\b(\w+)(?:\s+\1){4,}\b/gi, collapseRepeat);
 
     // 3) Re-normalize whitespace after replacements
     cleaned = normalizeTranscriptText(cleaned);

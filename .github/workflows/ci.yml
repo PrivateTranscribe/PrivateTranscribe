@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -66,7 +66,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -76,3 +76,124 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+  # Linux is not released, but a Linux build has to start. Packaging rules once
+  # left the SQLite module and llama-server's libraries out of the Linux package
+  # and nothing noticed. This installs the deb the way a user would (its
+  # post-install step adds the AppArmor profile Ubuntu 24.04 needs before the
+  # Chromium sandbox may start) and starts the installed app.
+  linux-package:
+    name: Linux package starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci
+
+      - name: Prepare bundled resources
+        run: npm run prepare:resources
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build renderer
+        run: npm run build:renderer
+
+      # The package carries the apt repository's public key (#197). CI signs
+      # with a throwaway key made here, never the release key, and puts its
+      # public half where the package build looks for the real one.
+      - name: Make a throwaway apt signing key
+        run: |
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-gen-key "PrivateTranscribe CI apt test" ed25519 sign 1d
+          KEY_ID=$(gpg --list-keys --with-colons "PrivateTranscribe CI apt test" | awk -F: '/^fpr:/ { print $10; exit }')
+          gpg --armor --export "$KEY_ID" > resources/linux/privatetranscribe-archive-keyring.asc
+          echo "APT_SIGNING_KEY_ID=$KEY_ID" >> "$GITHUB_ENV"
+
+      - name: Package the deb
+        run: npx electron-builder --linux deb --publish never
+
+      - name: Install the deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./dist/*.deb
+
+      - name: Check native libraries load
+        run: node scripts/check-linux-package.js /opt/PrivateTranscribe
+
+      - name: Start the installed app
+        env:
+          PT_E2E_EXECUTABLE: /opt/PrivateTranscribe/privatetranscribe
+          PT_E2E_SKIP_BUILD: "1"
+        run: xvfb-run -a npx playwright test tests/e2e/app-launch.spec.ts
+
+      - name: Update through the apt repository
+        run: |
+          sudo apt-get install -y apt-utils
+          bash scripts/test-apt-repo.sh dist/*.deb
+
+  # The e2e suite on Linux, under Xvfb, so a change that breaks the app there
+  # shows up. Linux is not released, so this is not a required check. It runs
+  # the specs that pass on a clean runner today: the runner has no models, no
+  # keyring and no sound server. tests/e2e/linux-ci-excluded.ts lists the
+  # specs it leaves out and why (#185).
+  linux-e2e:
+    name: E2E tests on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci
+
+      - name: Prepare bundled resources
+        run: npm run prepare:resources
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # xclip owns the primary selection in readaloud-linux-selection.spec.ts.
+      - name: Install Xvfb and xclip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xclip
+
+      - name: E2E tests
+        env:
+          PT_E2E_LINUX_CI: "1"
+        run: xvfb-run -a npm run test:e2e
+
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-e2e-report
+          path: |
+            playwright-report
+            test-results/e2e
+          retention-days: 7

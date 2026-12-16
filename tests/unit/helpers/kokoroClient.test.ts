@@ -149,6 +149,106 @@ describe("KokoroClient queue", () => {
     await expect(lookahead).resolves.toBe("lookahead-audio");
   });
 
+  it("runs the newest interactive synth on a channel before older ones it supersedes", async () => {
+    vi.useFakeTimers();
+    const { client } = await loadClient();
+    const options = { channel: "readaloud", epoch: 1 };
+
+    // Four fast skips: the first is in the engine, three wait behind it.
+    const jobs = ["one", "two", "three", "four"].map((text) => client.synthesize(text, options));
+    // Another channel's waiting sentence is not superseded by these.
+    const converse = client.synthesize("reply", { channel: "converse", epoch: 1 });
+    const child = children[0];
+
+    child.reply("one-audio");
+    await jobs[0];
+    child.reply("four-audio");
+    await jobs[3];
+    child.reply("reply-audio");
+    await converse;
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "four", "reply"]);
+
+    // The skipped-over sentences still get their audio, as lookahead.
+    await vi.advanceTimersByTimeAsync(400);
+    child.reply("two-audio");
+    await expect(jobs[1]).resolves.toBe("two-audio");
+    // Each passed-over synth holds after the engine goes idle.
+    await vi.advanceTimersByTimeAsync(400);
+    child.reply("three-audio");
+    await expect(jobs[2]).resolves.toBe("three-audio");
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "four", "reply", "two", "three"]);
+  });
+
+  it("promotes a passed-over synth when it is asked for again, without a second synthesis", async () => {
+    vi.useFakeTimers();
+    const { client } = await loadClient();
+    const options = { channel: "readaloud", epoch: 1 };
+
+    // Forward three times while "one" is in the engine, then Back to "two".
+    const one = client.synthesize("one", options);
+    const two = client.synthesize("two", options);
+    const three = client.synthesize("three", options);
+    const four = client.synthesize("four", options);
+    const back = client.synthesize("two", options);
+    expect(back).toBe(two);
+
+    const child = children[0];
+    child.reply("one-audio");
+    await one;
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "two"]);
+    child.reply("two-audio");
+    await expect(back).resolves.toBe("two-audio");
+
+    for (const [text, job] of [
+      ["three", three],
+      ["four", four],
+    ] as const) {
+      await vi.advanceTimersByTimeAsync(400);
+      expect(child.posted[child.posted.length - 1].args.text).toBe(text);
+      child.reply(`${text}-audio`);
+      await job;
+    }
+    await vi.advanceTimersByTimeAsync(400);
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "two", "three", "four"]);
+  });
+
+  it("joins a request for the synth already running", async () => {
+    const { client } = await loadClient();
+    const options = { channel: "readaloud", epoch: 1, voice: "bm_lewis", speed: 1 };
+    const first = client.synthesize("one", options);
+    expect(client.synthesize("one", { ...options, priority: "prefetch" })).toBe(first);
+    // A different voice is different audio.
+    client.synthesize("one", { ...options, voice: "af_heart" }).catch(() => {});
+    children[0].reply("one-audio");
+    await first;
+    expect(children[0].posted.map((m) => m.args.options.voice)).toEqual(["bm_lewis", "af_heart"]);
+  });
+
+  it("runs the awaited sentence's lookahead before synths a burst of skips passed over", async () => {
+    vi.useFakeTimers();
+    const { client } = await loadClient();
+    const options = { channel: "readaloud", epoch: 1 };
+
+    const one = client.synthesize("one", options);
+    const two = client.synthesize("two", options);
+    const three = client.synthesize("three", options);
+    const child = children[0];
+    child.reply("one-audio");
+    await one;
+    // "three" plays; its own lookahead is queued after the passed-over "two".
+    const lookahead = client.synthesize("four", { ...options, priority: "prefetch" });
+    child.reply("three-audio");
+    await three;
+
+    await vi.advanceTimersByTimeAsync(400);
+    child.reply("four-audio");
+    await expect(lookahead).resolves.toBe("four-audio");
+    await vi.advanceTimersByTimeAsync(400);
+    child.reply("two-audio");
+    await expect(two).resolves.toBe("two-audio");
+    expect(child.posted.map((m) => m.args.text)).toEqual(["one", "three", "four", "two"]);
+  });
+
   it("holds a prefetch synth for the hold window before it may start", async () => {
     vi.useFakeTimers();
     const { client, PREFETCH_HOLD_MS } = await loadClient();

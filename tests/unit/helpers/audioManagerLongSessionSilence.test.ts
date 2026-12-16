@@ -255,6 +255,16 @@ describe("AudioManager long-session chunk options", () => {
 });
 
 describe("AudioManager long-session non-speech segments", () => {
+  it("uses the current chunk's own speech evidence", () => {
+    const manager: any = new AudioManager();
+    const read = (durationMs: number, detectedSpeechSeconds: number) =>
+      manager.readLongSessionChunkText(
+        { durationMs },
+        { result: { text: "Tak.", detectedSpeechSeconds } }
+      );
+    expect(read(60000, 0.5)).toBe("Tak.");
+    expect(read(3800, 0)).toBe("");
+  });
   const runSession = async (texts: string[], durationsMs: number[]) => {
     (globalThis as any).localStorage = localStorageMock;
     localStorageMock.clear();

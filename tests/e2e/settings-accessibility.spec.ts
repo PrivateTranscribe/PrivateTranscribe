@@ -87,9 +87,13 @@ test("settings switches expose their existing labels, descriptions and keyboard 
     controlPanel.getByRole("button", { name: "Copy to clipboard", exact: true })
   ).toBeVisible();
   await controlPanel.locator("summary").filter({ hasText: "More settings" }).click();
-  await expect(
-    controlPanel.getByRole("button", { name: "Mute my voice call while dictating", exact: true })
-  ).toBeVisible();
+  // Muting a voice call works through Windows' per-app audio only.
+  const voiceCallMute = controlPanel.getByRole("button", {
+    name: "Mute my voice call while dictating",
+    exact: true,
+  });
+  if (process.platform === "win32") await expect(voiceCallMute).toBeVisible();
+  else await expect(voiceCallMute).toHaveCount(0);
   await controlPanel.getByRole("button", { name: "Dictionary", exact: true }).click();
   await controlPanel.locator("summary").filter({ hasText: "Dictionary settings" }).click();
   await expect(

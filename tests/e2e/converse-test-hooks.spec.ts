@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { expect, test } from "./fixtures/electron-app";
 
 /**
@@ -39,7 +41,8 @@ test.describe("converse test hooks in a normal run", () => {
 
     const withSettings = await attempt(overlayWindow, "converseStart", {
       mock: true,
-      settingsFile: "C:\\Users\\Public\\pt-e2e-settings.json",
+      // Any absolute path; mock mode never reads it.
+      settingsFile: path.join(os.tmpdir(), "pt-e2e-settings.json"),
     });
     expect(withSettings.ok).toBe(false);
     expect((withSettings as any).message).toContain("only accepted in a test run");
@@ -72,7 +75,8 @@ test.describe("converse test hooks in a test run", () => {
 
     const started = await attempt(overlayWindow, "converseStart", {
       mock: true,
-      settingsFile: "C:\\Users\\Public\\pt-e2e-settings.json",
+      // Any absolute path; mock mode never reads it.
+      settingsFile: path.join(os.tmpdir(), "pt-e2e-settings.json"),
     });
     expect(started.ok, (started as any).message).toBe(true);
 

@@ -1,8 +1,11 @@
 const { clipboard, ClipboardItem, app } = require("electron");
 const { spawn, spawnSync } = require("child_process");
+const { performance } = require("perf_hooks");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
+const GnomeWaylandPaste = require("./gnomeWaylandPaste");
+const X11Paste = require("./x11Paste");
 const { WindowsPasteDiagnostics, STAGES } = require("./windowsPasteDiagnostics");
 const path = require("path");
 const {
@@ -39,9 +42,20 @@ const getLinuxSessionInfo = () => {
 // Each platform has different timing requirements based on their paste mechanism
 const PASTE_DELAYS = {
   darwin: 50, // macOS: AppleScript keystroke is async, needs time for clipboard to settle
-  win32_fastpaste: 30, // Windows native helper: give clipboard time to sync
+  // Windows native helper: none. The clipboard write has finished when its
+  // promise resolves, and the helper takes tens of ms to start before it
+  // sends Ctrl+V, so a wait here only delayed every paste.
+  win32_fastpaste: 0,
   linux: 50, // Linux: Allow time for focus to return to target window on X11
 };
+
+// Ctrl+V never lands sooner than this after the clipboard write resolved.
+// Clipboard history, clipboard managers and remote-desktop or VM clipboard sync
+// open the clipboard right after a write, and a target that cannot open it
+// pastes nothing or the previous text. The helper's own start usually covers
+// it, so the helper is passed only what is left, and waits that remainder
+// plus, at most 100 ms, for no other window to hold the clipboard open.
+const WINDOWS_CLIPBOARD_FLOOR_MS = 30;
 
 // Platform-specific clipboard restoration delays (ms after paste completes)
 // Ensures paste is fully processed before restoring original clipboard content
@@ -50,10 +64,47 @@ const RESTORE_DELAYS = {
   win32_fastpaste: 80, // Windows native helper: allow time for paste processing
   win32_terminal: 250, // Terminal hosts process bracketed paste asynchronously
   linux: 200, // Linux: X11 event queue processing takes longer
+  // GNOME Wayland portal paste. On Ubuntu 26.04 a Firefox still loading got
+  // the restored old text in about one run in six at 200 ms; its text landed up
+  // to 180 ms after the key press over 32 runs, and 1,000 ms got every paste
+  // right. The restore skips any selection the user changed meanwhile, so a
+  // long wait is safe.
+  linux_gnome_wayland: 1000,
+  // X11's Shift+Insert paste waits as long, with the same skip-if-changed.
+  linux_x11: 1000,
 };
 
 // Legacy constant for backward compatibility (used by macOS)
 const PASTE_DELAY_MS = PASTE_DELAYS.darwin;
+
+/** Durations between paste stage marks, in ms; null where a stage did not run. */
+function summarizePasteMarks(marks) {
+  const span = (from, to) =>
+    Number.isFinite(marks[from]) && Number.isFinite(marks[to])
+      ? Math.round(marks[to] - marks[from])
+      : null;
+  return {
+    snapshotMs: span("started", "snapshotted"),
+    clipboardWriteMs: span("snapshotted", "written"),
+    waitBeforeHelperMs: span("written", "helperStarted"),
+    helperToCtrlVMs: span("helperStarted", "ctrlVSent"),
+    helperExitMs: span("helperStarted", "helperExited"),
+    restoreWaitMs: span("helperExited", "done"),
+    // Inside the helper, from its own stage lines: process start, the target
+    // window's class and process name, the text it compares against (stdin,
+    // or the clipboard on an old helper), and the read of the target field
+    // before Ctrl+V.
+    helperStartMs: span("helperStarted", "helper:started"),
+    helperWindowMs: span("helper:started", "helper:clipboard"),
+    helperTextMs: span("helper:clipboard", "helper:accessibility"),
+    helperFieldReadMs: span("helper:accessibility", "helper:gate"),
+    // The floor after the clipboard write, then the wait for no other window
+    // to hold the clipboard open.
+    helperGateMs: span("helper:gate", "helper:input"),
+    ctrlVAtMs: span("started", "ctrlVSent"),
+    totalMs: span("started", "done"),
+  };
+}
 
 class ClipboardManager {
   constructor() {
@@ -147,6 +198,45 @@ class ClipboardManager {
     return snapshotClipboard(clipboard);
   }
 
+  /** The GNOME Wayland paste, or null on any other desktop. */
+  getGnomeWaylandPaste() {
+    if (process.platform !== "linux" || !GnomeWaylandPaste.isGnomeWaylandSession(process.env)) {
+      return null;
+    }
+    if (!this.gnomeWaylandPaste) {
+      this.gnomeWaylandPaste = new GnomeWaylandPaste({
+        stateFile: path.join(app.getPath("userData"), GnomeWaylandPaste.STATE_FILE),
+        clipboard,
+        restoreDelayMs: RESTORE_DELAYS.linux_gnome_wayland,
+        restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        // The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js).
+        isXWayland: () =>
+          app.commandLine.getSwitchValue("ozone-platform") === "x11" ||
+          app.commandLine.getSwitchValue("ozone-platform-hint") === "x11",
+        // The launcher picks XWayland only when GNOME runs it (DISPLAY set).
+        hasXServer: () => Boolean(process.env.DISPLAY),
+        logger: debugLogger,
+      });
+    }
+    return this.gnomeWaylandPaste;
+  }
+
+  /** The X11 paste, or null off an X11 session or without xdotool. */
+  getX11Paste() {
+    if (process.platform !== "linux" || !X11Paste.isX11Session(process.env)) return null;
+    // Without xdotool the old routing names the tool to install.
+    if (!this.commandExists("xdotool")) return null;
+    if (!this.x11Paste) {
+      this.x11Paste = new X11Paste({
+        clipboard,
+        restoreDelayMs: RESTORE_DELAYS.linux_x11,
+        restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
+        logger: debugLogger,
+      });
+    }
+    return this.x11Paste;
+  }
+
   _restoreClipboard(snapshot) {
     return restoreClipboard(clipboard, ClipboardItem, snapshot);
   }
@@ -173,17 +263,34 @@ class ClipboardManager {
     const sendEnter = options?.sendEnter === true;
     let method = "unknown";
     let deliveryResult = null;
+    // Stage boundaries for the dictation timing log, on performance.now().
+    const marks = { started: performance.now() };
+    const gnomePaste = platform === "linux" ? this.getGnomeWaylandPaste() : null;
+    const x11Paste = platform === "linux" && !gnomePaste ? this.getX11Paste() : null;
+    // The pastes that put the text in both selections and restore both later.
+    const selectionPaste = gnomePaste || x11Paste;
+    let selectionPasteCalled = false;
 
     try {
+      // The previous paste's restore must not run between the snapshot and
+      // this paste, or the old text would land after the new one.
+      if (selectionPaste) await selectionPaste.beforePaste();
+
       // Save original clipboard content first
       const originalClipboard = await this._snapshotClipboard();
+      marks.snapshotted = performance.now();
       this.safeLog(`💾 Saved original clipboard content`, {
         textLength: originalClipboard.text.length,
         formats: Object.keys(originalClipboard.formats),
       });
 
+      // On X11 Chromium copies every clipboard write into the primary
+      // selection too, so the primary is read before the write.
+      const primaryBefore = selectionPaste ? await selectionPaste.readPrimary() : null;
+
       // Copy text to clipboard first - this always works
       await clipboard.writeText(text);
+      marks.written = performance.now();
       this.safeLog(`📋 Text copied to clipboard (${text.length} chars)`);
 
       if (platform === "darwin") {
@@ -204,17 +311,34 @@ class ClipboardManager {
         deliveryResult = { delivered: true, method, enterSent: false };
       } else if (platform === "win32") {
         method = "windows-fast-paste";
-        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter });
+        deliveryResult = await this.pasteWindows(originalClipboard, { sendEnter, marks, text });
         // The Windows fallback deliberately leaves the text written above in
         // place. Tell the renderer so it does not reopen/rewrite the clipboard
         // while the target may still be consuming the dispatched Ctrl+V.
         if (deliveryResult?.fallback === "clipboard") {
           deliveryResult.clipboardPreserved = true;
         }
+      } else if (gnomePaste) {
+        // xdotool reports success on GNOME Wayland while nothing arrives, so
+        // GNOME's own portal is the only way in.
+        method = "gnome-remote-desktop";
+        selectionPasteCalled = true;
+        deliveryResult = await gnomePaste.paste(text, originalClipboard, primaryBefore);
+      } else if (x11Paste) {
+        method = "xdotool-shift-insert";
+        selectionPasteCalled = true;
+        deliveryResult = await x11Paste.paste(text, originalClipboard, primaryBefore);
       } else {
         method = "linux-tools";
         await this.pasteLinux(originalClipboard);
         deliveryResult = { delivered: true, method, enterSent: false };
+      }
+
+      marks.done = performance.now();
+      if (deliveryResult) {
+        deliveryResult.timings = summarizePasteMarks(marks);
+        // Durations only, never the text.
+        debugLogger.debug("Paste stages", deliveryResult.timings, "paste");
       }
 
       // Log successful paste operation timing
@@ -228,6 +352,8 @@ class ClipboardManager {
       });
       return deliveryResult || { delivered: true, method, enterSent: false };
     } catch (error) {
+      // The paste beforePaste prepared for never came.
+      if (selectionPaste && !selectionPasteCalled) selectionPaste.resumeHeld();
       this.safeLog("❌ Paste operation failed", {
         platform,
         method,
@@ -344,7 +470,21 @@ class ClipboardManager {
   async pasteWithFastPaste(fastPastePath, originalClipboard, options = {}) {
     return new Promise((resolve, reject) => {
       const pasteDelay = PASTE_DELAYS.win32_fastpaste;
-      const helperArgs = options?.sendEnter === true ? ["--send-enter"] : [];
+      // The helper compares the target against the text it is given on stdin
+      // rather than reading the clipboard back, which saves it a clipboard
+      // open and a Windows Forms load before Ctrl+V. The clipboard still holds
+      // the same text, written above, because Ctrl+V pastes from it.
+      const textForHelper = typeof options?.text === "string" ? options.text : null;
+      const helperArgs = [
+        ...(textForHelper !== null ? ["--text-stdin"] : []),
+        ...(options?.sendEnter === true ? ["--send-enter"] : []),
+      ];
+      const floorLeftMs = () => {
+        const written = options?.marks?.written;
+        if (!Number.isFinite(written)) return WINDOWS_CLIPBOARD_FLOOR_MS;
+        const left = WINDOWS_CLIPBOARD_FLOOR_MS - (performance.now() - written);
+        return Math.max(0, Math.min(WINDOWS_CLIPBOARD_FLOOR_MS, Math.ceil(left)));
+      };
 
       setTimeout(() => {
         let hasTimedOut = false;
@@ -386,12 +526,31 @@ class ClipboardManager {
         this.safeLog(`⚡ Fast paste starting (delay: ${pasteDelay}ms)`, { helperArgs });
 
         let pasteProcess;
+        const marks = options?.marks || {};
+        marks.helperStarted = performance.now();
         try {
-          pasteProcess = this._spawnFastPaste(fastPastePath, helperArgs);
+          pasteProcess = this._spawnFastPaste(fastPastePath, [
+            ...helperArgs,
+            "--min-delay-ms",
+            String(floorLeftMs()),
+          ]);
         } catch (error) {
           record("start-error");
           reject(new Error(`Fast paste helper could not start: ${error.message}`));
           return;
+        }
+
+        if (pasteProcess.stdin) {
+          // A helper that exits before reading (no foreground window) closes
+          // the pipe; an unhandled EPIPE here would take down the main process.
+          pasteProcess.stdin.on("error", () => {});
+          try {
+            pasteProcess.stdin.end(
+              textForHelper !== null ? Buffer.from(textForHelper, "utf8") : undefined
+            );
+          } catch (_) {
+            // Same: the helper is already gone, and its exit is handled below.
+          }
         }
 
         pasteProcess.stdout?.on("data", (data) => {
@@ -406,13 +565,20 @@ class ClipboardManager {
           stageBuffer = lines.pop();
           for (const line of lines) {
             const candidate = line.replace(/^PT_PASTE_STAGE /, "");
-            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) stage = candidate;
+            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) {
+              stage = candidate;
+              const stageMark = `helper:${candidate}`;
+              if (!marks[stageMark]) marks[stageMark] = performance.now();
+            }
+            if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
+              marks.ctrlVSent = performance.now();
           }
         });
 
         pasteProcess.on("close", (code) => {
           if (hasTimedOut) return;
           clearTimeout(timeoutId);
+          marks.helperExited = performance.now();
 
           const elapsed = Date.now() - startTime;
 
@@ -715,7 +881,7 @@ class ClipboardManager {
             clearTimeout(timeoutId);
 
             if (code === 0) {
-              debugLogger.debug("Paste successful", { cmd: tool.cmd }, "clipboard");
+              debugLogger.debug("Paste keys sent", { cmd: tool.cmd }, "clipboard");
               // Restore original clipboard after successful paste
               // Delay allows time for X11 to process paste event before clipboard is overwritten
               setTimeout(() => this._restoreClipboard(originalClipboard), RESTORE_DELAYS.linux);
@@ -762,8 +928,9 @@ class ClipboardManager {
     for (const tool of available) {
       try {
         await pasteWith(tool);
-        this.safeLog(`✅ Paste successful using ${tool.cmd}`);
-        debugLogger.info("Paste successful", { tool: tool.cmd }, "clipboard");
+        // Exit 0 means the keys went out, not that the target pasted.
+        this.safeLog(`✅ Paste keys sent using ${tool.cmd}`);
+        debugLogger.info("Paste keys sent", { tool: tool.cmd }, "clipboard");
         return; // Success!
       } catch (error) {
         const failureInfo = {
@@ -780,40 +947,9 @@ class ClipboardManager {
 
     debugLogger.error("All paste tools failed", { failedAttempts }, "clipboard");
 
-    // Fallback for terminals: use xdotool type to directly input text
-    // This bypasses clipboard paste entirely and is more reliable for terminal emulators
-    // that may have issues with Ctrl+Shift+V keystroke simulation
-    if (inTerminal && xdotoolExists && !isWayland) {
-      const textToType = await clipboard.readText(); // Read what we put in clipboard
-      debugLogger.debug(
-        "Trying xdotool type fallback for terminal",
-        {
-          textLength: textToType.length,
-          targetWindowId,
-        },
-        "clipboard"
-      );
-      this.safeLog("🔄 Trying xdotool type fallback for terminal...");
-      const typeArgs = targetWindowId
-        ? ["windowactivate", "--sync", targetWindowId, "type", "--clearmodifiers", "--", textToType]
-        : ["type", "--clearmodifiers", "--", textToType];
-
-      try {
-        await pasteWith({ cmd: "xdotool", args: typeArgs });
-        this.safeLog("✅ Paste successful using xdotool type fallback");
-        debugLogger.info("Terminal paste successful via xdotool type", {}, "clipboard");
-        return;
-      } catch (error) {
-        const fallbackFailure = {
-          tool: "xdotool type",
-          args: typeArgs,
-          error: error?.message || String(error),
-        };
-        failedAttempts.push(fallbackFailure);
-        this.safeLog(`⚠️ xdotool type fallback failed:`, error?.message || error);
-        debugLogger.warn("xdotool type fallback failed", fallbackFailure, "clipboard");
-      }
-    }
+    // No `xdotool type` fallback: it typed each newline as Enter, so a
+    // multi-line dictation ran line by line at a shell prompt. X11 with
+    // xdotool takes the Shift+Insert paste (x11Paste.js) and never gets here.
 
     // All tools failed - create specific error for renderer to handle
     const failureSummary =
@@ -1056,6 +1192,20 @@ Would you like to open System Settings now?`;
         available: true,
         method: "powershell",
         requiresPermission: false,
+        tools: [],
+      };
+    }
+
+    // GNOME Wayland pastes through GNOME's portal, after the user allows it.
+    const gnomePaste = this.getGnomeWaylandPaste();
+    if (gnomePaste) {
+      return {
+        platform: "linux",
+        available: true,
+        method: "gnome-remote-desktop",
+        requiresPermission: true,
+        gnomePaste: gnomePaste.getState(),
+        isWayland: true,
         tools: [],
       };
     }

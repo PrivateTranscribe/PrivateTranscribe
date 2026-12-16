@@ -131,7 +131,8 @@ describe("AudioManager long dictation started after a cancelled one", () => {
     const tailSegment = MockMediaRecorder.instances[MockMediaRecorder.instances.length - 1];
     manager.stopRecording();
     const stopped = recorder.onstop?.();
-    await vi.advanceTimersByTimeAsync(250);
+    // No final data events here, so the 250 ms cap, then the long session's 250 ms.
+    await vi.advanceTimersByTimeAsync(500);
     tailSegment.ondataavailable?.({ data: text("tail") });
     await tailSegment.onstop?.();
     return stopped;

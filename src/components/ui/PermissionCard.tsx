@@ -11,6 +11,13 @@ interface PermissionCardProps {
   onRequest: () => void;
   buttonText?: string;
   onOpenSettings?: () => void;
+  /**
+   * A muted state beside the title while not granted, e.g. "Allowed" when the
+   * user said yes but no microphone opened.
+   */
+  pendingLabel?: string;
+  /** Lets an e2e test find this card when another card on the page has the same button. */
+  testId?: string;
 }
 
 export default function PermissionCard({
@@ -21,9 +28,12 @@ export default function PermissionCard({
   onRequest,
   buttonText = "Grant Access",
   onOpenSettings,
+  pendingLabel,
+  testId,
 }: PermissionCardProps) {
   return (
     <div
+      data-testid={testId}
       className={cn(
         "group relative rounded-lg p-2.5 transition-all duration-150",
         "border",
@@ -54,6 +64,11 @@ export default function PermissionCard({
             {granted && (
               <SectionLabel as="span" className="text-success/70">
                 Granted
+              </SectionLabel>
+            )}
+            {!granted && pendingLabel && (
+              <SectionLabel as="span" className="text-muted-foreground">
+                {pendingLabel}
               </SectionLabel>
             )}
           </div>

@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 
 // Fixed transparent container — the overlay window is always this size.
@@ -15,9 +16,24 @@ const BUTTON_HALF = 22; // half of the 44px overlay button
 const TASKBAR_SNAP_GAP = 4; // visible gap between the overlay button and taskbar/work-area edge
 const TASKBAR_SNAP_OFFSET = BUTTON_HALF + TASKBAR_SNAP_GAP; // button-center distance from that edge
 
-// Helper to get icon path for Windows
-function getWindowIcon() {
-  if (process.platform !== "win32") {
+/**
+ * The window icon on Linux. A desktop that knows the installed app takes the icon
+ * from its launcher. The AppImage installs none, so its window carries this one;
+ * GNOME 50's dock ignores it and shows a gear.
+ */
+function getLinuxWindowIcon() {
+  return [
+    process.resourcesPath && path.join(process.resourcesPath, "linux-window-icon.png"),
+    path.join(__dirname, "..", "..", "resources", "linux", "icons", "256x256.png"),
+  ].find((file) => file && fs.existsSync(file));
+}
+
+// Helper to get icon path for Windows and Linux
+function getWindowIcon(platform = process.platform) {
+  if (platform === "linux") {
+    return getLinuxWindowIcon();
+  }
+  if (platform !== "win32") {
     return undefined;
   }
 
@@ -36,11 +52,30 @@ function getWindowIcon() {
   }
 }
 
+/**
+ * What the overlay is to the desktop. macOS: a panel keeps its floating
+ * behaviour. Windows: it must be focusable to take clicks and drags.
+ *
+ * Linux: Electron's skipTaskbar does nothing there, and GNOME counted the
+ * invisible overlay as the app's open window, so a dock click after a start
+ * hidden at login focused it and opened nothing (#218). Two things are needed:
+ * - A toolbar stays out of the dock and Alt-Tab.
+ * - Ubuntu Dock still focuses the first window GNOME lists for the app, of any
+ *   type. An X11 window that is not focusable is one the window manager does
+ *   not manage, and GNOME lists no such window. It still takes clicks and
+ *   drags, and never takes the keyboard from the app dictated into.
+ */
+function overlayWindowTraits(platform) {
+  if (platform === "darwin") return { type: "panel", focusable: true };
+  if (platform === "linux") return { type: "toolbar", focusable: false };
+  return { type: "normal", focusable: true };
+}
+
 // Main dictation window configuration
 const MAIN_WINDOW_CONFIG = {
   width: CONTAINER_W,
   height: CONTAINER_H,
-  title: "Voice Recorder",
+  title: "PrivateTranscribe", // GNOME names the overlay by this, such as in "... is ready"
   icon: getWindowIcon(),
   webPreferences: {
     preload: path.join(__dirname, "..", "..", "preload.js"),
@@ -67,12 +102,11 @@ const MAIN_WINDOW_CONFIG = {
   // focus from fullscreen games and reduces DWM/topmost-window churn while gaming.
   // The control panel remains the discoverable taskbar window.
   skipTaskbar: process.platform === "win32",
-  focusable: true, // Must be true to allow clicking the mic button and dragging the overlay
   visibleOnAllWorkspaces: process.platform !== "win32",
   fullScreenable: false,
   hasShadow: false, // Remove shadow for cleaner look
   acceptsFirstMouse: true, // Accept clicks even when not focused
-  type: process.platform === "darwin" ? "panel" : "normal", // Panel on macOS preserves floating behavior
+  ...overlayWindowTraits(process.platform),
 };
 
 // Control panel window configuration
@@ -148,7 +182,7 @@ class WindowPositionUtil {
     return edge;
   }
 
-  static clampButtonCenter(btnX, btnY, area) {
+  static clampButtonCenter(btnX, btnY, area, platform = process.platform) {
     const clampedBtnX = Math.max(
       area.x + BUTTON_HALF,
       Math.min(btnX, area.x + area.width - BUTTON_HALF)
@@ -157,10 +191,16 @@ class WindowPositionUtil {
       area.y + BUTTON_HALF,
       Math.min(btnY, area.y + area.height - BUTTON_HALF)
     );
-    return {
-      x: Math.round(clampedBtnX - BUTTON_OFFSET_X),
-      y: Math.round(clampedBtnY - BUTTON_OFFSET_Y),
-    };
+    let x = Math.round(clampedBtnX - BUTTON_OFFSET_X);
+    let y = Math.round(clampedBtnY - BUTTON_OFFSET_Y);
+    if (platform === "linux") {
+      // Ubuntu's dock is at the left, so the button snaps to the edge where the
+      // menu and the messages are cut off. GNOME kept the whole window on
+      // screen while it managed the overlay; now the app has to.
+      x = Math.max(area.x, Math.min(x, area.x + area.width - CONTAINER_W));
+      y = Math.max(area.y, Math.min(y, area.y + area.height - CONTAINER_H));
+    }
+    return { x, y };
   }
 
   static getTaskbarSnappedPosition(x, y, _width, _height, display) {
@@ -299,8 +339,10 @@ function shouldPersistOverlayMove({
 }
 
 module.exports = {
+  getWindowIcon,
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
+  overlayWindowTraits,
   shouldPersistOverlayMove,
   CONTAINER_W,
   CONTAINER_H,

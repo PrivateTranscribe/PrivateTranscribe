@@ -1,3 +1,4 @@
+import path from "path";
 import { expect, test, type Page } from "./fixtures/electron-app";
 
 /**
@@ -11,6 +12,20 @@ import { expect, test, type Page } from "./fixtures/electron-app";
  * the real window, because "can I find and change my microphone" is a thing you
  * look at rather than assert about state.
  */
+
+/**
+ * Chromium's fake capture device playing a WAV, as in first-run-setup.spec.ts.
+ * The fixture finishes setup, which grants the microphone, so without these
+ * the Test button would open the developer's own microphone and the list would
+ * show their devices by name.
+ */
+const FAKE_WAV = path.resolve(__dirname, "..", "fixtures", "dictation", "banana.wav");
+const FAKE_MIC_ARGS = [
+  "--use-fake-device-for-media-stream",
+  `--use-file-for-fake-audio-capture=${FAKE_WAV}`,
+];
+
+test.use({ appArgs: FAKE_MIC_ARGS });
 
 const openMicrophoneSettings = async (controlPanel: Page) => {
   await controlPanel.getByRole("button", { name: "Settings", exact: true }).click();
@@ -53,6 +68,8 @@ test.describe("microphone picker in settings", () => {
     const options = controlPanel.getByRole("option");
     await expect(options.filter({ hasText: "Automatic (prefer built-in)" })).toBeVisible();
     await expect(options.filter({ hasText: "System default" })).toBeVisible();
+    // Chromium's fake inputs, never the developer's own devices.
+    await expect(options.filter({ hasText: "Fake Audio Input 1" })).toBeVisible();
 
     await controlPanel.screenshot({
       path: "test-results/e2e/mic-picker-open.png",

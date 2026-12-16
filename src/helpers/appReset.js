@@ -303,7 +303,25 @@ function describeResetLeftovers(survivors) {
   ].join("\n");
 }
 
+/**
+ * What app.relaunch gets after a reset. On Linux the app starts again through
+ * its launcher, which picks XWayland on GNOME (#196), and an AppImage through
+ * its own file: execPath lies inside a mount that goes away when this process
+ * exits. Naming execPath drops Electron's default of this run's arguments,
+ * so they are passed on: without --user-data-dir the reset would finish on
+ * another profile, and --ozone-platform or --password-store would be lost.
+ *
+ * @returns {undefined | {execPath: string, args: string[]}}
+ */
+function relaunchOptions({ platform, execPath, argv, appImage, launcherPath }) {
+  if (platform !== "linux") return undefined;
+  const launcher = appImage || launcherPath(execPath);
+  if (launcher === execPath) return undefined;
+  return { execPath: launcher, args: argv.slice(1) };
+}
+
 module.exports = {
+  relaunchOptions,
   RESET_MARKER,
   modelCacheDirs,
   requestAppReset,

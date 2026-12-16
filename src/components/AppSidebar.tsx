@@ -54,14 +54,13 @@ export default function AppSidebar({
         const result = await window.electronAPI?.getAppVersion?.();
         if (result && result.version) {
           setCurrentVersion(result.version);
+          // Only a test copy is labelled; the installed app is the normal case.
           setBuildLabel(
             result.buildType === "development"
               ? "Development build"
               : result.buildType === "unpacked"
                 ? "Unpacked build"
-                : result.buildType === "installed"
-                  ? "Installed build"
-                  : ""
+                : ""
           );
         }
       } catch {}
@@ -323,7 +322,7 @@ export default function AppSidebar({
           }
         />
 
-        {/* Version and runtime build, separate from feature access. */}
+        {/* Version, plus a marker when a development or unpacked copy runs. */}
         {currentVersion && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <p

@@ -1,4 +1,5 @@
-import defaultReadAloudPlaybackHotkeys from "../config/readAloudPlaybackHotkeys.json";
+import { defaultReadAloudPlaybackHotkeys } from "../config/readAloudPlaybackDefaults";
+import { canHoldToTalk } from "../utils/holdToTalk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 import { READ_ALOUD_SPEED_KEY, normalizeReadAloudSpeed } from "../utils/readAloudSpeed";
@@ -21,7 +22,7 @@ import type {
   TranscriptionSettingsBroadcast,
 } from "../types/electron";
 import { useOptionalToast } from "../components/ui/Toast";
-import { beginApiKeySave, finishApiKeySave, type ApiKeyId } from "../utils/apiKeySaveState";
+import { scheduleApiKeySave, type ApiKeyId } from "../utils/apiKeySaveState";
 import { markEngineChosen, migrateRetiredParakeetSetting } from "../utils/parakeetEngineMigration";
 import { dictionaryWordsFrom } from "../utils/dictionaryWords";
 
@@ -666,15 +667,23 @@ export function useSettings() {
   );
 
   // A key that could not be written to disk works until the app closes, then
-  // is gone. Each key field saves on every keystroke, so only the latest save
-  // of a key decides whether the notice shows and whether the key reads as saved.
+  // is gone. The save waits for typing to settle (apiKeySaveState.ts), and only
+  // the latest save of a key decides whether the notice shows.
   const showToast = useOptionalToast()?.toast;
   const saveKeyAndReport = useCallback(
     (id: ApiKeyId, save: ((key: string) => Promise<ApiKeySaveResult>) | undefined, key: string) => {
       if (!save) return;
-      const run = beginApiKeySave(id);
-      const finish = (saved: boolean) => {
-        if (finishApiKeySave(id, run, saved) && !saved) {
+      scheduleApiKeySave(
+        id,
+        () =>
+          save(key)
+            .then((result) => result?.success !== false)
+            .catch((err: unknown) => {
+              console.error(`[useSettings] Saving the ${id} API key failed:`, err);
+              return false;
+            }),
+        (saved) => {
+          if (saved) return;
           showToast?.({
             title: "Could not save the key",
             description: "It works until you close the app.",
@@ -682,13 +691,7 @@ export function useSettings() {
             duration: 10000,
           });
         }
-      };
-      save(key)
-        .then((result) => finish(result?.success !== false))
-        .catch((err: unknown) => {
-          console.error(`[useSettings] Saving the ${id} API key failed:`, err);
-          finish(false);
-        });
+      );
     },
     [showToast]
   );
@@ -933,10 +936,19 @@ export function useSettings() {
     false,
     boolSerializer
   );
-  const [muteVoiceCallOnRecord, setMuteVoiceCallOnRecord] = useLocalStorage(
+  const [muteVoiceCallOnRecord, setMuteVoiceCallOnRecordLocal] = useLocalStorage(
     "muteVoiceCallOnRecord",
     false,
     boolSerializer
+  );
+  // The main process runs the helper that sees which voice apps are in a call
+  // only while this is on, and cannot read this window's storage by itself.
+  const setMuteVoiceCallOnRecord = useCallback(
+    (enabled: boolean) => {
+      setMuteVoiceCallOnRecordLocal(enabled);
+      window.electronAPI?.voiceMuteSetEnabled?.(enabled)?.catch(() => {});
+    },
+    [setMuteVoiceCallOnRecordLocal]
   );
   // Stored raw, matching dictationKey. The default serializer is JSON, which
   // would write "Mouse4" with quote characters included, and the dictation hook
@@ -958,7 +970,7 @@ export function useSettings() {
   // it live in src/helpers/readAloudHotkey.js.
   const [readAloudPlaybackHotkeys, setReadAloudPlaybackHotkeys] = useLocalStorage(
     "readAloudPlaybackHotkeys",
-    defaultReadAloudPlaybackHotkeys
+    defaultReadAloudPlaybackHotkeys()
   );
   const [readAloudHotkey, setReadAloudHotkey] = useLocalStorage(
     "readAloudHotkey",
@@ -1238,7 +1250,7 @@ export function useSettings() {
     setTheme,
     historyLimit,
     setHistoryLimit,
-    activationMode,
+    activationMode: canHoldToTalk() ? activationMode : "tap",
     setActivationMode,
     preferBuiltInMic,
     selectedMicDeviceId,

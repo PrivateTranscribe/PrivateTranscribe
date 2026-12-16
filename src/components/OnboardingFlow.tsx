@@ -24,6 +24,7 @@ import PermissionCard from "./ui/PermissionCard";
 import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneDeviceSelect from "./ui/MicrophoneDeviceSelect";
 import PasteToolsInfo from "./ui/PasteToolsInfo";
+import GnomePasteCard from "./ui/GnomePasteCard";
 import StepProgress from "./ui/StepProgress";
 import { AlertDialog, ConfirmDialog } from "./ui/dialog";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -46,6 +47,7 @@ import SpokenLanguagesSelector, { describeSpokenLanguages } from "./ui/SpokenLan
 import { getLanguageLabel } from "../utils/languages";
 import { isWeakForNonEnglish, resolveRatingLanguage } from "../utils/modelAccuracy";
 import { buildMicrophoneConstraints } from "../utils/audioDeviceUtils";
+import { canLeaveMicrophoneStep } from "../utils/microphoneSetup";
 import {
   describeSlowCpuModel,
   isHeavyOnCpu,
@@ -53,6 +55,8 @@ import {
   pickSetupWhisperModel,
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
+import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import type { GnomeHoldState } from "../types/electron";
 import type { HardwareDetectionResult } from "../types/electron";
 
 /** What setup keeps from the hardware check, so a resumed setup still knows it. */
@@ -200,11 +204,13 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const engineCardRef = useRef<HTMLDivElement | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
+  // GNOME Wayland's hold shortcut. Its dialog waits until this step says so.
+  const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
+  const [gnomeHoldAsking, setGnomeHoldAsking] = useState(false);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
   const platform = window.electronAPI?.getPlatform?.() ?? "unknown";
-  const canConfigureAutoStart = platform !== "linux";
   const [isVerifyingHotkey, setIsVerifyingHotkey] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const { toast } = useToast();
@@ -256,7 +262,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     selectWhisper,
   ]);
 
-  const permissionsHook = usePermissions(showAlertDialog);
+  // Setup is where the microphone is checked, so a saved Allow is tried again
+  // here rather than trusted as "Granted".
+  const permissionsHook = usePermissions(showAlertDialog, { verifyMicOnMount: true });
   useClipboard(showAlertDialog); // Initialize clipboard hook for permission checks
 
   const beginStatusCheck = useCallback(() => {
@@ -291,26 +299,30 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   );
 
   useEffect(() => {
+    let recheck: number | undefined;
+    let tries = 0;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
+        setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
+        setGnomeHold(info?.gnomeHold ?? null);
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
+        }
+        // GNOME's portal check runs at launch; ask again until it has ended.
+        if (info?.gnomeHold?.probed === false && tries++ < 20) {
+          recheck = window.setTimeout(checkHotkeyMode, 500);
         }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
     };
     checkHotkeyMode();
+    return () => window.clearTimeout(recheck);
   }, [setActivationMode]);
 
   useEffect(() => {
-    if (!canConfigureAutoStart) {
-      setAutoStartLoading(false);
-      return;
-    }
-
     let cancelled = false;
     const loadAutoStartStatus = async () => {
       setAutoStartLoading(true);
@@ -340,7 +352,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     return () => {
       cancelled = true;
     };
-  }, [canConfigureAutoStart]);
+  }, []);
 
   const handleAutoStartChange = useCallback(async (enabled: boolean) => {
     setAutoStartLoading(true);
@@ -619,6 +631,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     // Last, once the keys are saved: a failed save must leave setup open, or
     // the next launch skips it with the keys never written.
     localStorage.setItem("onboardingCompleted", "true");
+    // GNOME Wayland: the hotkey step said GNOME asks when setup ends.
+    void window.electronAPI?.gnomeHoldAskAgain?.({ ifDeferred: true });
     return true;
   }, [
     hotkey,
@@ -1147,6 +1161,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       case 3: // Permissions
         const platform = permissionsHook.pasteToolsInfo?.platform;
         const isMacOS = platform === "darwin";
+        const micStatus = permissionsHook.micStatus;
+        const micTriedAndFailed =
+          micStatus === "no-device" || micStatus === "blocked" || micStatus === "failed";
 
         return (
           <div className="space-y-5">
@@ -1167,18 +1184,31 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 icon={Mic}
                 title="Microphone"
                 description="PrivateTranscribe keeps the microphone off until you press Allow."
+                testId="onboarding-mic-card"
                 granted={permissionsHook.micPermissionGranted}
                 onRequest={permissionsHook.requestMicPermission}
-                buttonText="Allow"
+                buttonText={micTriedAndFailed ? "Try again" : "Allow"}
+                pendingLabel={
+                  micTriedAndFailed && permissionsHook.micAccessAllowed ? "Allowed" : undefined
+                }
               />
               {!isMacOS && (
                 <p
                   className="px-1 text-xs text-muted-foreground leading-relaxed"
-                  data-testid="onboarding-mic-windows-note"
+                  data-testid="onboarding-mic-note"
                 >
-                  Windows does not ask desktop apps before they use the microphone, so
-                  PrivateTranscribe asks here instead. While the microphone is in use, Windows shows
-                  a microphone icon in the taskbar.
+                  {platform === "linux" ? (
+                    <>
+                      Linux does not ask desktop apps before they use the microphone, so
+                      PrivateTranscribe asks here instead.
+                    </>
+                  ) : (
+                    <>
+                      Windows does not ask desktop apps before they use the microphone, so
+                      PrivateTranscribe asks here instead. While the microphone is in use, Windows
+                      shows a microphone icon in the taskbar.
+                    </>
+                  )}
                 </p>
               )}
 
@@ -1200,7 +1230,11 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               <MicPermissionWarning
                 error={permissionsHook.micPermissionError}
                 onOpenSoundSettings={permissionsHook.openSoundInputSettings}
-                onOpenPrivacySettings={permissionsHook.openMicPrivacySettings}
+                // A missing device is plugged in, not unblocked: Privacy
+                // settings cannot help with it.
+                onOpenPrivacySettings={
+                  micStatus === "no-device" ? undefined : permissionsHook.openMicPrivacySettings
+                }
               />
             )}
 
@@ -1219,6 +1253,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                 }}
               />
             </div>
+
+            {/* GNOME Wayland pastes only after the user allows it in GNOME's window. */}
+            {platform === "linux" &&
+              permissionsHook.pasteToolsInfo?.method === "gnome-remote-desktop" && (
+                <GnomePasteCard
+                  state={permissionsHook.pasteToolsInfo.gnomePaste}
+                  onChange={() => void permissionsHook.checkPasteToolsAvailability()}
+                />
+              )}
 
             {/* Linux paste tools - only when needed */}
             {platform === "linux" &&
@@ -1273,7 +1316,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               </div>
 
               {/* Mode section - inline with hotkey */}
-              {!isUsingGnomeHotkeys && (
+              {!isUsingGnomeHotkeys && canHoldToTalk() && (
                 <div className="p-4 flex items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <SectionLabel as="span">Style</SectionLabel>
@@ -1292,26 +1335,56 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   />
                 </div>
               )}
-
-              {canConfigureAutoStart && (
-                <div className="p-4 border-t border-border-subtle flex items-center justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <SectionLabel as="span">Startup</SectionLabel>
-                    <p className="text-xs text-muted-foreground/70 mt-0.5">
-                      Launch PrivateTranscribe automatically when you start your computer, so your
-                      dictation hotkey works right away.
-                    </p>
-                    {autoStartError && (
-                      <p className="text-xs text-destructive mt-1">{autoStartError}</p>
-                    )}
-                  </div>
-                  <Toggle
-                    checked={autoStartEnabled}
-                    onChange={(checked: boolean) => void handleAutoStartChange(checked)}
-                    disabled={autoStartLoading}
-                  />
+              {gnomeHold?.available && !gnomeHold.active && activationMode !== "tap" && (
+                <div
+                  className="px-4 pb-4 flex items-center justify-between gap-4"
+                  data-testid="onboarding-gnome-hold"
+                >
+                  <p className="text-xs text-muted-foreground/70">
+                    {gnomeHold.declined
+                      ? "GNOME's window was cancelled, so the key works as Tap for now."
+                      : gnomeHold.failed
+                        ? "GNOME didn't set up the hold shortcut, so the key works as Tap for now."
+                        : gnomeHold.asking
+                          ? "GNOME's Add Keyboard Shortcuts window is open. Choose Add there."
+                          : "GNOME asks once before it shows PrivateTranscribe the key held down. Its Add Keyboard Shortcuts window opens when you press Allow or finish setup. Choose Add there."}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={gnomeHoldAsking || gnomeHold.asking}
+                    onClick={async () => {
+                      setGnomeHoldAsking(true);
+                      try {
+                        const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                        if (state) setGnomeHold(state);
+                      } finally {
+                        setGnomeHoldAsking(false);
+                      }
+                    }}
+                  >
+                    {gnomeHold.declined ? "Ask again" : gnomeHold.failed ? "Try again" : "Allow"}
+                  </Button>
                 </div>
               )}
+
+              <div className="p-4 border-t border-border-subtle flex items-center justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <SectionLabel as="span">Startup</SectionLabel>
+                  <p className="text-xs text-muted-foreground/70 mt-0.5">
+                    Launch PrivateTranscribe automatically when you start your computer, so your
+                    dictation hotkey works right away.
+                  </p>
+                  {autoStartError && (
+                    <p className="text-xs text-destructive mt-1">{autoStartError}</p>
+                  )}
+                </div>
+                <Toggle
+                  checked={autoStartEnabled}
+                  onChange={(checked: boolean) => void handleAutoStartChange(checked)}
+                  disabled={autoStartLoading}
+                />
+              </div>
             </div>
 
             {/* Test area - minimal chrome */}
@@ -1439,7 +1512,12 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         }
       case 3: {
         // Permissions
-        if (!permissionsHook.micPermissionGranted) {
+        if (
+          !canLeaveMicrophoneStep({
+            consentRecorded: permissionsHook.micAccessAllowed,
+            status: permissionsHook.micStatus,
+          })
+        ) {
           return false;
         }
         const currentPlatform = permissionsHook.pasteToolsInfo?.platform;

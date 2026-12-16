@@ -1,3 +1,17 @@
+/** GNOME Wayland's hold shortcut: whether the portal can bind it, and why not. */
+export type GnomeHoldState = {
+  /** False until the portal check ends; until then "not available" isn't known. */
+  probed?: boolean;
+  available: boolean;
+  active: boolean;
+  declined?: boolean;
+  deferred?: boolean;
+  /** GNOME's bind failed or the shortcut was lost; the key taps until asked again. */
+  failed?: boolean;
+  /** GNOME's Add Keyboard Shortcuts window is open now. */
+  asking?: boolean;
+};
+
 export type LocalTranscriptionProvider = "whisper" | "nvidia";
 
 export type {
@@ -330,6 +344,15 @@ export interface PasteToolsResult {
   xwaylandAvailable?: boolean;
   tools?: string[];
   recommendedInstall?: string;
+  /** GNOME Wayland: whether the user allowed pasting in GNOME's window. */
+  gnomePaste?: GnomePasteState;
+}
+
+export interface GnomePasteState {
+  allowed: boolean;
+  declined: boolean;
+  /** The last answer from GNOME's window, after gnomePasteAllow. */
+  outcome?: string;
 }
 
 export interface ActiveWindowContextResult {
@@ -582,7 +605,11 @@ declare global {
       ) => Promise<{ success: boolean; enabled: boolean }>;
       getOverlaySnapToTaskbar?: () => Promise<{ enabled: boolean }>;
       notifyDictationOverlayReady?: () => Promise<{ success: boolean }>;
+      setOverlayRecording?: (active: boolean) => void;
       openControlPanel?: (destination?: ControlPanelDestination) => Promise<{ success: boolean }>;
+      /** Shown and not minimised. The document's visibilityState cannot tell. */
+      isControlPanelShown?: () => Promise<boolean>;
+      onControlPanelShown?: (callback: () => void) => (() => void) | void;
       onControlPanelNavigate?: (
         callback: (destination: ControlPanelDestination) => void
       ) => (() => void) | void;
@@ -590,6 +617,7 @@ declare global {
       onStartDictation?: (callback: (holdToken?: number) => void) => (() => void) | void;
       onStopDictation?: (callback: () => void) => (() => void) | void;
       onCancelDictation?: (callback: (holdToken?: number) => void) => (() => void) | void;
+      onDiscardDictation?: (callback: () => void) => (() => void) | void;
       onHybridDictationKeyDown?: (callback: () => void) => (() => void) | void;
       onHybridDictationKeyUp?: (callback: () => void) => (() => void) | void;
       onWindowDragReset?: (callback: (data?: { reason?: string }) => void) => (() => void) | void;
@@ -607,6 +635,12 @@ declare global {
         durationSeconds?: number | null
       ) => Promise<{ success: boolean }>;
       getTranscriptions: (limit?: number) => Promise<TranscriptionItem[]>;
+      getHistoryRecoveryNotice?: () => Promise<{
+        savedPath: string | null;
+        inMemory: boolean;
+        at: string | null;
+      } | null>;
+      dismissHistoryRecoveryNotice?: () => Promise<{ success: boolean }>;
       clearTranscriptions: () => Promise<{ cleared: number; success: boolean }>;
       deleteTranscription: (id: number) => Promise<{ success: boolean }>;
       trimTranscriptions?: (
@@ -655,6 +689,10 @@ declare global {
       submitFeedback?: (payload: FeedbackSubmitPayload) => Promise<FeedbackSubmitResult>;
       getOpenAIKey: () => Promise<string>;
       saveOpenAIKey: (key: string) => Promise<ApiKeySaveResult>;
+      /** Tells the main process a key is not on disk yet, so a quit waits for it. */
+      setApiKeySavesPending?: (pending: boolean) => void;
+      onFlushApiKeySaves?: (callback: () => void) => () => void;
+      getKeyProtection?: () => Promise<"none" | "protected" | "obfuscated" | "plain">;
       createProductionEnvFile: (key: string) => Promise<ApiKeySaveResult & { path: string }>;
       getAnthropicKey: () => Promise<string | null>;
       saveAnthropicKey: (key: string) => Promise<ApiKeySaveResult>;
@@ -1079,13 +1117,17 @@ declare global {
         enabled: boolean,
         newHotkey?: string | null
       ) => Promise<{ success: boolean }>;
-      getHotkeyModeInfo?: () => Promise<{ isUsingGnome: boolean }>;
+      getHotkeyModeInfo?: () => Promise<{
+        isUsingGnome: boolean;
+        gnomeHold?: GnomeHoldState;
+      }>;
 
       // Voice-call mute - holds a voice app's push-to-mute key while dictating
       voiceMuteStart?: (options: {
         key: string;
       }) => Promise<{ muted: boolean; reason?: string; apps?: VoiceCallApp[] }>;
       voiceMuteStop?: () => Promise<{ released: boolean }>;
+      voiceMuteSetEnabled?: (enabled: boolean) => Promise<{ ok: boolean }>;
       voiceMuteStatus?: () => Promise<{
         supported: boolean;
         activeApps: VoiceCallApp[];
@@ -1169,6 +1211,10 @@ declare global {
 
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push" | "tapHold") => void;
+      gnomeHoldAskAgain?: (options?: { ifDeferred?: boolean }) => Promise<GnomeHoldState>;
+      /** Opens GNOME's Remote Desktop window so the app may paste. */
+      gnomePasteAllow?: () => Promise<GnomePasteState | null>;
+      gnomeKeyOwner?: (accelerator: string) => Promise<string | null>;
       notifyHotkeyChanged?: (hotkey: string) => void;
       notifyTranscriptionSettingsChanged?: (settings: TranscriptionSettingsBroadcast) => void;
       onTranscriptionSettingsChanged?: (
@@ -1181,6 +1227,7 @@ declare global {
         enabled: boolean
       ) => Promise<{ success: boolean; enabled?: boolean; error?: string }>;
       getAutoStartLaunchMode?: () => Promise<"tray" | "minimized" | "window">;
+      getAutoStartLaunchLimits?: () => Promise<{ minimizedOpensWindow: boolean }>;
       setAutoStartLaunchMode?: (mode: "tray" | "minimized" | "window") => Promise<{
         success: boolean;
         launchMode?: "tray" | "minimized" | "window";
@@ -1332,6 +1379,8 @@ declare global {
           data: {
             active?: boolean;
             recovered?: boolean;
+            /** The GPU engine started but found no usable graphics card. */
+            gpuEngineOnCpu?: boolean;
             reason?: string;
             kind?: string;
             message?: string;

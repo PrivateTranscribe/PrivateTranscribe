@@ -6,7 +6,8 @@ import { cn } from "../lib/utils";
 interface MicPermissionWarningProps {
   error: string | null;
   onOpenSoundSettings: () => void;
-  onOpenPrivacySettings: () => void;
+  /** Leave out to hide the Privacy button, e.g. when no device exists. */
+  onOpenPrivacySettings?: () => void;
 }
 
 type Platform = "darwin" | "win32" | "linux";
@@ -72,7 +73,7 @@ export default function MicPermissionWarning({
           >
             {config.soundLabel}
           </Button>
-          {config.showPrivacyButton && (
+          {config.showPrivacyButton && onOpenPrivacySettings && (
             <Button
               variant="ghost"
               size="sm"

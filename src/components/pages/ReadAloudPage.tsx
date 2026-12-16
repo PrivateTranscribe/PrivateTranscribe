@@ -12,7 +12,7 @@ import { READ_ALOUD_SPEEDS } from "../../utils/readAloudSpeed";
 import { useModelDownload } from "../../hooks/useModelDownload";
 import { useSettings } from "../../hooks/useSettings";
 import { DEFAULT_READ_ALOUD_HOTKEY } from "../../utils/hotkeys";
-import defaultPlaybackHotkeys from "../../config/readAloudPlaybackHotkeys.json";
+import { defaultReadAloudPlaybackHotkeys } from "../../config/readAloudPlaybackDefaults";
 import {
   KOKORO_MODEL_DOWNLOAD_LABEL,
   KOKORO_MODEL_ID,
@@ -47,6 +47,11 @@ function PanelRow({ children }: { children: ReactNode }) {
  * click — a 326MB background download on a privacy tool would be exactly the
  * kind of surprise this product exists to avoid.
  */
+// Lowering other apps works through Windows' per-app volume only. Elsewhere
+// the switch would do nothing, so it is not shown (#193).
+const canQuietOtherApps =
+  typeof window !== "undefined" && window.electronAPI?.getPlatform?.() === "win32";
+
 export default function ReadAloudPage() {
   const {
     readAloudEnabled,
@@ -108,6 +113,7 @@ export default function ReadAloudPage() {
     { op: "back", label: "Previous sentence" },
     { op: "forward", label: "Next sentence" },
   ] as const;
+  const defaultPlaybackHotkeys = defaultReadAloudPlaybackHotkeys();
   const playbackHotkeys = { ...defaultPlaybackHotkeys, ...readAloudPlaybackHotkeys };
   const shortcutConflicts = [
     { label: "Dictation", hotkey: dictationKey },
@@ -215,20 +221,22 @@ export default function ReadAloudPage() {
             />
           </SettingsRow>
         </PanelRow>
-        <PanelRow>
-          <div data-testid="readaloud-duck-others-row">
-            <SettingsRow
-              label="Quiet other apps while reading"
-              description="Lowers music and video to 30%, then restores the volume."
-            >
-              <Toggle
-                checked={readAloudDuckOthers}
-                onChange={setReadAloudDuckOthers}
-                disabled={!installed}
-              />
-            </SettingsRow>
-          </div>
-        </PanelRow>
+        {canQuietOtherApps && (
+          <PanelRow>
+            <div data-testid="readaloud-duck-others-row">
+              <SettingsRow
+                label="Quiet other apps while reading"
+                description="Lowers music and video to 30%, then restores the volume."
+              >
+                <Toggle
+                  checked={readAloudDuckOthers}
+                  onChange={setReadAloudDuckOthers}
+                  disabled={!installed}
+                />
+              </SettingsRow>
+            </div>
+          </PanelRow>
+        )}
         {installed && (
           <PanelRow>
             <VoicePicker

@@ -38,7 +38,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setOverlaySnapToTaskbar: (enabled) => ipcRenderer.invoke("set-overlay-snap-to-taskbar", enabled),
   getOverlaySnapToTaskbar: () => ipcRenderer.invoke("get-overlay-snap-to-taskbar"),
   notifyDictationCompleted: () => ipcRenderer.invoke("notify-dictation-completed"),
+  setOverlayRecording: (active) => ipcRenderer.send("overlay-recording", active),
   openControlPanel: (destination) => ipcRenderer.invoke("open-control-panel", destination),
+  isControlPanelShown: () => ipcRenderer.invoke("is-control-panel-shown"),
+  onControlPanelShown: registerListener("control-panel-shown", (callback) => () => callback()),
   onControlPanelNavigate: registerListener(
     "control-panel-navigate",
     (callback) => (_event, destination) => callback(destination)
@@ -53,6 +56,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "cancel-dictation",
     (callback) => (_event, holdToken) => callback(holdToken)
   ),
+  onDiscardDictation: registerListener("discard-dictation", (callback) => () => callback()),
   onHybridDictationKeyDown: registerListener(
     "hybrid-dictation-key-down",
     (callback) => () => callback()
@@ -78,6 +82,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   recordTranscriptionActivity: (text, durationSeconds) =>
     ipcRenderer.invoke("db-record-transcription-activity", text, durationSeconds),
   getTranscriptions: (limit) => ipcRenderer.invoke("db-get-transcriptions", limit),
+  getHistoryRecoveryNotice: () => ipcRenderer.invoke("db-get-recovery-notice"),
+  dismissHistoryRecoveryNotice: () => ipcRenderer.invoke("db-dismiss-recovery-notice"),
   clearTranscriptions: () => ipcRenderer.invoke("db-clear-transcriptions"),
   deleteTranscription: (id) => ipcRenderer.invoke("db-delete-transcription", id),
   trimTranscriptions: (limit) => ipcRenderer.invoke("db-trim-transcriptions", limit),
@@ -122,6 +128,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Environment variables
   getOpenAIKey: () => ipcRenderer.invoke("get-openai-key"),
   saveOpenAIKey: (key) => ipcRenderer.invoke("save-openai-key", key),
+  setApiKeySavesPending: (pending) => ipcRenderer.send("api-key-saves-pending", pending),
+  onFlushApiKeySaves: registerListener("flush-api-key-saves", (callback) => () => callback()),
+  getKeyProtection: () => ipcRenderer.invoke("get-key-protection"),
   createProductionEnvFile: (key) => ipcRenderer.invoke("create-production-env-file", key),
 
   // Clipboard functions
@@ -436,6 +445,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // Notify main process of activation mode changes (for Windows Push-to-Talk)
   notifyActivationModeChanged: (mode) => ipcRenderer.send("activation-mode-changed", mode),
+  gnomeHoldAskAgain: (options) => ipcRenderer.invoke("gnome-hold-ask-again", options),
+  gnomePasteAllow: () => ipcRenderer.invoke("gnome-paste-allow"),
+  gnomeKeyOwner: (accelerator) => ipcRenderer.invoke("gnome-key-owner", accelerator),
   notifyHotkeyChanged: (hotkey) => ipcRenderer.send("hotkey-changed", hotkey),
   notifyTranscriptionSettingsChanged: (settings) =>
     ipcRenderer.send("transcription-settings-changed", settings),
@@ -448,6 +460,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getAutoStartEnabled: () => ipcRenderer.invoke("get-auto-start-enabled"),
   setAutoStartEnabled: (enabled) => ipcRenderer.invoke("set-auto-start-enabled", enabled),
   getAutoStartLaunchMode: () => ipcRenderer.invoke("get-auto-start-launch-mode"),
+  getAutoStartLaunchLimits: () => ipcRenderer.invoke("get-auto-start-launch-limits"),
   setAutoStartLaunchMode: (mode) => ipcRenderer.invoke("set-auto-start-launch-mode", mode),
 
   // Hardware detection
@@ -471,6 +484,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Voice-call mute — hold a voice app's push-to-mute key while dictating
   voiceMuteStart: (options) => ipcRenderer.invoke("voice-mute-start", options),
   voiceMuteStop: () => ipcRenderer.invoke("voice-mute-stop"),
+  voiceMuteSetEnabled: (enabled) => ipcRenderer.invoke("voice-mute-set-enabled", enabled),
   voiceMuteStatus: () => ipcRenderer.invoke("voice-mute-status"),
   voiceMuteTest: (options) => ipcRenderer.invoke("voice-mute-test", options),
 

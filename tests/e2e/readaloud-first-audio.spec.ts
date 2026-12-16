@@ -184,6 +184,10 @@ async function measureCondition(overlay: Page, label: string): Promise<number> {
 
 test.describe.configure({ mode: "serial" });
 
+// The press path is priced with the Windows copy worker's round trip, which
+// no other platform has.
+const WORKER_ONLY = "Windows only: times the Windows copy worker";
+
 test.describe("read aloud first audio — full first sentence (baseline)", () => {
   test.use({
     seedKokoroModel: true,
@@ -191,6 +195,7 @@ test.describe("read aloud first audio — full first sentence (baseline)", () =>
   });
 
   test("synthesizes the whole first sentence before any audio", async ({ overlayWindow }) => {
+    test.skip(process.platform !== "win32", WORKER_ONLY);
     test.setTimeout(300_000);
     medians.baseline = await measureCondition(overlayWindow, "baseline");
     expect(medians.baseline).toBeGreaterThan(0);
@@ -203,6 +208,7 @@ test.describe("read aloud first audio — first chunk", () => {
   test(`warm press→first-audio median of ${RUNS} is <= ${FIRST_AUDIO_BUDGET_MS}ms and >= ${
     REQUIRED_IMPROVEMENT * 100
   }% below baseline`, async ({ overlayWindow }) => {
+    test.skip(process.platform !== "win32", WORKER_ONLY);
     test.setTimeout(300_000);
 
     medians.chunked = await measureCondition(overlayWindow, "chunked");

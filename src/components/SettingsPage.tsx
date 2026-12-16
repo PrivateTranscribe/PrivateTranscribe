@@ -42,6 +42,7 @@ import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneSettings from "./ui/MicrophoneSettings";
 import PermissionCard from "./ui/PermissionCard";
 import PasteToolsInfo from "./ui/PasteToolsInfo";
+import GnomePasteCard from "./ui/GnomePasteCard";
 import TranscriptionModelPicker from "./TranscriptionModelPicker";
 import ParakeetOfferCard from "./ParakeetOfferCard";
 import { ConfirmDialog, AlertDialog } from "./ui/dialog";
@@ -81,6 +82,9 @@ import {
   resolveImportedMusicDuckLevel,
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
+import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
+import { canHoldToTalk, isWaitingForGnomeHold, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import type { GnomeHoldState } from "../types/electron";
 
 /**
  * The Settings tabs, and nothing else.
@@ -387,6 +391,46 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
     refreshStatus();
   }, [refreshStatus]);
 
+  // The same hardware check the Dashboard's GPU card reads. The detector caches
+  // its answer, so a visit reads it once; "Refresh status" clears the cache and
+  // checks again, for a driver installed since. On a PC where setup skipped the
+  // check, the first visit waits seconds for it, so until it answers the
+  // download is not offered as the main action.
+  const [hardware, setHardware] = useState<{
+    category: HardwareGpuCategory;
+    gpuName: string | null;
+  } | null>(null);
+  const [hardwareSettled, setHardwareSettled] = useState(false);
+  const mounted = useRef(true);
+  // Repeated Refresh clicks start overlapping checks; only the newest answers.
+  const latestProbe = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const detectHardware = useCallback(async (clearCache: boolean) => {
+    const probe = ++latestProbe.current;
+    const current = () => mounted.current && probe === latestProbe.current;
+    try {
+      if (clearCache) await window.electronAPI?.clearHardwareCache?.();
+      const result = await window.electronAPI?.detectHardware?.();
+      const category = result?.success ? result.detection?.recommendations?.gpuCategory : undefined;
+      if (!current()) return;
+      setHardware(
+        category ? { category, gpuName: result?.detection?.gpu?.model?.trim() || null } : null
+      );
+    } catch {
+      /* without an answer the card stays as it was */
+    } finally {
+      if (current()) setHardwareSettled(true);
+    }
+  }, []);
+  useEffect(() => {
+    detectHardware(false);
+  }, [detectHardware]);
+
   useEffect(() => {
     const interval = setInterval(refreshStatus, 30000);
     return () => clearInterval(interval);
@@ -474,9 +518,25 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const byteLabel = downloadBytes.total
     ? `${formatBytes(downloadBytes.downloaded)} / ${formatBytes(downloadBytes.total)}`
     : "";
+  // The check named a graphics card that is not NVIDIA, so the engine cannot
+  // help and the download is no longer the card's main action. Only that
+  // positive answer counts. "cpu_only" is also what a failed check returns,
+  // and "nvidia_no_cuda" is an NVIDIA card whose driver did not answer, so
+  // both keep the card as it was. A hybrid laptop whose NVIDIA card has no
+  // driver lists only its other card, so the download stays one click away.
+  const noNvidiaFound = isSupported && !isInstalled && hardware?.category === "non_nvidia_gpu";
+  // The check has not answered yet. Until it does, nothing is the main action
+  // and the helper line keeps its space, so the card neither offers the
+  // 750 MB download in green nor grows when "No NVIDIA card" lands. On an
+  // NVIDIA PC the kept line goes when the answer lands; it sits below the
+  // buttons, so nothing clickable moves, and a permanent minimum height would
+  // leave a blank line on every NVIDIA card instead.
+  const awaitingHardware = isSupported && !isInstalled && !hardwareSettled;
 
   const badge = !isSupported ? (
     <Badge variant="secondary">Unsupported</Badge>
+  ) : noNvidiaFound && downloadState !== "downloading" ? (
+    <Badge variant="outline">No NVIDIA card</Badge>
   ) : downloadState === "downloading" ? (
     <Badge variant="outline">{downloadPhase === "installing" ? "Installing" : "Downloading"}</Badge>
   ) : needsUpdate ? (
@@ -497,23 +557,25 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
       ? downloadPhase === "installing"
         ? "Installing the GPU engine. This takes a moment for a package this size."
         : `Downloading the GPU engine, ${downloadProgress}%${byteLabel ? ` (${byteLabel})` : ""}. Quitting PrivateTranscribe pauses it and it resumes next launch.`
-      : autoUpdateFailed
-        ? "The automatic engine update did not finish. Retry it here."
-        : needsUpdate
-          ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
-          : engineFailedCheck
-            ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
-            : engineCheckBlocked
-              ? "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. An administrator can allow Windows PowerShell to use your graphics card."
-              : isUpToDate
-                ? fallbackActive
-                  ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
-                  : newerEnginePublished
-                    ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
-                    : engine === "cuda"
-                      ? "Installed and in use. Dictation runs on your graphics card."
-                      : "Installed. It starts with your next dictation."
-                : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
+      : noNvidiaFound
+        ? `${hardware?.gpuName || "This PC's graphics card"} is not an NVIDIA card, so local Whisper runs on your CPU.`
+        : autoUpdateFailed
+          ? "The automatic engine update did not finish. Retry it here."
+          : needsUpdate
+            ? "A newer GPU engine matches this version of the app. Update it before you rely on GPU speed."
+            : engineFailedCheck
+              ? "A file in the GPU engine failed its signature check, so PrivateTranscribe does not run it. Reinstall the engine to use your graphics card."
+              : engineCheckBlocked
+                ? "This PC does not let PrivateTranscribe run Windows PowerShell, which checks the GPU engine's signature, so the engine stays off. An administrator can allow Windows PowerShell to use your graphics card."
+                : isUpToDate
+                  ? fallbackActive
+                    ? "Installed, but Whisper fell back to your CPU after the graphics card failed to start. It retries on its own."
+                    : newerEnginePublished
+                      ? `Up to date for this version of the app. Engine ${latestPublished} arrives with the next PrivateTranscribe update.`
+                      : engine === "cuda"
+                        ? "Installed and in use. Dictation runs on your graphics card."
+                        : "Installed. It starts with your next dictation."
+                  : "Not installed. Dictation runs on your CPU until you download it (about 750 MB).";
 
   return (
     <SettingsPanel>
@@ -604,7 +666,9 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
               <Button
                 onClick={handleDownloadCuda}
                 variant={
-                  needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck
+                  !noNvidiaFound &&
+                  !awaitingHardware &&
+                  (needsInstall || needsUpdate || autoUpdateFailed || engineFailedCheck)
                     ? "default"
                     : "outline"
                 }
@@ -613,20 +677,40 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
                 disabled={!isSupported}
               >
                 <Download className="w-3.5 h-3.5" />
-                {autoUpdateFailed
-                  ? "Retry update"
-                  : needsUpdate
-                    ? "Update GPU engine"
-                    : needsInstall
-                      ? "Download GPU engine"
-                      : "Reinstall GPU engine"}
+                {noNvidiaFound
+                  ? "Download GPU engine anyway"
+                  : autoUpdateFailed
+                    ? "Retry update"
+                    : needsUpdate
+                      ? "Update GPU engine"
+                      : needsInstall
+                        ? "Download GPU engine"
+                        : "Reinstall GPU engine"}
               </Button>
             )}
-            <Button onClick={refreshStatus} variant="ghost" size="sm" className="gap-1.5">
+            <Button
+              onClick={() => {
+                refreshStatus();
+                detectHardware(true);
+              }}
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+            >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh status
             </Button>
           </div>
+
+          {(noNvidiaFound || awaitingHardware) && downloadState !== "downloading" && (
+            <p
+              className={`text-[13px] text-muted-foreground leading-relaxed ${noNvidiaFound ? "" : "invisible"}`}
+              aria-hidden={!noNvidiaFound}
+            >
+              If this PC also has an NVIDIA card without its driver, install the driver, then press
+              Refresh status.
+            </p>
+          )}
 
           {!compact && (
             <p className="text-[13px] text-muted-foreground leading-relaxed">
@@ -1786,6 +1870,28 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           ? undefined
           : checkedValue(field, resolveImportedBaseUrl);
 
+      // A file saved before its model shut down would bring the dead model back,
+      // so it moves as at a start, notice included. The setters below save it on
+      // the next render, too late for moveRetiredModels to read it back.
+      const importedModel = (
+        setting: "reasoning" | "transcription",
+        modelField: string,
+        provider: string | undefined,
+        providerKey: string
+      ): string | undefined => {
+        const model = safeIdentifier(modelField);
+        if (model === undefined) return undefined;
+        const replacement = replaceRetiredModel(
+          setting,
+          model,
+          provider ?? localStorage.getItem(providerKey)
+        );
+        if (replacement !== model) recordRetiredModelMove(setting, model, replacement);
+        return replacement;
+      };
+      const importedTranscriptionProvider = safeIdentifier("cloudTranscriptionProvider");
+      const importedReasoningProvider = safeIdentifier("reasoningProvider");
+
       if (s.theme === "light" || s.theme === "dark" || s.theme === "auto") setTheme(s.theme);
       if (importedHistoryLimit !== undefined) setHistoryLimit(importedHistoryLimit);
       if (typeof s.dictationKey === "string") {
@@ -1819,8 +1925,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           s.translateToEnglish === "on" || s.translateToEnglish === "off"
             ? s.translateToEnglish
             : undefined,
-        cloudTranscriptionProvider: safeIdentifier("cloudTranscriptionProvider"),
-        cloudTranscriptionModel: safeIdentifier("cloudTranscriptionModel"),
+        cloudTranscriptionProvider: importedTranscriptionProvider,
+        cloudTranscriptionModel: importedModel(
+          "transcription",
+          "cloudTranscriptionModel",
+          importedTranscriptionProvider,
+          "cloudTranscriptionProvider"
+        ),
         cloudTranscriptionBaseUrl: importedBaseUrl("cloudTranscriptionBaseUrl"),
         customDictionary: Array.isArray(s.customDictionary) ? s.customDictionary : undefined,
       });
@@ -1832,8 +1943,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       updateReasoningSettings({
         useReasoningModel:
           typeof s.useReasoningModel === "boolean" ? s.useReasoningModel : undefined,
-        reasoningProvider: safeIdentifier("reasoningProvider"),
-        reasoningModel: safeIdentifier("reasoningModel"),
+        reasoningProvider: importedReasoningProvider,
+        reasoningModel: importedModel(
+          "reasoning",
+          "reasoningModel",
+          importedReasoningProvider,
+          "reasoningProvider"
+        ),
         cloudReasoningBaseUrl: importedBaseUrl("cloudReasoningBaseUrl"),
         llamaServerIdleTimeoutMinutes: checkedValue(
           "llamaServerIdleTimeoutMinutes",
@@ -2065,6 +2181,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const isUpdateAvailable =
     !updateStatus.isDevelopment && (updateStatus.updateAvailable || updateStatus.updateDownloaded);
+  // Linux reports systemUpdates: Software Updater, not this panel, updates it.
+  const linuxUpdates = typeof updateStatus.systemUpdates === "boolean";
 
   const permissionsHook = usePermissions(showAlertDialog, { checkPasteToolsOnMount: false });
   const { checkPasteToolsAvailability } = permissionsHook;
@@ -2072,6 +2190,10 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
   const installTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isUsingGnomeHotkeys, setIsUsingGnomeHotkeys] = useState(false);
+  // GNOME on Wayland can report a hold, but has not approved the shortcut yet.
+  // GNOME Wayland's hold shortcut, as main reports it.
+  const [gnomeHold, setGnomeHold] = useState<GnomeHoldState | null>(null);
+  const [gnomeHoldAsking, setGnomeHoldAsking] = useState(false);
 
   const platform = useMemo(() => {
     if (typeof window !== "undefined" && window.electronAPI?.getPlatform) {
@@ -2113,15 +2235,14 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartLaunchMode, setAutoStartLaunchMode] = useState<AutoStartLaunchMode>("tray");
+  // True on a Linux Wayland session, where a login start opens the panel instead of
+  // minimising it (#184).
+  const [minimizedOpensWindow, setMinimizedOpensWindow] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
   const [autoStartLoading, setAutoStartLoading] = useState(true);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (platform === "linux") {
-      setAutoStartLoading(false);
-      return;
-    }
     const loadAutoStart = async () => {
       if (window.electronAPI?.getAutoStartEnabled) {
         try {
@@ -2131,6 +2252,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           ]);
           setAutoStartEnabled(enabled);
           setAutoStartLaunchMode(launchMode);
+          const limits = await window.electronAPI.getAutoStartLaunchLimits?.();
+          setMinimizedOpensWindow(Boolean(limits?.minimizedOpensWindow));
         } catch (error) {
           console.error("Failed to get auto-start status:", error);
         }
@@ -2201,19 +2324,51 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
   }, [activeSection, checkPasteToolsAvailability]);
 
   useEffect(() => {
+    let probeRecheck: number | undefined;
+    let tries = 0;
+    let mounted = true;
     const checkHotkeyMode = async () => {
       try {
         const info = await window.electronAPI?.getHotkeyModeInfo();
+        if (!mounted) return;
         if (info?.isUsingGnome) {
           setIsUsingGnomeHotkeys(true);
           setActivationMode("tap");
+        }
+        setGnomeHoldAvailable(Boolean(info?.gnomeHold?.available));
+        setGnomeHold(info?.gnomeHold ?? null);
+        // GNOME's portal check runs at launch; ask again until it has ended.
+        if (info?.gnomeHold?.probed === false && tries++ < 20) {
+          probeRecheck = window.setTimeout(checkHotkeyMode, 500);
+        } else if (isWaitingForGnomeHold(info?.gnomeHold, activationMode)) {
+          // The focus can come back before GNOME's answer is saved, and nothing
+          // else says when it is: keep asking while the page says "Waiting" (#219).
+          window.clearTimeout(probeRecheck);
+          probeRecheck = window.setTimeout(checkHotkeyMode, 1000);
         }
       } catch (error) {
         console.error("Failed to check hotkey mode:", error);
       }
     };
     checkHotkeyMode();
-  }, [setActivationMode]);
+    // Only GNOME on Wayland binds the key through a window that takes time.
+    if (platform !== "linux") {
+      return () => {
+        mounted = false;
+        window.clearTimeout(probeRecheck);
+      };
+    }
+    // A mode change binds the key again, which takes a moment. GNOME's
+    // approval dialog takes the focus, so its answer is known when it returns.
+    const recheck = window.setTimeout(checkHotkeyMode, 1500);
+    window.addEventListener("focus", checkHotkeyMode);
+    return () => {
+      mounted = false;
+      window.clearTimeout(recheck);
+      window.clearTimeout(probeRecheck);
+      window.removeEventListener("focus", checkHotkeyMode);
+    };
+  }, [setActivationMode, activationMode, dictationKey, platform]);
 
   useEffect(() => {
     if (updateError) {
@@ -2338,64 +2493,67 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
             </div>
 
             {/* Startup */}
-            {platform !== "linux" && (
-              <div>
-                <SectionHeader
-                  title="Startup"
-                  description="Have dictation ready when you sign in"
-                />
-                <SettingsPanel>
+            <div>
+              <SectionHeader title="Startup" description="Have dictation ready when you sign in" />
+              <SettingsPanel>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label="Launch PrivateTranscribe when you start your computer"
+                    description="Your dictation hotkey is ready to go the moment you log in."
+                  >
+                    <Toggle
+                      checked={autoStartEnabled}
+                      onChange={(checked: boolean) => handleAutoStartChange(checked)}
+                      disabled={autoStartLoading}
+                    />
+                  </SettingsRow>
+                  {autoStartError && (
+                    <p className="text-[13px] text-destructive mt-2 leading-relaxed">
+                      {autoStartError}
+                    </p>
+                  )}
+                </SettingsPanelRow>
+
+                {autoStartEnabled && (
                   <SettingsPanelRow>
                     <SettingsRow
-                      label="Launch PrivateTranscribe when you start your computer"
-                      description="Your dictation hotkey is ready to go the moment you log in."
+                      label="At login, open as"
+                      description={
+                        autoStartLaunchMode === "tray"
+                          ? platform === "linux"
+                            ? `Starts quietly in the tray. On a desktop without tray icons it ${
+                                minimizedOpensWindow
+                                  ? "opens the control panel"
+                                  : "starts minimized"
+                              } instead.`
+                            : "Starts quietly in the tray."
+                          : autoStartLaunchMode === "minimized"
+                            ? minimizedOpensWindow
+                              ? "Opens the control panel on Wayland, where a minimized start is not reliable yet."
+                              : "Starts minimized in the taskbar."
+                            : "Opens the control panel."
+                      }
                     >
-                      <Toggle
-                        checked={autoStartEnabled}
-                        onChange={(checked: boolean) => handleAutoStartChange(checked)}
-                        disabled={autoStartLoading}
-                      />
-                    </SettingsRow>
-                    {autoStartError && (
-                      <p className="text-[13px] text-destructive mt-2 leading-relaxed">
-                        {autoStartError}
-                      </p>
-                    )}
-                  </SettingsPanelRow>
-
-                  {autoStartEnabled && (
-                    <SettingsPanelRow>
-                      <SettingsRow
-                        label="At login, open as"
-                        description={
-                          autoStartLaunchMode === "tray"
-                            ? "Starts quietly in the tray."
-                            : autoStartLaunchMode === "minimized"
-                              ? "Starts minimized in the taskbar."
-                              : "Opens the control panel."
+                      <Select
+                        value={autoStartLaunchMode}
+                        onValueChange={(value) =>
+                          handleAutoStartLaunchModeChange(value as AutoStartLaunchMode)
                         }
                       >
-                        <Select
-                          value={autoStartLaunchMode}
-                          onValueChange={(value) =>
-                            handleAutoStartLaunchModeChange(value as AutoStartLaunchMode)
-                          }
-                        >
-                          <SelectTrigger className="w-[180px]">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="tray">Tray only</SelectItem>
-                            <SelectItem value="minimized">Minimized</SelectItem>
-                            <SelectItem value="window">Open window</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </SettingsRow>
-                    </SettingsPanelRow>
-                  )}
-                </SettingsPanel>
-              </div>
-            )}
+                        <SelectTrigger className="w-[180px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="tray">Tray only</SelectItem>
+                          <SelectItem value="minimized">Minimized</SelectItem>
+                          <SelectItem value="window">Open window</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </SettingsRow>
+                  </SettingsPanelRow>
+                )}
+              </SettingsPanel>
+            </div>
             {/* Privacy & History */}
             <div>
               <SectionHeader
@@ -2732,13 +2890,15 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                     description={
                       !officialBuild
                         ? "Updates are off in copies built from source. Official builds are at privatetranscribe.com."
-                        : updateStatus.isDevelopment
-                          ? "Running in development mode"
-                          : updateStatus.manualInstallRequired
-                            ? "This unpacked copy needs the official installer"
-                            : isUpdateAvailable
-                              ? "A newer version is available"
-                              : "You're on the latest version"
+                        : linuxUpdates
+                          ? updateStatus.message
+                          : updateStatus.isDevelopment
+                            ? "Running in development mode"
+                            : updateStatus.manualInstallRequired
+                              ? "This unpacked copy needs the official installer"
+                              : isUpdateAvailable
+                                ? "A newer version is available"
+                                : "You're on the latest version"
                     }
                   >
                     <div className="flex items-center gap-2.5">
@@ -2747,7 +2907,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                       </span>
                       {updateStatus.isDevelopment ? (
                         <Badge variant="warning">Dev</Badge>
-                      ) : !officialBuild ? null : updateStatus.manualInstallRequired ? (
+                      ) : !officialBuild ? null : linuxUpdates ? (
+                        <Badge variant="outline">
+                          {updateStatus.systemUpdates ? "System" : "Manual"}
+                        </Badge>
+                      ) : updateStatus.manualInstallRequired ? (
                         <Badge variant="warning">Installer</Badge>
                       ) : isUpdateAvailable ? (
                         <Badge variant="success">Update</Badge>
@@ -2758,7 +2922,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                   </SettingsRow>
                 </SettingsPanelRow>
 
-                {officialBuild && (
+                {officialBuild && !linuxUpdates && (
                   <SettingsPanelRow>
                     <div className="space-y-2.5">
                       {updateStatus.manualInstallRequired ? (
@@ -2963,12 +3127,44 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                   />
                 </SettingsPanelRow>
 
-                {!isUsingGnomeHotkeys && (
+                {!isUsingGnomeHotkeys && canHoldToTalk() && (
                   <SettingsPanelRow>
                     <p className="text-[11px] font-medium text-muted-foreground/80 mb-2">
                       Activation Mode
                     </p>
                     <ActivationModeSelector value={activationMode} onChange={setActivationMode} />
+                    {gnomeHold?.available && !gnomeHold.active && activationMode !== "tap" && (
+                      <div
+                        className="mt-2 flex items-center justify-between gap-3"
+                        data-testid="gnome-hold-note"
+                      >
+                        <p className="text-[11px] text-muted-foreground/80">
+                          {gnomeHold.failed
+                            ? "Tap only for now: GNOME didn't set up the hold shortcut, so a press starts dictation and the next press stops it."
+                            : gnomeHold.declined || gnomeHold.deferred
+                              ? "Tap only for now: GNOME hasn't allowed the hold shortcut, so a press starts dictation and the next press stops it."
+                              : "Waiting for GNOME. Choose Add in its Add Keyboard Shortcuts window to use Hold."}
+                        </p>
+                        {(gnomeHold.declined || gnomeHold.deferred || gnomeHold.failed) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={gnomeHoldAsking}
+                            onClick={async () => {
+                              setGnomeHoldAsking(true);
+                              try {
+                                const state = await window.electronAPI?.gnomeHoldAskAgain?.();
+                                if (state) setGnomeHold(state);
+                              } finally {
+                                setGnomeHoldAsking(false);
+                              }
+                            }}
+                          >
+                            {gnomeHold.failed ? "Try again" : "Ask GNOME again"}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </SettingsPanelRow>
                 )}
               </SettingsPanel>
@@ -3257,7 +3453,11 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
               <MicPermissionWarning
                 error={permissionsHook.micPermissionError}
                 onOpenSoundSettings={permissionsHook.openSoundInputSettings}
-                onOpenPrivacySettings={permissionsHook.openMicPrivacySettings}
+                onOpenPrivacySettings={
+                  permissionsHook.micStatus === "no-device"
+                    ? undefined
+                    : permissionsHook.openMicPrivacySettings
+                }
               />
             )}
 
@@ -3276,6 +3476,15 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                 </SettingsPanelRow>
               </SettingsPanel>
             </div>
+
+            {/* GNOME Wayland pastes only after the user allows it in GNOME's window. */}
+            {platform === "linux" &&
+              permissionsHook.pasteToolsInfo?.method === "gnome-remote-desktop" && (
+                <GnomePasteCard
+                  state={permissionsHook.pasteToolsInfo.gnomePaste}
+                  onChange={() => void permissionsHook.checkPasteToolsAvailability()}
+                />
+              )}
 
             {/* Linux paste tools info */}
             {platform === "linux" &&

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { createWindowsHoldDictation } = require("../../../src/helpers/windowsHoldDictation");
 
@@ -99,5 +99,91 @@ describe("createWindowsHoldDictation", () => {
 
     expect(window.log).toEqual(["DROPPED cancel 1", "start 1", "cancel 1", "start 2"]);
     expect(window.renderer.recordingHold).toBe(2);
+  });
+});
+
+describe("a lock while a dictation records", () => {
+  const { discardDictationOnLock } = require("../../../src/helpers/windowsHoldDictation");
+  const ActivationGestureController = require("../../../src/helpers/activationGestureController");
+  const { EventEmitter } = require("node:events");
+
+  function heldKey(mode: "push" | "tapHold" | "tap") {
+    vi.useFakeTimers();
+    const windowManager = {
+      sendToggleDictation: vi.fn(),
+      sendStartDictation: vi.fn(async () => {}),
+      sendStopDictation: vi.fn(),
+      sendCancelDictation: vi.fn(),
+      sendDiscardDictation: vi.fn(),
+    };
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
+    const gestureController = new ActivationGestureController({
+      mode,
+      ...createWindowsHoldDictation({ windowManager, logger }),
+    });
+    const powerMonitor = new EventEmitter();
+    discardDictationOnLock({ powerMonitor, gestureController, windowManager, logger });
+    return { windowManager, gestureController, powerMonitor, logger };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("throws the held recording away and pastes nothing", async () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("push");
+    gestureController.keyDown();
+    vi.advanceTimersByTime(200);
+    await Promise.resolve();
+    expect(windowManager.sendStartDictation).toHaveBeenCalledWith(1);
+
+    powerMonitor.emit("lock-screen");
+    // The release the lock screen swallowed, or the next one, does nothing.
+    gestureController.keyUp();
+
+    expect(windowManager.sendCancelDictation).toHaveBeenCalledWith(1);
+    expect(windowManager.sendStopDictation).not.toHaveBeenCalled();
+  });
+
+  it("tells the overlay of the lock before it cancels the hold", async () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("push");
+    gestureController.keyDown();
+    vi.advanceTimersByTime(200);
+    await Promise.resolve();
+
+    powerMonitor.emit("lock-screen");
+
+    // The overlay must still hold the hold's token when the lock reaches it.
+    expect(windowManager.sendDiscardDictation.mock.invocationCallOrder[0]).toBeLessThan(
+      windowManager.sendCancelDictation.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("drops a Tap-or-hold press before it starts anything", () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("tapHold");
+    gestureController.keyDown();
+    vi.advanceTimersByTime(50);
+
+    powerMonitor.emit("lock-screen");
+    vi.advanceTimersByTime(500);
+    gestureController.keyUp();
+
+    expect(windowManager.sendStartDictation).not.toHaveBeenCalled();
+    expect(windowManager.sendToggleDictation).not.toHaveBeenCalled();
+    expect(windowManager.sendCancelDictation).not.toHaveBeenCalled();
+  });
+
+  it("tells the overlay, which ends a hands-free recording a tap started", () => {
+    const { windowManager, gestureController, powerMonitor } = heldKey("tap");
+    gestureController.keyDown();
+    gestureController.keyUp();
+    expect(windowManager.sendToggleDictation).toHaveBeenCalledTimes(1);
+
+    powerMonitor.emit("lock-screen");
+
+    // Discard, never stop: a stop would transcribe and paste onto the lock screen.
+    expect(windowManager.sendDiscardDictation).toHaveBeenCalledTimes(1);
+    expect(windowManager.sendStopDictation).not.toHaveBeenCalled();
+    expect(windowManager.sendToggleDictation).toHaveBeenCalledTimes(1);
   });
 });

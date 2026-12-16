@@ -247,7 +247,13 @@ class ParakeetClient {
       if (!text) {
         return { success: true, text: "", noSpeech: true, durationSec: prepared.durationSec };
       }
-      return { success: true, text, durationSec: prepared.durationSec, decodeMs };
+      return {
+        success: true,
+        text,
+        durationSec: prepared.durationSec,
+        decodeMs,
+        detectedSpeechSeconds: prepared.detectedSpeechSeconds,
+      };
     } finally {
       this._endRequest();
     }

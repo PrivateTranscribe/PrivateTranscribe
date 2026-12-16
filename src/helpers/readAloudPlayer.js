@@ -26,6 +26,12 @@ import { DEFAULT_KOKORO_VOICE_ID } from "../models/kokoroVoices";
 /** Sentences to synthesize ahead of the one playing, so seams stay gapless. */
 const LOOKAHEAD = 2;
 
+/**
+ * Played sentences kept for a skip back without synthesizing them again.
+ * Older ones are freed: decoded audio is about 5.8 MB a minute.
+ */
+const KEEP_BEHIND = 2;
+
 /** The slice of audio one level reading averages over, in seconds. */
 const LEVEL_WINDOW_S = 0.025;
 
@@ -83,6 +89,8 @@ export class ReadAloudPlayer {
     this.sentences = [];
     this.cache = new Map();
     this.inflight = new Map();
+    /** Which in-flight synth was last asked for as the one waited on. */
+    this.awaited = null;
 
     this.index = 0;
     this.offset = 0;
@@ -91,6 +99,16 @@ export class ReadAloudPlayer {
     this.done = false;
     this.startedAt = 0;
     this.generation = 0;
+    // Counts reads asked for and stops. speak() uses it to notice that it was
+    // stopped or replaced while its text was still being split. The generation
+    // cannot say that: play, pause and seek on the previous text move it too.
+    this.readRequest = 0;
+    // The read whose text is still being split, or 0. While it is, the
+    // sentences on hand belong to the previous text.
+    this.splitRequest = 0;
+    // True from a playFrom() until its audio starts or it gives up. A seek in
+    // that window must start the sentence it lands on, not wait for Play.
+    this.startPending = false;
     /** Bumped whenever the cache is invalidated, so late synths cannot write into it. */
     this.epoch = 0;
 
@@ -250,9 +268,21 @@ export class ReadAloudPlayer {
   async ensure(i, { priority = "interactive" } = {}) {
     if (i < 0 || i >= this.sentences.length) return null;
     if (this.cache.has(i)) return this.cache.get(i);
-    if (this.inflight.has(i)) return this.inflight.get(i);
+    if (this.inflight.has(i)) {
+      if (priority === "interactive") this.awaitInflight(`sentence:${i}`, this.inflight.get(i));
+      return this.inflight.get(i);
+    }
 
     const epoch = this.epoch;
+    const request = {
+      text: this.sentences[i],
+      voice: this.voice,
+      speed: this.speed,
+      epoch,
+      channel: "readaloud",
+      withWordTimings: true,
+    };
+    if (priority === "interactive") this.awaited = `sentence:${i}`;
     // Stage timings are only recorded for the sentence TTFA measures - the one
     // in flight while ttfaMark is armed. Without this guard, prefetch()'s
     // warm-engine ensure() calls land right after first audio and overwrite
@@ -265,17 +295,14 @@ export class ReadAloudPlayer {
         // is warm, the whole 326MB load when it is not - which is the number
         // the trigger-lag gate exists to drive down.
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
+        // Queue steering for the main-process engine: the sentence being
+        // waited on outranks lookahead, and a bumped epoch retires queued
+        // synths from the previous press. The priority is read now, not when
+        // the sentence was asked for: skips during a cold engine load can
+        // have moved the wait to another sentence.
         return this.api.readAloudSynth({
-          text: this.sentences[i],
-          voice: this.voice,
-          speed: this.speed,
-          // Queue steering for the main-process engine: the sentence being
-          // waited on outranks lookahead, and a bumped epoch retires queued
-          // synths from the previous press.
-          priority,
-          epoch,
-          channel: "readaloud",
-          withWordTimings: true,
+          ...request,
+          priority: this.sendPriority(priority, `sentence:${i}`),
         });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
@@ -289,12 +316,13 @@ export class ReadAloudPlayer {
         const entry = { buffer, synthMs, seconds: samples.length / sampleRate, wordTimings };
         // A synth started before the cache was invalidated must not repopulate it.
         if (epoch === this.epoch) this.cache.set(i, entry);
-        this.inflight.delete(i);
+        // Only this job's own entry: after a Stop a newer job may hold the slot.
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.inflight.delete(i);
+        if (this.inflight.get(i) === job) this.inflight.delete(i);
         // A synth from a superseded press (stale epoch, or any late failure
         // after the listener moved on) must not paint the current read as
         // broken.
@@ -305,6 +333,7 @@ export class ReadAloudPlayer {
         throw err;
       });
 
+    job.request = request;
     this.inflight.set(i, job);
     return job;
   }
@@ -321,25 +350,33 @@ export class ReadAloudPlayer {
    */
   async ensureChunk(key, text) {
     if (this.chunkCache.has(key)) return this.chunkCache.get(key);
-    if (this.chunkInflight.has(key)) return this.chunkInflight.get(key);
+    if (this.chunkInflight.has(key)) {
+      if (key === "head") this.awaitInflight("chunk:head", this.chunkInflight.get(key));
+      return this.chunkInflight.get(key);
+    }
 
     const epoch = this.epoch;
+    // The head is what the press is waiting on; the tail plays a
+    // sentence-length later, so it queues as lookahead and cannot block the
+    // next press's head.
+    const request = {
+      text,
+      voice: this.voice,
+      speed: this.speed,
+      epoch,
+      channel: "readaloud",
+      withWordTimings: true,
+    };
+    const priority = key === "head" ? "interactive" : "prefetch";
+    if (key === "head") this.awaited = "chunk:head";
     const recordTimings = this.ttfaMark !== 0;
     const engineWaitStarted = Date.now();
     const job = this.ensureEngine()
       .then(() => {
         if (recordTimings) this.lastEngineWaitMs = Date.now() - engineWaitStarted;
         return this.api.readAloudSynth({
-          text,
-          voice: this.voice,
-          speed: this.speed,
-          // The head is what the press is waiting on; the tail plays a
-          // sentence-length later, so it queues as lookahead and cannot block
-          // the next press's head.
-          priority: key === "head" ? "interactive" : "prefetch",
-          epoch,
-          channel: "readaloud",
-          withWordTimings: true,
+          ...request,
+          priority: this.sendPriority(priority, "chunk:head"),
         });
       })
       .then(({ pcm, sampleRate, synthMs, wordTimings = [] }) => {
@@ -380,17 +417,50 @@ export class ReadAloudPlayer {
             .filter((word) => word.endTime > word.startTime),
         };
         if (epoch === this.epoch) this.chunkCache.set(key, entry);
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         if (recordTimings) this.lastSynthMs = synthMs;
         return entry;
       })
       .catch((err) => {
-        this.chunkInflight.delete(key);
+        if (this.chunkInflight.get(key) === job) this.chunkInflight.delete(key);
         throw err;
       });
 
+    job.request = request;
     this.chunkInflight.set(key, job);
     return job;
+  }
+
+  /**
+   * Mark a synth already on its way as the one the listener now waits on.
+   * The engine queue moves older waiting synths behind the newest one, so a
+   * sentence a burst of skips passed over must be asked for again when Back
+   * returns to it. The queue joins that request to the work already queued or
+   * running, so nothing is synthesized twice.
+   */
+  /** Interactive only while its sentence is still the one waited on. */
+  sendPriority(priority, key) {
+    return priority === "interactive" && this.awaited !== key ? "prefetch" : priority;
+  }
+
+  awaitInflight(key, job) {
+    if (this.awaited === key) return;
+    this.awaited = key;
+    if (!job.request) return;
+    this.api.readAloudSynth({ ...job.request, priority: "interactive" })?.catch?.(() => {});
+  }
+
+  /** Free the audio of sentences more than KEEP_BEHIND behind the one playing. */
+  releasePlayed() {
+    for (const i of this.cache.keys()) {
+      if (i < this.index - KEEP_BEHIND) this.cache.delete(i);
+    }
+    // The first sentence's two halves hold the same audio as its cache entry.
+    if (this.index > KEEP_BEHIND && (this.firstChunks || this.chunkCache.size)) {
+      this.firstChunks = null;
+      this.chunkTailAt = null;
+      this.chunkCache.clear();
+    }
   }
 
   prefetch() {
@@ -484,6 +554,7 @@ export class ReadAloudPlayer {
     src.onended = () => {};
     src.start(0);
 
+    this.startPending = false;
     this.source = src;
     // Both chunks share this anchor with offset 0, so elapsed() keeps reading
     // as time into sentence 0 straight across the seam. Nothing re-anchors when
@@ -540,6 +611,7 @@ export class ReadAloudPlayer {
     this.stopSource();
     this.playing = false;
     this.playbackWords = [];
+    this.startPending = true;
 
     if (i >= this.sentences.length) {
       this.finish();
@@ -548,9 +620,11 @@ export class ReadAloudPlayer {
 
     this.index = Math.max(0, i);
     this.offset = off;
+    this.releasePlayed();
 
     const ctx = this.getContext();
     if (!ctx) {
+      this.startPending = false;
       this.error = "No AudioContext available";
       this.status = "error";
       return;
@@ -585,11 +659,20 @@ export class ReadAloudPlayer {
       } else {
         entry = await this.ensure(this.index);
       }
-    } catch {
-      return; // status/error already set by ensure()
+    } catch (err) {
+      if (gen !== this.generation) return;
+      this.startPending = false;
+      // ensure() has set the error already; a failed chunk of the first
+      // sentence has not, and would leave the pill on "Preparing".
+      if (this.status !== "error") {
+        this.error = String(err?.message || err);
+        this.status = "error";
+      }
+      return;
     }
     if (gen !== this.generation || !entry) return;
 
+    this.startPending = false;
     const src = ctx.createBufferSource();
     src.buffer = entry.buffer;
     src.connect(ctx.destination);
@@ -619,6 +702,7 @@ export class ReadAloudPlayer {
     this.splitMs = null;
     this.lastEngineWaitMs = null;
     this.lastCtxWaitMs = null;
+    const request = ++this.readRequest;
     this.generation++;
     this.epoch++;
     this.stopSource();
@@ -630,18 +714,29 @@ export class ReadAloudPlayer {
     this.playbackWords = [];
     this.chunkCache.clear();
     this.chunkInflight.clear();
+    this.awaited = null;
     this.error = null;
+    this.startPending = false;
 
     this.status = "splitting";
+    this.splitRequest = request;
+    let sentences;
     try {
-      this.sentences = await this.api.readAloudSplit(text);
+      sentences = await this.api.readAloudSplit(text);
     } catch (err) {
+      if (this.splitRequest === request) this.splitRequest = 0;
+      if (request !== this.readRequest) return;
       // Surfaced through getState() rather than thrown: callers are hotkeys and
       // click handlers with nowhere to put a rejection.
       this.error = String(err?.message || err);
       this.status = "error";
       return;
     }
+    // A Stop or a newer read arrived while the text was being split. This
+    // read is over: starting it now would play what the user just stopped.
+    if (this.splitRequest === request) this.splitRequest = 0;
+    if (request !== this.readRequest) return;
+    this.sentences = sentences;
     this.index = 0;
     this.offset = 0;
     this.splitMs = Date.now() - this.ttfaMark;
@@ -651,6 +746,15 @@ export class ReadAloudPlayer {
     }
 
     await this.playFrom(0, 0, { useFirstChunks: true });
+  }
+
+  /**
+   * True while a new text is being split. The sentences on hand are still the
+   * previous text's, so play and skip would start or synthesize old audio into
+   * the new read. The new read starts on its own once its sentences arrive.
+   */
+  splittingNewText() {
+    return Boolean(this.splitRequest) && this.splitRequest === this.readRequest;
   }
 
   pause() {
@@ -663,21 +767,26 @@ export class ReadAloudPlayer {
   }
 
   resume() {
-    if (this.playing || !this.sentences.length) return;
+    if (this.playing || !this.sentences.length || this.splittingNewText()) return;
     this.playFrom(this.index, this.offset);
   }
 
   toggle() {
-    if (!this.sentences.length) return;
+    if (!this.sentences.length || this.splittingNewText()) return;
     if (this.playing) this.pause();
     else this.playFrom(this.index, this.offset);
   }
 
   seek(delta) {
     if (!this.sentences.length) return;
+    if (this.splittingNewText()) return;
     const target = Math.min(Math.max(this.index + delta, 0), this.sentences.length - 1);
-    if (this.playing) {
-      this.playFrom(target, 0);
+    // A sentence still being prepared counts as playing: the listener is
+    // waiting for audio, and a skip moves that wait to the new sentence.
+    if (this.playing || this.startPending) {
+      // Back to the first sentence plays its head as soon as it is ready,
+      // as the first press did, rather than waiting for the whole sentence.
+      this.playFrom(target, 0, { useFirstChunks: target === 0 && !this.cache.has(0) });
     } else {
       this.index = target;
       this.offset = 0;
@@ -694,19 +803,25 @@ export class ReadAloudPlayer {
 
   finish() {
     this.done = true;
+    this.startPending = false;
     this.playing = false;
     this.stopSource();
     this.status = "finished";
+    // Nothing plays this audio again: the next read starts with speak().
+    this.clearCache();
   }
 
   stop() {
     this.done = false;
+    this.readRequest++;
     this.generation++;
     this.stopSource();
+    this.startPending = false;
     this.playing = false;
     this.index = 0;
     this.offset = 0;
     this.status = "stopped";
+    this.clearCache();
   }
 
   clearCache() {
@@ -718,6 +833,7 @@ export class ReadAloudPlayer {
     this.playbackWords = [];
     this.chunkCache.clear();
     this.chunkInflight.clear();
+    this.awaited = null;
   }
 
   dispose() {

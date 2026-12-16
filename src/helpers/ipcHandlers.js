@@ -7,15 +7,23 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 
 const execFileAsync = promisify(execFile);
-const { requestAppReset } = require("./appReset");
+const { requestAppReset, relaunchOptions } = require("./appReset");
 const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { isOfficialBuild } = require("./officialBuild");
 const { getSystemPrompt } = require("./prompts");
 const { buildAnthropicRequestBody, readAnthropicText } = require("./anthropicReasoning");
 const GnomeShortcutManager = require("./gnomeShortcut");
+const {
+  findGnomeKeyOwner,
+  getGnomeShortcutRegistry,
+  readGnomeKeyOwners,
+  usesGnomeShortcuts,
+} = require("./gnomeShortcutRegistry");
 const HardwareDetector = require("./hardwareDetector");
+const { writePrivateFile } = require("./privateFile");
 const ReadAloudHotkey = require("./readAloudHotkey");
+const { createRepeatGuard } = require("./keyRepeatGuard");
 const AgentModeHotkey = require("./agentModeHotkey");
 const { AgentPromptRewriter } = require("./agentPromptRewriter");
 const ReadAloudPlaybackKeys = require("./readAloudPlaybackKeys");
@@ -29,6 +37,7 @@ const audioDuckingManager = require("./audioDuckingManager");
 const mediaController = require("./mediaController");
 const micWatcher = require("./micWatcher");
 const voiceMuter = require("./voiceMuter");
+const { createVoiceMuteDictation } = require("./voiceMuteDictation");
 const { formatTranscript } = require("./transcriptFormatter");
 const { describeFileTranscriptionError } = require("./fileTranscriptionError");
 const { isCancelledError, WHISPER_BUSY_WITH_FILE } = require("./whisperServer");
@@ -45,12 +54,14 @@ const {
   buildAutoStartLaunchOptions,
   buildAutoStartSetOptions,
   canRegisterAutoStart,
+  canStartMinimized,
   resolveAutoStartEnabled,
 } = require("./autoStartLoginItemSettings");
 const {
   readAutoStartRegistryState,
   registryAutoStartEnabled,
 } = require("./windowsAutoStartRegistry");
+const linuxAutoStart = require("./linuxAutoStart");
 
 // Shared with the window navigation guard so the two openExternal paths cannot
 // drift apart. See navigationGuard.js for the protocol allowlist rationale.
@@ -281,7 +292,20 @@ class IPCHandlers {
     // The Read Aloud global shortcut. Registration is driven by the renderer
     // (readaloud-sync-hotkey) because the toggle and the accelerator live in
     // localStorage, which the main process cannot read.
-    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak());
+    // On GNOME Wayland, Electron's global keys fire only while one of the app's
+    // windows has focus, so Read Aloud's keys are GNOME custom shortcuts there.
+    const appShortcuts = usesGnomeShortcuts() ? getGnomeShortcutRegistry() : undefined;
+    // Where a held key repeats (X11, GNOME's custom shortcuts), each key gets
+    // a guard so a hold counts once (#214).
+    const keyRepeatGuard = () =>
+      createRepeatGuard({
+        ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+        gnomeShortcuts: usesGnomeShortcuts(),
+      });
+    this.readAloudHotkey = new ReadAloudHotkey(() => this.readSelectionAndSpeak(), {
+      shortcuts: appShortcuts,
+      repeatGuard: keyRepeatGuard(),
+    });
     // Agent Mode's hold-to-talk key. Same reason the registration is renderer
     // driven: the toggle and the key live in localStorage.
     this.agentModeHoldActive = false;
@@ -312,7 +336,10 @@ class IPCHandlers {
     });
     // Pause and skip, held only while a read is on screen. The overlay owns
     // playback, so a press is forwarded to it rather than acted on here.
-    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op));
+    this.readAloudPlaybackKeys = new ReadAloudPlaybackKeys((op) => this.sendReadAloudControl(op), {
+      shortcuts: appShortcuts,
+      createRepeatGuard: keyRepeatGuard,
+    });
     // Quiet every OTHER app while a read is on screen. Deliberately NOT
     // audioDuckingManager: that one moves the master volume, which sits above
     // our own playback and would quiet the voice along with everything else.
@@ -497,7 +524,28 @@ class IPCHandlers {
     });
   }
 
+  // Writes the login entry. Electron's setLoginItemSettings has no Linux support, so
+  // there the app writes its own XDG autostart file (#184).
+  _writeLoginItem(enabled, launchMode, startupApproved = undefined) {
+    if (process.platform === "linux") {
+      linuxAutoStart.setAutostartEnabled(enabled, {
+        launchMode,
+        command: linuxAutoStart.launchCommand({
+          execPath: process.execPath,
+          isPackaged: app.isPackaged,
+          appPath: app.getAppPath(),
+        }),
+      });
+      return;
+    }
+    app.setLoginItemSettings(this._buildAutoStartSetOptions(enabled, launchMode, startupApproved));
+  }
+
   _getAutoStartEnabled(launchMode = this._readAutoStartLaunchMode()) {
+    if (process.platform === "linux") {
+      return linuxAutoStart.isAutostartEnabled();
+    }
+
     // Report what the OS will actually do, not what Electron infers. On Windows read the
     // Run key and the StartupApproved flag directly: getLoginItemSettings reports
     // executableWillLaunchAtLogin true for an app with no Run entry at all, which pinned
@@ -594,6 +642,12 @@ class IPCHandlers {
       return { enabled: this.windowManager.isOverlaySnapToTaskbarEnabled() };
     });
 
+    ipcMain.on("overlay-recording", (event, active) => {
+      if (event.sender === this.windowManager.mainWindow?.webContents) {
+        this.windowManager.setOverlayRecording(active === true);
+      }
+    });
+
     ipcMain.handle("notify-dictation-completed", () => {
       // When overlay is disabled, destroy the hidden window after dictation
       // to eliminate DWM lag while gaming.
@@ -614,6 +668,8 @@ class IPCHandlers {
       await this.windowManager.openControlPanel(destination);
       return { success: true };
     });
+
+    ipcMain.handle("is-control-panel-shown", () => this.windowManager.isControlPanelShown());
 
     ipcMain.handle("set-main-window-interactivity", (event, shouldCapture) => {
       this.windowManager.setMainWindowInteractivity(Boolean(shouldCapture));
@@ -646,6 +702,10 @@ class IPCHandlers {
       return this.environmentManager.saveOpenAIKey(key);
     });
 
+    ipcMain.handle("get-key-protection", async () => {
+      return this.environmentManager.getKeyProtection();
+    });
+
     ipcMain.handle("create-production-env-file", async (event, apiKey) => {
       return this.environmentManager.createProductionEnvFile(apiKey);
     });
@@ -676,16 +736,17 @@ class IPCHandlers {
         return { success: true, skipped: true };
       }
       try {
-        const result = this.databaseManager.saveTranscription(text, durationSeconds, options);
+        // The retention limit is enforced in the same commit as the save, so
+        // a transcript beyond the limit is never on disk on its own. A trim
+        // that fails is non-fatal: the save itself stands.
+        const result = this.databaseManager.saveTranscription(text, durationSeconds, {
+          ...options,
+          trimTo: this.historyLimit,
+        });
+        if (result?.trimFailed) {
+          debugLogger.error("Failed to trim transcriptions after save");
+        }
         if (result?.success && result?.transcription) {
-          // Enforce the retention limit immediately after each save.
-          // trimTranscriptions is a no-op if count <= limit, so this is always safe.
-          try {
-            this.databaseManager.trimTranscriptions(this.historyLimit);
-          } catch (trimErr) {
-            // Non-fatal - the save itself succeeded; log and continue.
-            debugLogger.error("Failed to trim transcriptions after save:", trimErr);
-          }
           setImmediate(() => {
             this.broadcastToWindows("transcription-added", result.transcription);
           });
@@ -695,6 +756,16 @@ class IPCHandlers {
         debugLogger.error("[IPC:db-save-transcription] error:", err.message);
         return { success: false, error: err.message };
       }
+    });
+
+    // A damaged history file found at startup was moved aside; the control
+    // panel asks for this when it opens and shows it until dismissed.
+    ipcMain.handle("db-get-recovery-notice", async () => {
+      return this.databaseManager.getRecoveryNotice?.() ?? null;
+    });
+
+    ipcMain.handle("db-dismiss-recovery-notice", async () => {
+      return this.databaseManager.dismissRecoveryNotice?.() ?? { success: true };
     });
 
     ipcMain.handle("db-record-transcription-activity", async (event, text, durationSeconds) => {
@@ -879,6 +950,11 @@ class IPCHandlers {
       if (Notification.isSupported()) {
         new Notification({ title: title || "PrivateTranscribe", body: body || "" }).show();
       }
+    });
+
+    ipcMain.handle("gnome-paste-allow", async () => {
+      const gnomePaste = this.clipboardManager.getGnomeWaylandPaste();
+      return gnomePaste ? gnomePaste.requestPermission() : null;
     });
 
     ipcMain.handle("check-paste-tools", async () => {
@@ -1796,12 +1872,12 @@ class IPCHandlers {
       // state files are what actually guarantee recovery, and the next start
       // repairs from them if the process dies before PowerShell returns.
       try {
-        void this.readAloudDucking.restore();
+        void this.readAloudDucking.restore().finally(() => this.readAloudDucking.dispose());
       } catch {
         // Shutting down.
       }
       try {
-        void audioDuckingManager.restore();
+        void audioDuckingManager.restore().finally(() => audioDuckingManager.dispose());
       } catch {
         // Shutting down.
       }
@@ -1823,7 +1899,15 @@ class IPCHandlers {
       // Quit the normal way, so before-quit stops everything else that holds a
       // file, and start again. setImmediate lets this reply reach the renderer.
       setImmediate(() => {
-        app.relaunch();
+        app.relaunch(
+          relaunchOptions({
+            platform: process.platform,
+            execPath: process.execPath,
+            argv: process.argv,
+            appImage: process.env.APPIMAGE,
+            launcherPath: linuxAutoStart.launcherPath,
+          })
+        );
         app.quit();
       });
       return { success: true, message: "Restarting to finish the reset" };
@@ -1893,7 +1977,11 @@ class IPCHandlers {
       } else if (hotkeyManager.isSessionHotkeyEnabled()) {
         // Exiting capture mode - re-register globalShortcut if not already registered
         // (Skip native-listener hotkeys: mouse buttons and modifier-only combos like Control+Super)
+        // GNOME Wayland binds the key through GNOME below. Electron's own
+        // shortcut there goes to the portal under a second id, which shows
+        // another dialog and replaces the app's approved list (#195).
         if (
+          !hotkeyManager.isUsingGnome() &&
           !hotkeyManager.areGlobalShortcutsDisabled() &&
           effectiveHotkey &&
           effectiveHotkey !== "GLOBE" &&
@@ -1952,9 +2040,41 @@ class IPCHandlers {
       return { success: true };
     });
 
+    // GNOME Wayland: show GNOME's "Add Keyboard Shortcuts" dialog for the
+    // hold shortcut again, from Settings after a decline or from setup.
+    // GNOME Wayland: what GNOME already runs on a key, so Settings can say so.
+    // Read once for every hotkey field on a page, not once per field.
+    let gnomeKeyOwners = null;
+    ipcMain.handle("gnome-key-owner", async (_event, accelerator) => {
+      if (!usesGnomeShortcuts() || typeof accelerator !== "string" || !accelerator) return null;
+      try {
+        if (!gnomeKeyOwners || Date.now() - gnomeKeyOwners.at > 10_000) {
+          gnomeKeyOwners = { at: Date.now(), owners: readGnomeKeyOwners() };
+        }
+        return findGnomeKeyOwner(accelerator, { owners: gnomeKeyOwners.owners });
+      } catch {
+        return null;
+      }
+    });
+
+    // ifDeferred: setup's end asks only if setup held the dialog back.
+    ipcMain.handle("gnome-hold-ask-again", async (_event, { ifDeferred = false } = {}) => {
+      const hotkeyManager = this.windowManager.hotkeyManager;
+      if (!ifDeferred || hotkeyManager.getGnomeHoldState().deferred) {
+        await hotkeyManager.askGnomeHoldAgain();
+      }
+      return hotkeyManager.getGnomeHoldState();
+    });
+
     ipcMain.handle("get-hotkey-mode-info", async () => {
+      const gnomeHold = this.windowManager.hotkeyManager.getGnomeHoldState();
       return {
-        isUsingGnome: this.windowManager.isUsingGnomeHotkeys(),
+        // True where the key reaches the app only as a press, so tap mode is
+        // all it can do. GNOME's shortcuts portal lifts that, so this waits
+        // until the portal check has ended.
+        isUsingGnome:
+          this.windowManager.isUsingGnomeHotkeys() && gnomeHold.probed && !gnomeHold.available,
+        gnomeHold,
       };
     });
 
@@ -2062,16 +2182,15 @@ class IPCHandlers {
           return {
             success: false,
             enabled: false,
-            error:
-              "Start on boot is unavailable in this dev run: the app is running from a temporary folder Windows will delete.",
+            error: `Start on boot is unavailable in this dev run: the app is running from a temporary folder ${
+              process.platform === "win32" ? "Windows" : "the system"
+            } will delete.`,
           };
         }
 
         // Explicit user action, so the Windows startup approval follows the toggle:
         // turning it on here also re-enables the entry in Task Manager.
-        app.setLoginItemSettings(
-          this._buildAutoStartSetOptions(enabled, launchMode, Boolean(enabled))
-        );
+        this._writeLoginItem(enabled, launchMode, Boolean(enabled));
 
         // setLoginItemSettings is fire-and-forget: it never reports a rejected registry
         // write, so an antivirus blocking the Run key used to leave the toggle showing
@@ -2101,6 +2220,15 @@ class IPCHandlers {
       return this._readAutoStartLaunchMode();
     });
 
+    // What a login launch can really do on this desktop, so Settings can say so.
+    ipcMain.handle("get-auto-start-launch-limits", async () => {
+      return {
+        minimizedOpensWindow: !canStartMinimized({
+          ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+        }),
+      };
+    });
+
     ipcMain.handle("set-auto-start-launch-mode", async (event, mode) => {
       try {
         const previousLaunchMode = this._readAutoStartLaunchMode();
@@ -2114,7 +2242,7 @@ class IPCHandlers {
         // reads any existing entry for node_modules' electron.exe as on — rewriting it from
         // a temp checkout would point the Run key at a directory Windows later deletes.
         if (wasEnabled && this._canRegisterAutoStart()) {
-          app.setLoginItemSettings(this._buildAutoStartSetOptions(true, launchMode, true));
+          this._writeLoginItem(true, launchMode, true);
         }
         debugLogger.debug("Auto-start launch mode updated", {
           launchMode,
@@ -2753,7 +2881,7 @@ class IPCHandlers {
         }
 
         // Write back
-        fs.writeFileSync(envPath, lines.join("\n"), "utf8");
+        writePrivateFile(envPath, lines.join("\n"));
 
         // Update environment variable
         process.env.PT_LOG_LEVEL = enabled ? "debug" : "info";
@@ -2916,39 +3044,18 @@ class IPCHandlers {
 
     // Voice-call mute — hold the voice app's push-to-mute key while dictating,
     // so the room doesn't hear the dictation.
-    ipcMain.handle("voice-mute-start", async (_event, options = {}) => {
-      try {
-        const key = typeof options.key === "string" ? options.key.trim() : "";
-        if (!key) {
-          return { muted: false, reason: "no-key" };
-        }
-
-        // Only act when a known voice app is actually streaming from the
-        // microphone. Holding a mute key outside a call is harmless, but
-        // sending pointless keystrokes into whatever has focus is not.
-        const activeApps = micWatcher.getActiveApps();
-        if (activeApps.length === 0) {
-          return { muted: false, reason: "no-call" };
-        }
-
-        const muted = await voiceMuter.hold(key);
-        return { muted, reason: muted ? "held" : "hold-failed", apps: activeApps };
-      } catch (error) {
-        debugLogger.warn("[IPC] voice-mute-start failed:", error.message);
-        return { muted: false, reason: "error" };
-      }
+    const voiceMuteDictation = createVoiceMuteDictation({
+      micWatcher,
+      voiceMuter,
+      logger: debugLogger,
     });
-
-    ipcMain.handle("voice-mute-stop", async () => {
-      try {
-        // release() is a no-op unless we are the ones holding the key, so this
-        // can never unmute somebody who muted themselves.
-        const released = await voiceMuter.release();
-        return { released };
-      } catch (error) {
-        debugLogger.warn("[IPC] voice-mute-stop failed:", error.message);
-        return { released: false };
-      }
+    ipcMain.handle("voice-mute-start", (_event, options) => voiceMuteDictation.start(options));
+    ipcMain.handle("voice-mute-stop", () => voiceMuteDictation.stop());
+    // The setting lives in the page; the page tells the watcher when it flips,
+    // so turning it on or off takes effect without a restart.
+    ipcMain.handle("voice-mute-set-enabled", (_event, enabled) => {
+      micWatcher.setEnabled(enabled === true);
+      return { ok: true };
     });
 
     // Test cycle for the settings screen: hold the key briefly and release, so

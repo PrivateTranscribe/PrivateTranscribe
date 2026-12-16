@@ -21,10 +21,12 @@ const {
 const {
   resolveLockableLanguage,
   resolveAllowedLanguage,
+  normalizeAllowedLanguages,
   isKnownWhisperLanguage,
 } = require("./whisperLanguage");
 const GpuBinaryManager = require("./gpuBinaryManager");
 const { resolveWhisperThreads } = require("./cpuThreads");
+const { cleanDictationTail } = require("./dictationTail");
 
 const gpuBinaryManager = new GpuBinaryManager();
 // Error code for a CUDA engine that was not started because of its signature.
@@ -304,6 +306,9 @@ class WhisperServerManager {
     // Optional listener invoked when the GPU→CPU fallback engages or recovers,
     // so the UI can tell the user instead of degrading silently.
     this.onEngineFallbackChanged = null;
+    // Set once the user was told the GPU engine runs on the CPU, so the notice
+    // shows once per app session rather than at every restart of the engine.
+    this._gpuEngineOnCpuNoticeSent = false;
 
     // What the engine was actually told, recorded at the moment it was told.
     //
@@ -1011,7 +1016,17 @@ class WhisperServerManager {
       }
       await this._startWithBinary(serverBinary, modelPath, options, isCancelled);
       if (this.isCudaServerBinaryPath(serverBinary)) {
-        const recovered = this.cudaDisabledForSession;
+        // Restored only when the engine's own startup output says it runs on
+        // the GPU: the CUDA build can start and still compute on the CPU.
+        // whisper.cpp prints that line while it loads the model, before its
+        // health check answers, so it is known by now.
+        const recovered = this.cudaDisabledForSession && this.observedBackend === "cuda";
+        if (this.cudaDisabledForSession && this.observedBackend === null) {
+          // Nobody is told the GPU is back, so leave a trace of why.
+          debugLogger.warn("CUDA engine started after a failure but printed no backend line", {
+            cudaPath: serverBinary,
+          });
+        }
         this.cudaDisabledForSession = false;
         this._cudaDisabledAt = null;
         this._cudaFailureCount = 0;
@@ -1019,6 +1034,12 @@ class WhisperServerManager {
         this._cudaBlockedByPolicy = false;
         if (recovered) {
           this._notifyEngineFallbackChanged({ active: false, recovered: true });
+        } else if (this.observedBackend === "cpu" && !this._gpuEngineOnCpuNoticeSent) {
+          // The GPU engine found no graphics card it could use and runs on the
+          // CPU. Nothing failed, so no fallback fires and no retry is armed:
+          // restarting a working engine would be worse. Tell the user once.
+          this._gpuEngineOnCpuNoticeSent = true;
+          this._notifyEngineFallbackChanged({ active: false, gpuEngineOnCpu: true });
         }
       }
     } catch (error) {
@@ -1550,8 +1571,11 @@ class WhisperServerManager {
         diarize = false,
         vad = false,
         longSessionChunk = false,
+        longSessionFinalChunk = false,
         trimTrailingSilence = false,
         speechPieces = true,
+        // Filled with how long each stage took, for the dictation timing log.
+        stageTimings = null,
         onProgress,
         signal,
       } = options;
@@ -1571,7 +1595,15 @@ class WhisperServerManager {
         onProgress({ stage: "converting", percentage: 0 });
       }
 
+      // Where the speech detector heard the dictation end, in the audio that
+      // is sent. Text Whisper places after it was not spoken.
+      let speechEndSeconds = null;
+      let detectedSpeechSeconds;
       finalBuffer = await this._convertToWav(audioBuffer, inputFileName, {
+        onSpeechPrepared: ({ speechEndSample, detectedSpeechSeconds: seconds }) => {
+          speechEndSeconds = Number.isInteger(speechEndSample) ? speechEndSample / 16000 : null;
+          detectedSpeechSeconds = seconds;
+        },
         // whisper.cpp stereo diarization needs two channels; tdrz/tinydiarize stays mono.
         channels: fileMode && diarize ? 2 : 1,
         noiseReduction: fileMode && noiseReduction,
@@ -1579,6 +1611,7 @@ class WhisperServerManager {
         trimTrailingSilence,
         dropSilentResult: longSessionChunk,
         speechCleanup: !fileMode,
+        stageTimings,
         signal,
       });
 
@@ -1652,7 +1685,26 @@ class WhisperServerManager {
       const explicitLanguage = language && language !== "auto" ? language : null;
       let lockedLanguage = explicitLanguage;
 
+      // A dictation ends where its last piece ends. A long dictation arrives
+      // as one call per chunk, and only its final chunk does.
+      const endsDictation = (index) =>
+        !fileMode && index === chunks.length - 1 && (!longSessionChunk || longSessionFinalChunk);
+
+      // Segment times cost about a third more decode time (0.35 s against
+      // 0.27 s per Turbo request on a GPU, measured 7 Dec 2026), so a known
+      // language asks for them only where they are used: the last piece of a
+      // dictation, which is the one that ends where speech ends.
+      const wantsSegments = (index) => endsDictation(index) && Number.isFinite(speechEndSeconds);
+
+      // The full language distribution costs whisper-server another encoder
+      // pass after the text is done (about 80 ms on a GPU). Only two readers
+      // need it: the snap to a spoken language while the language is still
+      // open, and a file's language notice.
+      const hasSpokenLanguages = normalizeAllowedLanguages(allowedLanguages).length > 0;
+      const wantsLanguageProbabilities = () => fileMode || (!lockedLanguage && hasSpokenLanguages);
+
       const results = [];
+      const engineStartedAt = performance.now();
       for (let index = 0; index < chunks.length; index += 1) {
         throwIfCancelled(signal);
         const chunk = chunks[index];
@@ -1678,6 +1730,8 @@ class WhisperServerManager {
             tinydiarize: fileMode && speakerDetection,
             vad,
             longSessionChunk,
+            wantSegments: wantsSegments(index),
+            languageProbabilities: wantsLanguageProbabilities(),
             signal,
           });
         } catch (error) {
@@ -1743,6 +1797,8 @@ class WhisperServerManager {
                 tinydiarize: fileMode && speakerDetection,
                 vad,
                 longSessionChunk,
+                wantSegments: wantsSegments(index),
+                languageProbabilities: fileMode,
                 signal,
               });
             } catch (error) {
@@ -1773,6 +1829,33 @@ class WhisperServerManager {
           }
         }
 
+        // A piece inside one call ends at a cut in the middle of the speech,
+        // so only the last piece is cleaned. A long dictation's chunk is
+        // usually cut at a pause, and its final chunk can be silence the trim
+        // empties, so every chunk loses a known credit line at its end. The speech-end
+        // rule needs the true end and runs on the final chunk only.
+        if (!fileMode && index === chunks.length - 1) {
+          const cleaned = cleanDictationTail(result, {
+            speechEndSeconds: endsDictation(index) ? speechEndSeconds : null,
+            offsetSeconds: chunk.offsetSeconds || 0,
+            durationSeconds: chunk.durationSeconds,
+          });
+          if (cleaned.dropped) {
+            debugLogger.info("Removed text Whisper wrote after the speech ended", {
+              ...cleaned.dropped,
+              chunk: index + 1,
+              chunks: chunks.length,
+            });
+            // The words themselves only at debug level, so a wrong removal
+            // can be traced without keeping dictation text in the usual log.
+            debugLogger.debug("Text Whisper wrote after the speech ended", {
+              removedText: cleaned.removedText,
+              chunk: index + 1,
+            });
+            result = cleaned.result;
+          }
+        }
+
         results.push(
           fileMode ? offsetVerboseJsonSegments(result, chunk.offsetSeconds || 0) : result
         );
@@ -1788,22 +1871,27 @@ class WhisperServerManager {
           });
         }
       }
+      if (stageTimings) {
+        stageTimings.engineRequestMs = Math.round(performance.now() - engineStartedAt);
+        stageTimings.engineChunks = chunks.length;
+      }
 
       // Report the language back only when we were the ones who worked it out.
       // A caller that supplied an explicit language already knows it, and
       // echoing it would let a stale value look like a fresh detection.
-      const withDetectedLanguage = (payload) =>
-        explicitLanguage || !lockedLanguage
-          ? payload
-          : { ...payload, detectedLanguage: lockedLanguage };
+      const withDetection = (payload) => ({
+        ...payload,
+        ...(!explicitLanguage && lockedLanguage ? { detectedLanguage: lockedLanguage } : {}),
+        ...(Number.isFinite(detectedSpeechSeconds) ? { detectedSpeechSeconds } : {}),
+      });
 
-      if (results.length === 1) return withDetectedLanguage(results[0]);
+      if (results.length === 1) return withDetection(results[0]);
 
       if (fileMode && results.some((result) => Array.isArray(result?.segments))) {
-        return withDetectedLanguage(mergeVerboseJsonResults(results));
+        return withDetection(mergeVerboseJsonResults(results));
       }
 
-      return withDetectedLanguage({
+      return withDetection({
         text: results
           .map((result) => (typeof result?.text === "string" ? result.text.trim() : ""))
           .filter(Boolean)
@@ -1869,6 +1957,8 @@ class WhisperServerManager {
       vad = false,
       longSessionChunk = false,
       detectLanguage = false,
+      wantSegments = false,
+      languageProbabilities = true,
       signal,
     } = options;
 
@@ -1903,11 +1993,16 @@ class WhisperServerManager {
     }
 
     // Only verbose_json reliably carries the detected language across
-    // whisper.cpp builds — plain json has returned it inconsistently. Ask for
-    // the richer format solely while we still need to learn the language, so
-    // requests that already know it keep the cheaper response.
-    const responseFormat = fileMode || detectLanguage ? "verbose_json" : "json";
+    // whisper.cpp builds — plain json has returned it inconsistently — and
+    // only verbose_json carries the segment times that show text Whisper wrote
+    // after a dictation's speech had ended. Ask for the richer format only
+    // when one of those is needed, so other requests keep the cheaper one.
+    const responseFormat = fileMode || detectLanguage || wantSegments ? "verbose_json" : "json";
     form.append("response_format", responseFormat);
+    // Sent only where no reader needs the distribution. The text, segments and
+    // detected `language` come from the decode itself and do not change.
+    const skipLanguageProbabilities = responseFormat === "verbose_json" && !languageProbabilities;
+    if (skipLanguageProbabilities) form.append("no_language_probabilities", "true");
     // verbose_json enables token timestamps even for auto-detected dictation;
     // some engines enable them for json too. Their default 60-character wrap
     // can split a word, then output_str adds a newline that our cleanup turns
@@ -1941,6 +2036,7 @@ class WhisperServerManager {
       detectLanguage: !!detectLanguage,
       translate: !!translate,
       responseFormat,
+      languageProbabilities: !skipLanguageProbabilities,
       fileMode: !!fileMode,
       longSessionChunk: !!longSessionChunk,
       durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
@@ -2162,6 +2258,13 @@ class WhisperServerManager {
     const tempTrimmedWavPath = path.join(tempDir, `whisper-trimmed-${tempId}.wav`);
     const tempSpeechWavPath = path.join(tempDir, `whisper-speech-${tempId}.wav`);
     const tempBalancedWavPath = path.join(tempDir, `whisper-balanced-${tempId}.wav`);
+    const stageTimings = options.stageTimings || null;
+    let stageStartedAt = performance.now();
+    const endStage = (name) => {
+      const now = performance.now();
+      if (stageTimings) stageTimings[name] = Math.round(now - stageStartedAt);
+      stageStartedAt = now;
+    };
 
     try {
       await fs.promises.writeFile(tempInputPath, audioBuffer);
@@ -2170,8 +2273,12 @@ class WhisperServerManager {
         channels: options.channels || 1,
         audioFilters: getTranscriptionAudioFilters(options),
       });
+      endStage("conversionMs");
 
       let preparedPath = tempWavPath;
+      // Set when the one-run normalise and trim emptied the audio, which the
+      // trim pass below would only do again.
+      let skipTrim = false;
       if (options.speechCleanup) {
         try {
           const wav = await fs.promises.readFile(tempWavPath);
@@ -2188,24 +2295,47 @@ class WhisperServerManager {
               { signal: options.signal }
             );
             throwIfCancelled(options.signal);
+            if (prepared.available) options.onSpeechPrepared?.(prepared);
             if (prepared.available && prepared.mode !== "unchanged") {
               await fs.promises.writeFile(tempSpeechWavPath, createPcm16WavBuffer(prepared.pcm));
               preparedPath = tempSpeechWavPath;
+              if (stageTimings) stageTimings.speechMode = prepared.mode;
+              debugLogger.debug("Prepared dictation speech", {
+                mode: prepared.mode,
+                regions: prepared.regions,
+                prestarted: prepared.prestarted === true,
+                inputSeconds: info.durationSeconds,
+                outputSeconds: prepared.pcm.length / 32000,
+                speechEndSeconds: Number.isFinite(prepared.speechEndSample)
+                  ? prepared.speechEndSample / 16000
+                  : null,
+              });
               if (prepared.mode === "cleanup") {
                 const { NORMALIZATION_FILTER } = require("./dictationSpeech");
+                endStage("speechDetectionMs");
+                if (options.trimTrailingSilence) {
+                  // Normalise and trim in one ffmpeg run, as Parakeet does. The
+                  // PCM is the same as two runs give (checked 11 Dec 2026).
+                  const merged = await this._normalizeAndTrim(
+                    tempSpeechWavPath,
+                    tempTrimmedWavPath,
+                    NORMALIZATION_FILTER,
+                    options
+                  );
+                  if (merged.audio) {
+                    endStage("speechNormalizeMs");
+                    return merged.audio;
+                  }
+                  skipTrim = merged.emptied;
+                }
                 await convertToWav(tempSpeechWavPath, tempBalancedWavPath, {
                   sampleRate: 16000,
                   channels: 1,
                   audioFilters: [NORMALIZATION_FILTER],
                 });
                 preparedPath = tempBalancedWavPath;
+                endStage("speechNormalizeMs");
               }
-              debugLogger.debug("Prepared dictation speech", {
-                mode: prepared.mode,
-                regions: prepared.regions,
-                inputSeconds: info.durationSeconds,
-                outputSeconds: prepared.pcm.length / 32000,
-              });
             } else if (!prepared.available && prepared.reason !== "cancelled") {
               debugLogger.warn("Speech preparation unavailable; preserving original audio", {
                 reason: prepared.reason,
@@ -2215,16 +2345,22 @@ class WhisperServerManager {
         } catch (error) {
           if (isCancelledError(error)) throw error;
           preparedPath = tempWavPath;
+          options.onSpeechPrepared?.({});
+          skipTrim = false;
           debugLogger.warn("Speech preparation failed; preserving original audio", {
             error: error.message,
           });
         }
       }
 
+      if (options.speechCleanup && stageTimings?.speechMode !== "cleanup") {
+        endStage("speechDetectionMs");
+      }
+
       // Browser MediaRecorder WebM files can contain multiple timestamp clusters.
       // Reversing while decoding that container can discard a cluster, so normalize
       // the complete stream to PCM WAV first and only then trim its trailing silence.
-      if (options.trimTrailingSilence) {
+      if (options.trimTrailingSilence && !skipTrim) {
         try {
           await convertToWav(preparedPath, tempTrimmedWavPath, {
             sampleRate: 16000,
@@ -2261,15 +2397,51 @@ class WhisperServerManager {
 
       return await fs.promises.readFile(preparedPath);
     } finally {
-      for (const f of [
-        tempInputPath,
-        tempWavPath,
-        tempTrimmedWavPath,
-        tempSpeechWavPath,
-        tempBalancedWavPath,
-      ]) {
-        await fs.promises.rm(f, { force: true }).catch(() => {});
-      }
+      // The trim pass, or reading back the prepared audio when there is none.
+      endStage("trimMs");
+      // The files hold the user's audio, so they are gone before this returns,
+      // but side by side rather than one after another.
+      await Promise.all(
+        [
+          tempInputPath,
+          tempWavPath,
+          tempTrimmedWavPath,
+          tempSpeechWavPath,
+          tempBalancedWavPath,
+        ].map((f) => fs.promises.rm(f, { force: true }).catch(() => {}))
+      );
+    }
+  }
+
+  /**
+   * Normalises a cleanup-mode dictation and trims its trailing silence in one
+   * ffmpeg run. `audio` is the result to send. Without it the caller takes the
+   * two-run path: after a failure as before, and after a trim that emptied the
+   * audio with only the normalising run, since the trim would empty it again.
+   */
+  async _normalizeAndTrim(inputPath, outputPath, normalizationFilter, options) {
+    try {
+      await convertToWav(inputPath, outputPath, {
+        sampleRate: 16000,
+        channels: 1,
+        audioFilters: [normalizationFilter, ...getTrailingSilenceFilters()],
+      });
+      const trimmed = await fs.promises.readFile(outputPath);
+      // Measure the PCM payload, not the file: FFmpeg writes a LIST chunk
+      // around zero samples too.
+      const trimmedPcmBytes = parseWavPcmInfo(trimmed)?.dataSize ?? 0;
+      if (trimmedPcmBytes > 0 || options.dropSilentResult) return { audio: trimmed };
+      debugLogger.warn("Trailing-silence trim emptied the audio; using untrimmed input", {
+        trimmedBytes: trimmed.length,
+        trimmedPcmBytes,
+      });
+      return { audio: null, emptied: true };
+    } catch (error) {
+      if (isCancelledError(error)) throw error;
+      debugLogger.warn("Normalise-and-trim failed; normalising and trimming separately", {
+        error: error.message,
+      });
+      return { audio: null, emptied: false };
     }
   }
 

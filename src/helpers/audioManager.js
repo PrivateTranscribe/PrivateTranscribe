@@ -14,10 +14,15 @@ import { isValidApiUrl } from "./urlValidation";
 import { resolveTranscriptionLanguage } from "../utils/languageCompat";
 import { readSpokenLanguages } from "../utils/spokenLanguages";
 import { repairSplitDictionaryTerms } from "../utils/transcriptionTextRepair";
+import { keepsEngineCasing, ordinaryWordsFor } from "../utils/ordinaryWords";
 import { assessTranscriptionCompleteness } from "../utils/transcriptionCompleteness";
 import { getSharedAudioContext } from "../utils/sharedAudioContext";
 import { frameRmsLevels, summarizeSpeechLevels } from "../utils/speechPresence";
 import { classifyNonSpeechArtifact } from "../utils/nonSpeechArtifact";
+import {
+  createDictationStageClock,
+  summarizeDictationStages,
+} from "../utils/dictationStageTimings";
 import { buildDictionaryPrompt } from "../utils/dictionaryPrompt";
 import { areExperimentalFeaturesEnabled } from "../utils/experimentalFeatures";
 import {
@@ -322,6 +327,9 @@ class AudioManager {
     this.onStateChange = null;
     this.onError = null;
     this.onTranscriptionComplete = null;
+    // Per-dictation stage marks for the timing log; see dictationStageTimings.
+    this.pendingStageClock = null;
+    this.activeStageClock = null;
     this.cachedApiKey = null;
     this.cachedApiKeyProvider = null;
     this.cachedTranscriptionEndpoint = null;
@@ -735,7 +743,10 @@ class AudioManager {
   // before it joins the transcript.
   readLongSessionChunkText(item, transcription) {
     const text = String(transcription?.result?.text || "").trim();
-    const artifact = classifyNonSpeechArtifact(text, { durationSeconds: item.durationMs / 1000 });
+    const artifact = classifyNonSpeechArtifact(text, {
+      durationSeconds: item.durationMs / 1000,
+      detectedSpeechSeconds: transcription?.result?.detectedSpeechSeconds,
+    });
     if (!artifact.isArtifact) {
       return text;
     }
@@ -939,8 +950,93 @@ class AudioManager {
     }
   }
 
-  waitForRecorderFinalData() {
-    return new Promise((resolve) => setTimeout(resolve, RECORDER_FINAL_DATA_GRACE_MS));
+  /** The running dictation's stage clock, when this work belongs to it. */
+  /**
+   * The "Dictation stage timings" debug line. The text has been delivered by
+   * now, so a fault here is logged and never reported as a failed dictation.
+   */
+  logStageTimings(stageClock, details) {
+    if (!stageClock) return;
+    try {
+      stageClock.mark("delivered");
+      for (const [name, value] of Object.entries(details)) stageClock.note(name, value);
+      logger.debug("Dictation stage timings", summarizeDictationStages(stageClock), "performance");
+    } catch (error) {
+      logger.warn("Dictation stage timings failed", { error: error?.message }, "performance");
+    }
+  }
+
+  stageClockFor(metadata) {
+    const clock = this.activeStageClock;
+    return clock && clock.generation === metadata?.processingGeneration ? clock : null;
+  }
+
+  /**
+   * Called between requestData() and stop(). Each of them queues one data
+   * event, and Electron 45 delivers both before the stop event (measured 11
+   * Dec 2026, 8 of 8 stops): the requested blob, then the stop's flush.
+   */
+  noteRecorderStopRequested(sessionId, requestedData) {
+    this.recorderStopData = { sessionId, expected: requestedData ? 2 : 1, seen: 0, notify: null };
+  }
+
+  noteRecorderStopData(sessionId) {
+    const stopData = this.recorderStopData;
+    if (!stopData || stopData.sessionId !== sessionId) return;
+    stopData.seen += 1;
+    stopData.notify?.();
+  }
+
+  /**
+   * Goes on once every data event the stop asked for has arrived, which is
+   * normally before the stop event itself. A recorder that holds its final
+   * data back gets the old fixed grace as the cap, against lost endings.
+   */
+  waitForRecorderFinalData(sessionId) {
+    // Counts from another recording's stop say nothing about this one's data.
+    const stopData = this.recorderStopData?.sessionId === sessionId ? this.recorderStopData : null;
+    this.recorderStopData = null;
+    if (stopData && stopData.seen >= stopData.expected) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (stopData) stopData.notify = null;
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        // A later Electron that reorders the stop events shows up here.
+        logger.warn(
+          "Recorder final data wait hit its cap",
+          { waitedMs: RECORDER_FINAL_DATA_GRACE_MS },
+          "audio"
+        );
+        done();
+      }, RECORDER_FINAL_DATA_GRACE_MS);
+      if (stopData) {
+        // Still counted after this wait took it, so a late event ends the wait.
+        this.recorderStopData = stopData;
+        stopData.notify = () => {
+          if (stopData.seen >= stopData.expected) {
+            if (this.recorderStopData === stopData) this.recorderStopData = null;
+            done();
+          }
+        };
+      }
+    });
+  }
+
+  /** Asks for the recorder's buffered data; true when that queued an event. */
+  requestRecorderFinalData(recorder) {
+    let requestedData = false;
+    try {
+      if (typeof recorder.requestData === "function") {
+        recorder.requestData();
+        requestedData = true;
+      }
+    } catch {
+      // Ignore requestData errors from some browsers/recorders.
+    }
+    return requestedData;
   }
 
   delay(ms) {
@@ -1070,6 +1166,7 @@ class AudioManager {
       sessionId: state.sessionId,
       attempts: 0,
       trimTrailingSilence: options.trimTrailingSilence === true,
+      finalChunk: options.finalChunk === true,
     };
 
     state.queue.push(item);
@@ -1169,7 +1266,8 @@ class AudioManager {
       this.enqueueLongSessionChunk(
         new Blob(segment.chunks, { type: segment.recorder.mimeType || this.recordingMimeType }),
         durationMs,
-        { trimTrailingSilence: true }
+        // The segment that is not followed by another ends the dictation.
+        { trimTrailingSilence: true, finalChunk: !shouldRestart }
       );
     }
 
@@ -1515,6 +1613,7 @@ class AudioManager {
             skipOptimization: true,
             chunkIndex: item.index,
             trimTrailingSilence: item.trimTrailingSilence,
+            finalChunk: item.finalChunk,
             lockedLanguage: state.detectedLanguage,
             smartContextCapture: state.smartContextCapture,
           });
@@ -1648,6 +1747,7 @@ class AudioManager {
           skipOptimization: true,
           chunkIndex: item.index,
           trimTrailingSilence: item.trimTrailingSilence,
+          finalChunk: item.finalChunk,
           lockedLanguage: state.detectedLanguage,
           smartContextCapture: state.smartContextCapture,
         });
@@ -1822,6 +1922,7 @@ class AudioManager {
 
   releaseMediaRecorder() {
     this.clearRecorderStopWatchdog();
+    this.recorderStopData = null;
     this.disposeSegmentLevelAnalyser();
 
     if (this.mediaRecorder) {
@@ -2061,6 +2162,8 @@ class AudioManager {
           return;
         }
         this.handleRecorderData(event?.data);
+        // Counted even when empty: the stop's own flush often is.
+        this.noteRecorderStopData(sessionId);
       };
 
       this.mediaRecorder.onerror = (event) => {
@@ -2084,7 +2187,15 @@ class AudioManager {
         }
 
         this.clearRecorderStopWatchdog();
-        await this.waitForRecorderFinalData();
+        this.pendingStageClock?.mark("recorderStopped");
+        await this.waitForRecorderFinalData(sessionId);
+        if (this.longSession.active && !this.discardCurrentRecording) {
+          // A long session's audio comes from its segment recorder, which is
+          // only stopped below. It has always kept 250 ms past the key release,
+          // and the last word can sit in them. A cancelled one keeps nothing.
+          await this.delay(RECORDER_FINAL_DATA_GRACE_MS);
+        }
+        this.pendingStageClock?.mark("finalDataReady");
         if (sessionId !== this.activeRecordingSessionId) {
           return;
         }
@@ -2114,6 +2225,11 @@ class AudioManager {
           void this.stopLongSessionSegmentCapture({ discard: true });
         }
         this.releaseMediaRecorder();
+        // Only a short dictation reaches processAudio, which takes the stage
+        // clock. Any other ending drops it, so it cannot time a later one.
+        if (shouldDiscard || wasLongSession) {
+          this.pendingStageClock = null;
+        }
 
         if (shouldDiscard) {
           this.cancelLongSessionWork();
@@ -2248,6 +2364,9 @@ class AudioManager {
 
       this.discardCurrentRecording = isTooShort;
       this.isStoppingRecording = true;
+      // Key release, as the overlay sees it: the start of the timing log line.
+      this.pendingStageClock = isTooShort ? null : createDictationStageClock();
+      this.pendingStageClock?.mark("stopRequested");
       this.emitStateChange();
 
       if (isTooShort) {
@@ -2258,11 +2377,10 @@ class AudioManager {
         );
       }
 
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
@@ -2300,6 +2418,7 @@ class AudioManager {
   }
 
   cancelRecording() {
+    this.pendingStageClock = null;
     if (this.isStartingRecording) {
       this.pendingCancelAfterStart = true;
       this.pendingStopAfterStart = false;
@@ -2320,11 +2439,10 @@ class AudioManager {
       this.discardCurrentRecording = true;
       this.isStoppingRecording = true;
       this.emitStateChange();
-      try {
-        this.mediaRecorder.requestData?.();
-      } catch {
-        // Ignore requestData errors from some browsers/recorders.
-      }
+      this.noteRecorderStopRequested(
+        this.activeRecordingSessionId,
+        this.requestRecorderFinalData(this.mediaRecorder)
+      );
 
       try {
         this.mediaRecorder.stop();
@@ -2377,6 +2495,12 @@ class AudioManager {
       ...metadata,
       processingGeneration,
     };
+    const stageClock = this.pendingStageClock || null;
+    this.pendingStageClock = null;
+    if (stageClock) {
+      stageClock.generation = processingGeneration;
+      this.activeStageClock = stageClock;
+    }
     try {
       // Nothing was said. Sending it anyway is how "Thank you." and other
       // invented stock phrases end up pasted into whatever the user was
@@ -2426,6 +2550,7 @@ class AudioManager {
 
       const { result, useLocalWhisper, localProvider, activeModel, computeMode } =
         await this.runTranscription(audioBlob, processingMetadata);
+      stageClock?.mark("textReady");
 
       if (!this.isCurrentProcessingGeneration(processingGeneration)) {
         return;
@@ -2439,6 +2564,7 @@ class AudioManager {
       // - so it is caught here, on the text, for every provider at once.
       const artifact = classifyNonSpeechArtifact(result?.text, {
         durationSeconds: metadata.durationSeconds,
+        detectedSpeechSeconds: result?.detectedSpeechSeconds,
       });
       if (artifact.isArtifact) {
         logger.info(
@@ -2501,6 +2627,15 @@ class AudioManager {
         result?.timings?.transcriptionProcessingDurationMs ?? null;
 
       logger.info("Pipeline timing", timingData, "performance");
+
+      this.logStageTimings(stageClock, {
+        audioDurationMs: timingData.audioDurationMs,
+        audioSizeBytes: audioBlob.size,
+        outputTextLength: timingData.outputTextLength,
+        mode: timingData.mode,
+        model: activeModel,
+        computeMode,
+      });
     } catch (error) {
       if (
         error?.name === "AbortError" ||
@@ -2538,6 +2673,9 @@ class AudioManager {
       }
     } finally {
       this.clearActiveTranscriptionAbortController(processingGeneration);
+      if (stageClock && this.activeStageClock === stageClock) {
+        this.activeStageClock = null;
+      }
 
       if (this.processingGeneration === processingGeneration && this.isProcessing) {
         this.isProcessing = false;
@@ -2732,6 +2870,7 @@ class AudioManager {
       };
       if (metadata?.source === "long-session") {
         options.longSessionChunk = true;
+        options.longSessionFinalChunk = metadata.finalChunk === true;
         options.trimTrailingSilence = metadata.trimTrailingSilence === true;
       } else if (!metadata?.fileMode) {
         // Every dictation ends with silence — the speaker stops talking before
@@ -2808,11 +2947,16 @@ class AudioManager {
         "performance"
       );
 
+      const stageClock = this.stageClockFor(metadata);
+      stageClock?.mark("engineCallStarted");
       const transcriptionStart = performance.now();
       const result = await window.electronAPI.transcribeLocalWhisper(arrayBuffer, options);
       timings.transcriptionProcessingDurationMs = Math.round(
         performance.now() - transcriptionStart
       );
+      stageClock?.mark("engineCallReturned");
+      stageClock?.note("engineStages", result?.stageTimings ?? null);
+      timings.audioConversionDurationMs = result?.stageTimings?.conversionMs ?? null;
       // What the engine spent decoding, without the model load a cold start
       // pays for. Kept beside the round trip rather than replacing it, because
       // the round trip is the wait the user actually sits through.
@@ -2856,6 +3000,7 @@ class AudioManager {
             success: true,
             text: result.text,
             source: "local",
+            detectedSpeechSeconds: result.detectedSpeechSeconds,
             timings,
             computeMode: result.computeMode,
             ...(result.detectedLanguage ? { detectedLanguage: result.detectedLanguage } : {}),
@@ -2863,7 +3008,10 @@ class AudioManager {
         }
 
         const reasoningStart = performance.now();
-        const text = await this.processTranscription(result.text, "local", metadata);
+        const text = await this.processTranscription(result.text, "local", {
+          ...metadata,
+          detectedSpeechSeconds: result.detectedSpeechSeconds,
+        });
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
         if (text !== null && text !== undefined) {
@@ -2871,6 +3019,7 @@ class AudioManager {
             success: true,
             text: text || result.text,
             source: "local",
+            detectedSpeechSeconds: result.detectedSpeechSeconds,
             timings,
             computeMode: result.computeMode,
           };
@@ -3008,13 +3157,17 @@ class AudioManager {
         success: true,
         text: result.text,
         source: "local-parakeet",
+        detectedSpeechSeconds: result.detectedSpeechSeconds,
         timings,
         computeMode: "cpu",
       };
     }
 
     const reasoningStart = performance.now();
-    const text = await this.processTranscription(result.text, "local-parakeet", metadata);
+    const text = await this.processTranscription(result.text, "local-parakeet", {
+      ...metadata,
+      detectedSpeechSeconds: result.detectedSpeechSeconds,
+    });
     timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
     if (text === null || text === undefined) {
@@ -3024,6 +3177,7 @@ class AudioManager {
       success: true,
       text: text || result.text,
       source: "local-parakeet",
+      detectedSpeechSeconds: result.detectedSpeechSeconds,
       timings,
       computeMode: "cpu",
     };
@@ -3468,18 +3622,37 @@ class AudioManager {
     try {
       const raw = localStorage.getItem("customDictionary");
       if (!raw) return text;
-      const words = JSON.parse(raw);
-      if (!Array.isArray(words) || words.length === 0) return text;
-      const repairWords = words.filter((word) => typeof word === "string" && word.trim());
+      // Built once per dictionary, not once per dictation. Keyed on the stored
+      // text itself, so an edit to the dictionary takes effect on the next one.
+      if (this._dictionaryReplacementCache?.raw !== raw) {
+        const words = JSON.parse(raw);
+        const repairWords = Array.isArray(words)
+          ? words.filter((word) => typeof word === "string" && word.trim())
+          : [];
+        this._dictionaryReplacementCache = {
+          raw,
+          repairWords,
+          // Escape special regex chars in the dictionary word, then match whole-word,
+          // case-insensitive. \b only knows ASCII letters, so the edges check Unicode
+          // letters: "Østerbro" matches, and "Øl" stays out of "tuborgøl".
+          replacements: repairWords.map((word) => ({
+            word,
+            regex: new RegExp(
+              `(?<![\\p{L}\\p{N}_])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`,
+              "giu"
+            ),
+          })),
+        };
+      }
+      const { repairWords, replacements } = this._dictionaryReplacementCache;
       if (repairWords.length === 0) return text;
 
       let result = repairSplitDictionaryTerms(text, repairWords);
-      for (const word of repairWords) {
-        // Escape special regex chars in the dictionary word, then match whole-word, case-insensitive.
-        // \b only knows ASCII letters, so the edges check Unicode letters: "Østerbro" matches,
-        // and "Øl" stays out of "tuborgøl".
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
+      const ordinaryWords = ordinaryWordsFor(readSpokenLanguages());
+      for (const { word, regex } of replacements) {
+        // A saved name that is also an ordinary word ("Hans", Danish "his")
+        // keeps the engine's casing; see keepsEngineCasing (#154).
+        if (keepsEngineCasing(word, ordinaryWords)) continue;
         result = result.replace(regex, () => word);
       }
       return result;
@@ -3497,6 +3670,24 @@ class AudioManager {
    */
   async processTranscription(text, source, metadata = {}) {
     const rawInputText = typeof text === "string" ? text.trim() : "";
+    // Breath or room noise comes back as "Thank you." or "[Music]". Judge the
+    // engine's own words before AI cleanup sees them: a rewrite can hide the
+    // stock phrase from the filter, and a cloud model would bill for nothing.
+    // The text goes back untouched, so processAudio's own check drops it the
+    // way it drops it today. Long-session chunks are judged one by one already.
+    if (source !== "long-session") {
+      const artifact = classifyNonSpeechArtifact(rawInputText, {
+        durationSeconds: metadata?.durationSeconds,
+        detectedSpeechSeconds: metadata?.detectedSpeechSeconds,
+      });
+      if (artifact.isArtifact) {
+        logger.logReasoning("REASONING_SKIPPED", {
+          reason: "Non-speech transcript",
+          artifactReason: artifact.reason,
+        });
+        return rawInputText;
+      }
+    }
     const withDictionary = this.applyDictionaryReplacements(rawInputText);
     const normalizedText = normalizePunctuationSpacing(withDictionary);
 
@@ -4200,17 +4391,22 @@ class AudioManager {
                 success: true,
                 text: result.text,
                 source: "local-fallback",
+                detectedSpeechSeconds: result.detectedSpeechSeconds,
                 timings,
                 computeMode: result.computeMode,
               };
             }
 
-            const text = await this.processTranscription(result.text, "local-fallback", metadata);
+            const text = await this.processTranscription(result.text, "local-fallback", {
+              ...metadata,
+              detectedSpeechSeconds: result.detectedSpeechSeconds,
+            });
             if (text) {
               return {
                 success: true,
                 text,
                 source: "local-fallback",
+                detectedSpeechSeconds: result.detectedSpeechSeconds,
                 timings,
                 computeMode: result.computeMode,
               };
@@ -4460,13 +4656,19 @@ class AudioManager {
    * accept a paste while their accessible text remains unchanged or stale.
    */
   async safePaste(text, options = {}) {
+    const stageClock = this.activeStageClock;
     try {
+      stageClock?.mark("pasteStarted");
       const result = await window.electronAPI.pasteText(text, options);
+      stageClock?.mark("pasteReturned");
+      stageClock?.note("pasteStages", result?.timings ?? null);
       return {
         delivered: result?.delivered !== false,
         evidence: result?.evidence ?? null,
         dispatched: result?.dispatched === true,
         clipboardPreserved: result?.clipboardPreserved === true,
+        clipboardUnreachable: result?.clipboardUnreachable === true,
+        fallbackReason: result?.fallbackReason ?? null,
       };
     } catch (error) {
       this.onError?.({
@@ -4478,8 +4680,11 @@ class AudioManager {
   }
 
   async saveTranscription(text, durationSeconds = null) {
+    const stageClock = this.activeStageClock;
     try {
+      stageClock?.mark("historySaveStarted");
       const result = await window.electronAPI.saveTranscription(text, durationSeconds);
+      stageClock?.mark("historySaved");
       return result?.success === true;
     } catch {
       return false;

@@ -305,7 +305,10 @@ class UpdateManager {
       const { app } = require("electron");
       const buildType = this.updateRuntime?.isDevelopment
         ? "development"
-        : this.updateRuntime?.manualInstallRequired
+        : // On Linux, a copy run from source is unpacked too. An AppImage is
+          // packaged, so it keeps the installed label.
+          this.updateRuntime?.manualInstallRequired ||
+            (this.updateRuntime?.systemUpdates === false && !app.isPackaged)
           ? "unpacked"
           : "installed";
 

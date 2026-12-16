@@ -1,5 +1,6 @@
 const path = require("path");
 const fs = require("fs");
+const { restrictStoredSecrets, writePrivateFile } = require("./privateFile");
 
 /**
  * API keys that contain secrets and must be stored encrypted.
@@ -51,12 +52,17 @@ class EnvironmentManager {
     this._safeStorage = safeStorage;
     this._encryptedStorePath = path.join(app.getPath("userData"), "keys.enc");
     this._plainEnvPath = path.join(app.getPath("userData"), ".env");
-    /** Set before `ready` resolves; nothing reads it earlier. */
+    /** Known once `_checkEncryption` has run; until then false. */
     this._encryptionAvailable = false;
+    /** The one encryption check, started at boot or at the first key save. */
+    this._encryptionCheck = null;
+    /** True once that check has answered. */
+    this._encryptionChecked = false;
     /** The keys saved in the app, by SECRET_ENV_KEYS name. */
     this._secrets = new Map();
     /** keys.enc writes, one at a time, each with the keys as they are then. */
     this._storeWrites = Promise.resolve();
+    restrictStoredSecrets(app.getPath("userData"));
     // 1. Plain settings (non-secrets + legacy fallback) load at once, because
     //    startup reads them from process.env right after this.
     this._loadPlainEnvFile();
@@ -68,12 +74,13 @@ class EnvironmentManager {
   // ──────────────────────────────────────────────────────────────────────────
 
   async _loadSecrets() {
-    try {
-      this._encryptionAvailable = await this._safeStorage.isAsyncEncryptionAvailable();
-    } catch (err) {
-      console.warn("Could not check whether encryption is available:", err.message);
-      this._encryptionAvailable = false;
-    }
+    // On Linux the first safeStorage call opens the desktop keyring. A session
+    // with no login keyring, such as one that signs in automatically, then
+    // shows GNOME's "Choose password for new keyring" window, and it did so at
+    // every start with no key saved at all (#204). So on Linux the keyring is
+    // asked only once there is a key to read, move or save.
+    if (process.platform === "linux" && !this._hasKeyToLoad()) return;
+    await this._checkEncryption();
     // Encryption unavailable (e.g. headless Linux without a keyring): the
     // plain file loaded above is the only store.
     if (!this._encryptionAvailable) return;
@@ -153,6 +160,27 @@ class EnvironmentManager {
     if (shouldReEncrypt) await this._persistEncryptedStore();
   }
 
+  /** Asks once whether the OS can encrypt; every later call shares that answer. */
+  _checkEncryption() {
+    if (!this._encryptionCheck) {
+      this._encryptionCheck = (async () => {
+        try {
+          this._encryptionAvailable = await this._safeStorage.isAsyncEncryptionAvailable();
+        } catch (err) {
+          console.warn("Could not check whether encryption is available:", err.message);
+          this._encryptionAvailable = false;
+        }
+        this._encryptionChecked = true;
+      })();
+    }
+    return this._encryptionCheck;
+  }
+
+  /** A key store on disk, or a key a plain file gave this start. */
+  _hasKeyToLoad() {
+    return fs.existsSync(this._encryptedStorePath) || this._hasSavedKey();
+  }
+
   /** Whether any saved key has a value. A cleared key leaves an empty entry. */
   _hasSavedKey() {
     return [...this._secrets.values()].some(Boolean);
@@ -209,7 +237,7 @@ class EnvironmentManager {
     }
     try {
       const cipherBuf = await this._safeStorage.encryptStringAsync(JSON.stringify(secrets));
-      fs.writeFileSync(this._encryptedStorePath, cipherBuf);
+      writePrivateFile(this._encryptedStorePath, cipherBuf);
       return true;
     } catch (err) {
       // Non-fatal: in-memory value already set; worst case the key is gone on
@@ -254,7 +282,17 @@ class EnvironmentManager {
     for (const envPath of candidates) {
       try {
         if (fs.existsSync(envPath)) {
-          const result = require("dotenv").config({ path: envPath });
+          // dotenv 17 and later fill any option left unset from DOTENV_* variables
+          // in the environment, so DOTENV_OVERRIDE=true would let the file beat a
+          // key the user set. Every option that changes the result is pinned.
+          const result = require("dotenv").config({
+            path: envPath,
+            quiet: true,
+            override: false,
+            fast: false,
+            debug: false,
+            encoding: "utf8",
+          });
           if (!result.error) break;
         }
       } catch {
@@ -286,8 +324,9 @@ class EnvironmentManager {
     }
 
     // Fallback: if encryption is unavailable, include secrets in the plain file
-    // so that API keys survive restarts even without OS-keychain support.
-    if (!this._encryptionAvailable) {
+    // so that API keys survive restarts even without OS-keychain support. Only
+    // a finished check says so; one not yet answered never writes a key here.
+    if (this._encryptionChecked && !this._encryptionAvailable) {
       for (const key of SECRET_ENV_KEYS) {
         const value = this._secrets.get(key);
         if (value) lines.push(`${key}=${sanitizeEnvValue(value)}`);
@@ -298,8 +337,7 @@ class EnvironmentManager {
     if (kept.length > 0) lines.push("", ...kept);
 
     try {
-      fs.writeFileSync(this._plainEnvPath, `${lines.join("\n")}\n`, "utf8");
-      this._restrictEnvFilePermissions(this._plainEnvPath);
+      writePrivateFile(this._plainEnvPath, `${lines.join("\n")}\n`);
       return true;
     } catch (err) {
       console.error("Failed to persist plain env file:", err.message);
@@ -359,26 +397,18 @@ class EnvironmentManager {
       process.env[envVarName] = key;
       return { success: true };
     }
+    // The keyring was left alone at start because no key existed. It is asked
+    // before the key enters memory, so nothing written while GNOME's window is
+    // open can hold the key; a save made meanwhile waits for the same answer.
+    // A cleared key leaves nothing to write.
+    if (key || this._hasSavedKey()) await this._checkEncryption();
     this._secrets.set(envVarName, key);
+    if (!this._encryptionChecked) return { success: true };
     // Without encryption the plain file is the store.
     const saved = this._encryptionAvailable
       ? await this._persistEncryptedStore()
       : this._persistPlainEnvFile();
     return saved ? { success: true } : { success: false, error: "key-not-written" };
-  }
-
-  /**
-   * Restricts the .env file to owner read/write only (Unix mode 0o600).
-   * Skipped on Windows because NTFS permissions work differently; the userData
-   * directory itself provides sufficient isolation there.
-   */
-  _restrictEnvFilePermissions(filePath) {
-    if (process.platform === "win32") return;
-    try {
-      fs.chmodSync(filePath, 0o600);
-    } catch {
-      // Non-fatal — best-effort on networked / virtual filesystems.
-    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -432,6 +462,31 @@ class EnvironmentManager {
   }
   saveDictationKey(key) {
     return this._saveKey("DICTATION_KEY", key);
+  }
+
+  /**
+   * How well the saved keys are kept on this PC: "none" (no key saved),
+   * "protected", "obfuscated" or "plain".
+   *
+   * On Linux a session with no keyring password still encrypts, but with
+   * Chromium's fixed fallback key, which only obfuscates. Such a store starts
+   * "v10", where a keyring key writes "v11". Windows and macOS write "v10"
+   * for every store, so the prefix means something only on Linux.
+   */
+  async getKeyProtection() {
+    await this.ready;
+    if (!this._hasSavedKey()) return "none";
+    if (process.platform !== "linux") return "protected";
+    if (!fs.existsSync(this._encryptedStorePath)) return "plain";
+    try {
+      const fd = fs.openSync(this._encryptedStorePath, "r");
+      const head = Buffer.alloc(3);
+      fs.readSync(fd, head, 0, 3, 0);
+      fs.closeSync(fd);
+      return head.toString("latin1") === "v10" ? "obfuscated" : "protected";
+    } catch {
+      return "protected";
+    }
   }
 
   /**

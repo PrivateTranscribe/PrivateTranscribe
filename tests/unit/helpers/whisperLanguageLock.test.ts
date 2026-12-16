@@ -207,6 +207,14 @@ describe("Whisper detection request format", () => {
         language: "da",
         durationSeconds: 60,
       });
+      // The last piece of a dictation needs segment times to find text
+      // written after the speech ended, language known or not.
+      await manager._postInference(Buffer.from("wav"), {
+        detectLanguage: false,
+        language: "da",
+        wantSegments: true,
+        durationSeconds: 6,
+      });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -216,5 +224,7 @@ describe("Whisper detection request format", () => {
 
     expect(bodies[1]).not.toMatch(/name="response_format"[\s\S]*verbose_json/);
     expect(bodies[1]).toMatch(/name="language"[\s\S]*da/);
+
+    expect(bodies[2]).toMatch(/name="response_format"[\s\S]*verbose_json/);
   });
 });
