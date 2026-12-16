@@ -168,6 +168,7 @@ const HardwareDetector = require("./src/helpers/hardwareDetector");
 // once left the app open after it had cancelled its own quit.
 const modelManager = require("./src/helpers/modelManagerBridge").default;
 const { createBeforeQuitHandler } = require("./src/helpers/quitSequence");
+const { quitBeforeShutdown } = require("./src/helpers/linuxShutdown");
 const { createApiKeySaveFlush } = require("./src/helpers/apiKeySaveFlush");
 
 // Manager instances - initialized after app.whenReady()
@@ -471,6 +472,7 @@ function getLoginLaunchMode() {
 async function startApp() {
   // Initialize all managers now that app is ready
   await initializeManagers();
+  quitBeforeShutdown({ app, powerMonitor, logger: debugLogger });
 
   const autoStartLaunchMode = readAutoStartLaunchMode();
   const loginLaunchMode = getLoginLaunchMode();
