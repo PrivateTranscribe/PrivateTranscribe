@@ -174,14 +174,18 @@ describe("chooseLinuxKeyStore", () => {
 });
 
 it("main.js chooses before ready, holding the instance lock and after a reset", () => {
-  const main = fs.readFileSync(path.resolve(__dirname, "../../../main.js"), "utf8");
+  const main = fs
+    .readFileSync(path.resolve(__dirname, "../../../main.js"), "utf8")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("//"))
+    .join("\n");
   const order = [
     "app.setName(APP_NAME)",
     "app.requestSingleInstanceLock()",
     "finishPendingReset(",
     "chooseLinuxKeyStore(app)",
     "app.whenReady()",
-  ].map((code) => main.search(new RegExp(`^(?!\\s*//).*${code.replace(/[.()]/g, "\\$&")}`, "m")));
+  ].map((code) => main.indexOf(code));
   expect(order.every((index) => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
