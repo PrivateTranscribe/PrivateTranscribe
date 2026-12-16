@@ -145,7 +145,12 @@ class LlamaServerManager {
   async start(modelPath, options = {}) {
     if (this.startupPromise) return this.startupPromise;
 
-    if (this.ready && this.modelPath === modelPath) return;
+    if (this.ready && this.modelPath === modelPath) {
+      // Whoever asks for the model is about to use it. Without this, the idle
+      // check could unload it between a recording's start and its cleanup.
+      this.lastUsedTime = Date.now();
+      return;
+    }
 
     // The slot is taken before the stop is awaited, so a second caller that
     // arrives meanwhile shares this start instead of launching its own server.

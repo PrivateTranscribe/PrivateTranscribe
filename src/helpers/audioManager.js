@@ -366,6 +366,8 @@ class AudioManager {
     this._pooledStreamConstraintsKey = null;
     this._pooledStreamStale = false;
     this.processingGeneration = 0;
+    /** The AI cleanup running now, or null. See processWithReasoningModel. */
+    this.activeCleanup = null;
     this.activeTranscriptionAbortController = null;
     this.activeTranscriptionGeneration = 0;
     this._smartContextCapture = null;
@@ -701,13 +703,18 @@ class AudioManager {
 
   emitStateChange() {
     const isFinalizingRecording = this.isRecording && this.isStoppingRecording;
+    const isProcessing =
+      this.isProcessing || (isFinalizingRecording && !this.discardCurrentRecording);
     this.onStateChange?.({
       // Stop listening in the UI as soon as the user releases the hotkey. The
       // recorder may still need a brief grace period to flush its final data,
       // but leaving the overlay in its recording state makes the meter look
       // frozen if the MediaRecorder stop event is delayed or never arrives.
       isRecording: this.isRecording && !isFinalizingRecording,
-      isProcessing: this.isProcessing || (isFinalizingRecording && !this.discardCurrentRecording),
+      isProcessing,
+      // The part of processing where the text is ready and the AI model is
+      // rewriting it. On a PC without a GPU it can outlast the transcription.
+      isCleaningUp: isProcessing && this.activeCleanup !== null,
       longSession: this.getLongSessionSnapshot(),
     });
   }
@@ -2290,6 +2297,7 @@ class AudioManager {
       this.isStartingRecording = false;
       this.isStoppingRecording = false;
       this.emitStateChange();
+      void this.warmLocalCleanupModel();
 
       if (this.pendingCancelAfterStart) {
         this.pendingCancelAfterStart = false;
@@ -2481,6 +2489,7 @@ class AudioManager {
       // The cancelled dictation may already be in AI cleanup. Stop that too,
       // or the next dictation finds the cleanup service busy and is pasted raw.
       ReasoningService.cancelActiveRequest?.();
+      this.activeCleanup = null;
       this.isProcessing = false;
       this.emitStateChange();
       return true;
@@ -3481,6 +3490,11 @@ class AudioManager {
     });
 
     const startTime = Date.now();
+    // An object of its own, so a cancelled cleanup that ends late does not
+    // clear the state of the cleanup running by then.
+    const cleanup = {};
+    this.activeCleanup = cleanup;
+    this.emitStateChange();
 
     try {
       const result = await ReasoningService.processText(text, model, agentName, config);
@@ -3506,6 +3520,11 @@ class AudioManager {
       });
 
       throw error;
+    } finally {
+      if (this.activeCleanup === cleanup) {
+        this.activeCleanup = null;
+        this.emitStateChange();
+      }
     }
   }
 
@@ -3590,6 +3609,24 @@ class AudioManager {
       this.cleanupSkippedForProvider = true;
       this.cachedReasoningPreference = cacheKey;
       return false;
+    }
+  }
+
+  /**
+   * Loads the local cleanup model while the user speaks. It is unloaded after a
+   * quiet period, and loading it takes seconds that otherwise come after the
+   * recording. A failure is left to the cleanup, which starts the model itself
+   * and tells the user when it cannot.
+   */
+  async warmLocalCleanupModel() {
+    try {
+      const model = localStorage.getItem("reasoningModel")?.trim();
+      if (!model) return;
+      if (getModelProvider(model, localStorage.getItem("reasoningProvider")) !== "local") return;
+      if (!(await this.isReasoningAvailable())) return;
+      await window.electronAPI?.llamaServerStart?.(model);
+    } catch (error) {
+      logger.debug("Local cleanup model was not warmed up", { error: error.message }, "reasoning");
     }
   }
 
@@ -4735,6 +4772,7 @@ class AudioManager {
     this.recordingStartTime = null;
     this.isRecording = false;
     this.isProcessing = false;
+    this.activeCleanup = null;
     this.isStartingRecording = false;
     this.isStoppingRecording = false;
     this.pendingStopAfterStart = false;

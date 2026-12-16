@@ -107,6 +107,9 @@ function nonEnglishNoticeLabel(languageName) {
 /** Long enough to read, short enough to never sit in front of the next dictation. */
 const READ_ALOUD_NOTICE_MS = 2500;
 
+/** How long AI cleanup may run before the overlay says that it is running. */
+const CLEANUP_ROW_DELAY_MS = 1000;
+
 /**
  * The Converse state machine's own word for what is happening, capitalized.
  * The overlay says the state rather than interpreting it; the Converse page
@@ -554,7 +557,7 @@ export default function App() {
   const [readAloudNoticeLanguage, setReadAloudNoticeLanguage] = useState(null);
   // { state, playIndex, total } while a Converse session is running, else null.
   const [converseState, setConverseState] = useState(null);
-  const { toast } = useToast();
+  const { toast, dismiss: dismissToast } = useToast();
   const { isDragging, handleMouseDown, handleMouseUp } = useWindowDrag();
   useHotkey();
 
@@ -984,6 +987,7 @@ export default function App() {
   const {
     isRecording,
     isProcessing,
+    isCleaningUp,
     isAgentSession,
     isRewriting,
     transcript,
@@ -993,7 +997,20 @@ export default function App() {
     audioManagerRef,
   } = useAudioRecording(toast, {
     onToggle: handleDictationToggle,
+    dismissToast,
   });
+
+  // A cloud model is often done within the second, and a row that comes and
+  // goes on every dictation says nothing. Only a wait gets its name.
+  const [cleanupRowVisible, setCleanupRowVisible] = useState(false);
+  useEffect(() => {
+    if (!isCleaningUp) return;
+    const timer = setTimeout(() => setCleanupRowVisible(true), CLEANUP_ROW_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setCleanupRowVisible(false);
+    };
+  }, [isCleaningUp]);
 
   const micLevel = useMicLevel(audioManagerRef, isRecording);
 
@@ -1819,7 +1836,7 @@ export default function App() {
           The column itself is click-through; each row opts back in only if it
           has something to press.
         */}
-        {(readAloudState || noticeRowVisible || converseState) && (
+        {(cleanupRowVisible || readAloudState || noticeRowVisible || converseState) && (
           <div
             style={{
               position: "absolute",
@@ -1834,6 +1851,26 @@ export default function App() {
               zIndex: 1,
             }}
           >
+            {/*
+              AI cleanup of the dictation. Without a GPU it can take most of a
+              minute, and the button looks the same as while transcribing. On
+              top of the column, so the rows with buttons in them stay where
+              their interactive regions were measured.
+            */}
+            {cleanupRowVisible && (
+              <div
+                data-testid="cleanup-overlay-status"
+                role="status"
+                className={`flex items-center gap-2 px-3.5 ${OVERLAY_SURFACE_CLASS}`}
+                style={overlayRowStyle({ interactive: false, status: true })}
+              >
+                <span style={liveDotStyle({ live: false, pulse: true })} aria-hidden />
+                <span className={`${OVERLAY_STATUS_TEXT_CLASS} whitespace-nowrap`}>
+                  Cleaning up…
+                </span>
+              </div>
+            )}
+
             {/*
               The Converse status: a dot, the state's own word, and while it
               speaks, how far through the answer it is and a way to stop it.
