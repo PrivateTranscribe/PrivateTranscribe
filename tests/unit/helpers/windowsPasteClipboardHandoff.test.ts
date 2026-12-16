@@ -78,4 +78,43 @@ describe("Windows clipboard handoff through the renderer", () => {
       });
     }
   );
+
+  // Linux pastes keep a requested copy through their restore (#225). On Windows
+  // the restore is done before the paste resolves, so a copy stays a plain write.
+  test("writes a requested copy once, after the restore", async () => {
+    const writes: string[] = [];
+    const clipboard = {
+      readText: async () => "old clipboard",
+      writeText: async (text: string) => void writes.push(text),
+    };
+    const module = { exports: undefined as any };
+    vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+      module,
+      __dirname: path.dirname(filename),
+      setTimeout,
+      clearTimeout,
+      console,
+      process: { platform: "win32", env: {} },
+      require: (name: string) =>
+        name === "electron" ? { clipboard, ClipboardItem: class {}, app: {} } : requireHelper(name),
+    });
+    const manager = new module.exports();
+    manager._snapshotClipboard = async () => ({ text: "old clipboard", formats: {} });
+    manager._restoreClipboard = async () => void writes.push("restored");
+    manager.pasteWindows = async (snapshot: unknown) => {
+      await manager._restoreClipboardAfter(snapshot, 5);
+      return { delivered: true };
+    };
+    const result = await deliverDictation({
+      text: "new transcript",
+      shouldPersist: false,
+      shouldPaste: true,
+      shouldCopy: true,
+      persist: vi.fn(),
+      copy: (text: string) => manager.writeClipboard(text),
+      paste: (text: string) => manager.pasteText(text),
+    });
+    expect(result).toMatchObject({ pasteConfirmed: true, copied: true });
+    expect(writes).toEqual(["new transcript", "restored", "new transcript"]);
+  });
 });

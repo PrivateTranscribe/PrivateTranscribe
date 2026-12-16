@@ -68,6 +68,18 @@ if (gotSingleInstanceLock) {
   }
 }
 
+// On GNOME, a key saved without a keyring would make GNOME ask for a keyring
+// password at every start. Chromium reads the switch this can set before
+// `ready`. After the reset, which can delete the key store. (#251)
+let linuxKeyStoreChoice = null;
+if (gotSingleInstanceLock) {
+  try {
+    linuxKeyStoreChoice = require("./src/helpers/linuxKeyStore").chooseLinuxKeyStore(app);
+  } catch (error) {
+    console.warn("Could not choose the Linux key store:", error?.message || error);
+  }
+}
+
 // Start crash capture before anything else can crash — including window
 // creation and manager startup, which is where a bad launch dies. Dumps stay on
 // the machine; nothing is uploaded. See src/helpers/crashCapture.js for why this
@@ -221,6 +233,9 @@ async function initializeManagers() {
 
   if (appResetOutcome) {
     debugLogger.info("App data reset finished", { leftOver: appResetOutcome.survivors });
+  }
+  if (linuxKeyStoreChoice) {
+    debugLogger.info("Key store saved without a keyring", linuxKeyStoreChoice);
   }
 
   // Before any window exists: no renderer may open the microphone until the

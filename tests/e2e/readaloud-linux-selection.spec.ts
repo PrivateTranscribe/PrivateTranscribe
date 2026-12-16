@@ -33,14 +33,16 @@ test("reads another app's selection and keeps the clipboard", async ({ electronA
   test.skip(!hasXclip && !process.env.CI, "needs xclip to own the primary selection");
   expect(hasXclip, "xclip must be installed").toBe(true);
 
+  // The clipboard first: on X11, Chromium puts a clipboard write in the primary
+  // selection too, which would take it from xclip.
+  await installAppRequire(app);
+  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), CLIPBOARD);
+
   // -quiet keeps xclip in the foreground, holding the selection until killed.
   owner = spawn("xclip", ["-selection", "primary", "-quiet", "-in"], {
     stdio: ["pipe", "ignore", "ignore"],
   });
   owner.stdin!.end(SELECTED);
-
-  await installAppRequire(app);
-  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), CLIPBOARD);
 
   const read = async () =>
     app.evaluate(async () => {

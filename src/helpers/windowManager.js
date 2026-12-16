@@ -4,6 +4,7 @@ const { app, screen, powerMonitor, BrowserWindow, dialog } = require("electron")
 const HotkeyManager = require("./hotkeyManager");
 const { createRepeatGuard } = require("./keyRepeatGuard");
 const { usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
+const { isGnomeXWaylandSession } = require("./linuxDisplay");
 const { normalizeActivationMode, shouldUseWindowsNativeListener } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MenuManager = require("./menuManager");
@@ -109,6 +110,8 @@ class WindowManager {
     this._lastInteractivityRefreshAt = 0;
     this._deferredInteractivityRefreshTimer = null;
     this._overlayInteractiveRegions = new Map();
+    this._overlayDrawnRegions = [];
+    this._overlayShapeKey = null;
 
     this._registerExitHandlers();
     this._loadPersistedOverlayMode();
@@ -441,6 +444,8 @@ class WindowManager {
     // setIgnoreMouseEvents to the newly created transparent window.
     this._overlayMouseCaptured = null;
     this._overlayInteractiveRegions.clear();
+    this._overlayDrawnRegions = [];
+    this._overlayShapeKey = null;
 
     const saved = this._loadSavedPosition();
     let position;
@@ -482,6 +487,13 @@ class WindowManager {
     this.mainWindow = new BrowserWindow({
       ...MAIN_WINDOW_CONFIG,
       ...position,
+      ...(this._usesOverlayShape() && {
+        // Read by preload.js, so the page measures itself here and nowhere else.
+        webPreferences: {
+          ...MAIN_WINDOW_CONFIG.webPreferences,
+          additionalArguments: ["--overlay-is-shaped"],
+        },
+      }),
     });
 
     // Clicking the overlay gives it focus when we press the call's mute key.
@@ -613,6 +625,11 @@ class WindowManager {
       return;
     }
 
+    if (this._usesOverlayShape()) {
+      this._applyOverlayShape();
+      return;
+    }
+
     this.isMainWindowInteractive = shouldCapture;
     this._startHoverInteractivityProbe();
     if (shouldCapture) {
@@ -637,6 +654,58 @@ class WindowManager {
       this.mainWindow.setIgnoreMouseEvents(true, { forward: true });
     }
     this._overlayMouseCaptured = shouldCapture;
+  }
+
+  /**
+   * On GNOME Wayland the overlay is clickable by its shape, not by the pointer.
+   *
+   * The hover probe asks where the pointer is. XWayland only knows while the
+   * pointer is over an X11 window, so over a Wayland app the button never
+   * became clickable (#240).
+   */
+  _usesOverlayShape() {
+    return isGnomeXWaylandSession();
+  }
+
+  /**
+   * Cut the window to what it draws, so clicks anywhere else reach the app behind.
+   *
+   * The shape decides both what is drawn and what is clickable. The window must
+   * therefore take the mouse all the time: ignoring it leaves one clickable
+   * pixel on Linux, and the button would be dead again.
+   */
+  _applyOverlayShape({ force = false } = {}) {
+    const hitBox = BUTTON_HALF + BUTTON_HIT_TEST_PADDING;
+    const button = {
+      x: BUTTON_OFFSET_X - hitBox,
+      y: BUTTON_OFFSET_Y - hitBox,
+      width: hitBox * 2,
+      height: hitBox * 2,
+    };
+    // Until the page has measured itself, the button alone.
+    const shape = this._overlayDrawnRegions.length > 0 ? this._overlayDrawnRegions : [button];
+
+    const key = JSON.stringify(shape);
+    if (!force && key === this._overlayShapeKey) {
+      return;
+    }
+    this._setMainWindowMouseCapture(true);
+    this.mainWindow.setShape(shape);
+    this._overlayShapeKey = key;
+  }
+
+  /** What the overlay draws right now (src/utils/overlayDrawing.ts), in whole pixels. */
+  setOverlayDrawnRegions(regions) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this._usesOverlayShape()) {
+      return { success: false };
+    }
+
+    this._overlayDrawnRegions = normalizeOverlayInteractiveRegions(
+      regions,
+      this.mainWindow.getContentBounds()
+    );
+    this._applyOverlayShape();
+    return { success: true };
   }
 
   _isCursorOverOverlayButton() {
@@ -667,6 +736,11 @@ class WindowManager {
       this._overlayInteractiveRegions.set(sourceKey, normalizedRegions);
     } else {
       this._overlayInteractiveRegions.delete(sourceKey);
+    }
+
+    // The shape comes from what is drawn, and everything clickable is.
+    if (this._usesOverlayShape()) {
+      return { success: true };
     }
 
     this._startHoverInteractivityProbe();
@@ -752,6 +826,13 @@ class WindowManager {
 
   _refreshMainWindowInteractivity(reason) {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
+      return;
+    }
+
+    // A shaped overlay has no probe or forwarding to re-arm. The shape is kept in
+    // screen pixels, so a new display scale needs it set again.
+    if (this._usesOverlayShape()) {
+      this._applyOverlayShape({ force: true });
       return;
     }
 

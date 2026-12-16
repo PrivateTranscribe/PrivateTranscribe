@@ -23,13 +23,26 @@ async function turnOnBetaFeatures(controlPanel: Page) {
   await expect(betaFeaturesSwitch(controlPanel)).toHaveAttribute("aria-pressed", "true");
 }
 
+/**
+ * The sidebar names a copy that was not installed. An installed Linux package
+ * has no label, as for a user. Any other copy under test was never installed.
+ */
+async function expectBuildLabel(controlPanel: Page) {
+  const installed = process.platform === "linux" && Boolean(process.env.PT_E2E_EXECUTABLE);
+  // The sidebar's version, which arrives together with the label.
+  await expect(controlPanel.getByText(/^v\d+\.\d+\.\d+/).first()).toBeVisible();
+  await expect(controlPanel.getByText("Unpacked build", { exact: true })).toHaveCount(
+    installed ? 0 : 1
+  );
+}
+
 test("everyday settings come first and navigation starts at the top", async ({ controlPanel }) => {
   await controlPanel.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(
     controlPanel.getByText("Auto-paste transcription", { exact: true })
   ).toBeInViewport();
   await expect(controlPanel.getByText("Smart Context", { exact: true })).toBeHidden();
-  await expect(controlPanel.getByText("Unpacked build", { exact: true })).toBeVisible();
+  await expectBuildLabel(controlPanel);
   await controlPanel.screenshot({
     path: path.join(shots, "after-general.png"),
     animations: "disabled",
@@ -150,7 +163,7 @@ test("build type and beta features have separate labels", async ({ controlPanel 
   await betaFeaturesRow(controlPanel).click();
   const betaSwitch = betaFeaturesSwitch(controlPanel);
   await expect(betaSwitch).toHaveAttribute("aria-pressed", "false");
-  await expect(controlPanel.getByText("Unpacked build", { exact: true })).toBeVisible();
+  await expectBuildLabel(controlPanel);
   // Off, the cards say what the switch turns on but open nothing yet.
   await expect(controlPanel.getByRole("button", { name: /^Correction Memory/ })).toHaveCount(0);
   await controlPanel.screenshot({

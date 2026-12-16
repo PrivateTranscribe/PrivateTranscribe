@@ -18,7 +18,10 @@ const THREE_SENTENCES = [
 ].join(" ");
 
 const RUNS = 5;
-const TTFA_BUDGET_MS = 2000;
+// The voice runs on the processor. PT_E2E_SLOW_PC=1 is for a PC that is known to
+// be slow, such as a virtual machine, which took up to 2.7 s; every other run
+// keeps the product's own budget.
+const TTFA_BUDGET_MS = process.env.PT_E2E_SLOW_PC === "1" ? 4000 : 2000;
 
 type ReadAloudState = {
   status: string;

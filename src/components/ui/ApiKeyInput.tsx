@@ -91,13 +91,14 @@ function useWaitingForKeyring(saving: boolean): boolean {
 type KeyProtection = "none" | "protected" | "obfuscated" | "plain";
 
 /**
- * Linux only: a session with no keyring password encrypts keys with
- * Chromium's fixed fallback key, and one with no keyring at all leaves them in
- * a plain file. The field says so, and how to fix the first.
+ * Linux only: with no keyring, or a locked one, keys are encrypted with
+ * Chromium's fixed fallback key, and where Chromium can't encrypt at all they
+ * stay in a plain file. The field says so. It names no way to protect the key,
+ * because none has been tested (#251).
  */
 const PROTECTION_NOTES: Partial<Record<KeyProtection, string>> = {
   obfuscated:
-    "This PC has no keyring password, so the key is only lightly protected. To protect it, restart PrivateTranscribe, choose a password when asked for a new keyring, then enter the key again.",
+    "The key is saved, but this PC has no unlocked keyring, so it is only lightly protected.",
   plain:
     "This PC has no keyring, so the key is saved unencrypted in PrivateTranscribe's settings folder.",
 };

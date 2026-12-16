@@ -4,7 +4,8 @@
 // the primary selection in many terminals, so both selections hold the text.
 //
 // Both selections go back to what they held once the target has read them,
-// each only while it still holds the dictated text. On X11 Chromium copies
+// each only while it still holds the dictated text. A copy of that text the user
+// asked for stays on the clipboard (keepCopy). On X11 Chromium copies
 // every clipboard write into the primary selection too, so the primary is
 // read before the clipboard is written (readPrimary).
 
@@ -64,6 +65,24 @@ class LinuxSelectionPaste {
   }
 
   /**
+   * The user asked for `text` on the clipboard, such as with "Copy to clipboard"
+   * on. A restore still waiting for that text then gives back the primary only
+   * (#225). Resolves true when the clipboard already holds the text: writing it
+   * again could reach the target while it is still reading.
+   */
+  async keepCopy(text) {
+    if (this._restoring) await this._restoring;
+    const pending = this._pending;
+    if (!pending || pending.text !== text) return false;
+    pending.keepClipboard = true;
+    try {
+      return (await this.clipboard.readText()) === text;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * A dictation inside the previous one's wait: beforePaste stopped that
    * restore, or it could fire before this target reads. What the user had
    * before the first dictation goes back instead of its text.
@@ -73,7 +92,7 @@ class LinuxSelectionPaste {
     const held = this._held;
     this._held = null;
     if (held) {
-      if (snapshot && snapshot.text === held.text) snapshot = held.snapshot;
+      if (snapshot && snapshot.text === held.text && !held.keepClipboard) snapshot = held.snapshot;
       if (primaryBefore === held.text) primaryBefore = held.primaryBefore;
     }
     return { snapshot, primaryBefore };
@@ -123,7 +142,7 @@ class LinuxSelectionPaste {
     try {
       const clipboardNow = await this.clipboard.readText();
       const primaryNow = await this.clipboard.selection.readText();
-      if (clipboardNow === text) {
+      if (clipboardNow === text && !record.keepClipboard) {
         await this.restoreClipboard(snapshot);
         // On X11 that write replaced the primary selection too, so the primary
         // gets back what it held a moment ago: the user's own selection, or

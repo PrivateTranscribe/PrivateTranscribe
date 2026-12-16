@@ -12,6 +12,7 @@ import {
   toggleDictation,
 } from "./fixtures/app-drive";
 import { startStubServer } from "./fixtures/local-stub-server";
+import { expectFileDone, fileSpecTimeout } from "./fixtures/file-run";
 
 /**
  * The local Whisper engine has to survive what a user does while it works.
@@ -130,10 +131,7 @@ const chooseFile = (panel: Page, file: string) =>
   panel.locator('input[type="file"]').setInputFiles(file);
 
 async function expectDone(panel: Page, timeout: number): Promise<string> {
-  const done = panel.getByRole("heading", { name: "Done" });
-  const failed = panel.getByRole("heading", { name: "Transcription failed" });
-  await expect(done.or(failed)).toBeVisible({ timeout });
-  await expect(failed, "the file transcription failed").toHaveCount(0);
+  await expectFileDone(panel, timeout);
   return (await panel.locator("textarea[readonly]").inputValue()).trim();
 }
 
@@ -159,7 +157,7 @@ test.describe("local Whisper engine under load", () => {
     overlayWindow,
     controlPanel,
   }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(fileSpecTimeout(420_000));
     await prepare(electronApp, overlayWindow, controlPanel);
     const pidDuringRun = await startLongRun(electronApp, controlPanel);
 
@@ -192,7 +190,7 @@ test.describe("local Whisper engine under load", () => {
     overlayWindow,
     controlPanel,
   }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(fileSpecTimeout(420_000));
     await prepare(electronApp, overlayWindow, controlPanel);
     const pidDuringRun = await startLongRun(electronApp, controlPanel);
 

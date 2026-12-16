@@ -77,7 +77,7 @@ function gnomeSession(ozonePlatform: string, display = ":0", slowReadMs = 0) {
   });
   const manager = new module.exports();
   const xdotool = vi.spyOn(manager, "pasteLinux");
-  return { manager, selections, xdotool };
+  return { manager, selections, xdotool, clipboard };
 }
 
 describe("ClipboardManager on GNOME Wayland", () => {
@@ -171,5 +171,51 @@ describe("ClipboardManager on GNOME Wayland", () => {
     // What the user had before both dictations comes back, not "one".
     await vi.advanceTimersByTimeAsync(2000);
     expect(selections).toEqual({ clipboard: "before", primary: "selected before" });
+  });
+
+  describe('with "Copy to clipboard" on', () => {
+    function pastingSession() {
+      vi.useFakeTimers();
+      const session = gnomeSession("x11");
+      session.manager.getGnomeWaylandPaste().paster = { paste: async () => "pasted" };
+      return session;
+    }
+
+    test("the dictated text stays on the clipboard and only the primary goes back", async () => {
+      const { manager, selections, clipboard } = pastingSession();
+      await manager.pasteText("dictated");
+      expect(await manager.writeClipboard("dictated")).toEqual({ success: true });
+      // The target may still be reading, so the same text is not written again.
+      expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(selections).toEqual({ clipboard: "dictated", primary: "selected before" });
+    });
+
+    test("the next dictation gives back the copied one, not what was there before both", async () => {
+      const { manager, selections } = pastingSession();
+      await manager.pasteText("one");
+      await manager.writeClipboard("one");
+      await vi.advanceTimersByTimeAsync(300);
+      // The user turned the setting off in between.
+      await manager.pasteText("two");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(selections).toEqual({ clipboard: "one", primary: "selected before" });
+    });
+
+    test("a copy that comes while the restore runs lands after it", async () => {
+      const { manager, selections } = pastingSession();
+      await manager.pasteText("dictated");
+      vi.advanceTimersByTime(1000);
+      await manager.writeClipboard("dictated");
+      expect(selections.clipboard).toBe("dictated");
+    });
+
+    test("another text is copied as usual", async () => {
+      const { manager, selections } = pastingSession();
+      await manager.pasteText("dictated");
+      await manager.writeClipboard("something else");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(selections.clipboard).toBe("something else");
+    });
   });
 });

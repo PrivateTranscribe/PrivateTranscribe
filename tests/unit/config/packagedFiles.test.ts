@@ -48,9 +48,10 @@ describe("files packed into app.asar", () => {
     "win32-x64",
   ];
 
-  function keptSqlitePrebuilds(platform: string) {
-    const rule = (config.files as string[]).find((pattern) =>
-      pattern.includes("better-sqlite3/prebuilds/")
+  /** The paths the exclusion naming `folder` leaves in a package for `platform`. */
+  function keptBy(folder: string, platform: string, paths: string[]) {
+    const rule = (config.files as string[]).find(
+      (pattern) => pattern.includes(folder) && pattern.includes("${platform}")
     );
     expect(rule).toBeDefined();
     const pattern = rule!.slice(1).replace("${platform}", platform);
@@ -58,10 +59,15 @@ describe("files packed into app.asar", () => {
     const builderRequire = createRequire(require.resolve("app-builder-lib/out/fileMatcher.js"));
     const { Minimatch } = builderRequire("minimatch");
     const excluded = new Minimatch(pattern, { dot: true });
-    return SQLITE_PREBUILDS.filter(
-      (name) => !excluded.match(`node_modules/better-sqlite3/prebuilds/${name}.node`)
-    );
+    return paths.filter((file) => !excluded.match(`node_modules/${file}`));
   }
+
+  const keptSqlitePrebuilds = (platform: string) =>
+    keptBy(
+      "better-sqlite3/prebuilds/",
+      platform,
+      SQLITE_PREBUILDS.map((name) => `better-sqlite3/prebuilds/${name}.node`)
+    ).map((file) => file.slice("better-sqlite3/prebuilds/".length, -".node".length));
 
   test("the Windows build leaves out the Mac and Linux SQLite binaries", () => {
     expect(keptSqlitePrebuilds("win32")).toEqual(["win32-arm64", "win32-x64"]);
@@ -69,5 +75,20 @@ describe("files packed into app.asar", () => {
 
   test("the Linux build keeps the glibc SQLite binaries and only those", () => {
     expect(keptSqlitePrebuilds("linux")).toEqual(["linux-arm64", "linux-x64"]);
+  });
+
+  /**
+   * onnxruntime-node ships its bindings for every system. Windows cannot check
+   * the signature of a macOS or Linux library, and the Microsoft Store wants
+   * every .node file in the package signed.
+   */
+  test.each(["win32", "linux"])("the %s build keeps only its own onnxruntime files", (platform) => {
+    const folder = "onnxruntime-node/bin/napi-v3/";
+    const files = ["darwin", "linux", "win32"].flatMap((name) =>
+      ["arm64", "x64"].map((arch) => `${folder}${name}/${arch}/onnxruntime_binding.node`)
+    );
+    expect(keptBy(folder, platform, files)).toEqual(
+      files.filter((file) => file.startsWith(`${folder}${platform}/`))
+    );
   });
 });

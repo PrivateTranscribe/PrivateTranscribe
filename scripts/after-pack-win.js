@@ -5,6 +5,7 @@ const { Arch } = require("electron-builder");
 const { findUncoveredFiles, loadManifest } = require("./generate-third-party-notices");
 const { MACHINE, readImports } = require("./lib/pe-file");
 const { VC_RUNTIME_DLL, VC_RUNTIME_LIBRARIES } = require("../src/helpers/vcRuntime");
+const { signBundledLibraries } = require("./lib/sign-bundled-libraries");
 const { wrapLinuxBinary } = require("./lib/linux-launcher");
 
 function listFiles(dir, prefix) {
@@ -165,6 +166,9 @@ module.exports = async function afterPack(context) {
 
   execFileSync(rceditPath, args, { stdio: "inherit" });
   console.log(`[after-pack-win] Updated Windows metadata for ${originalFilename}`);
+
+  const signed = await signBundledLibraries(context.packager, context.appOutDir);
+  console.log(`[after-pack-win] Signed ${signed} .dll and .node files`);
 };
 
 module.exports.findUnshippedRuntimeImports = findUnshippedRuntimeImports;
