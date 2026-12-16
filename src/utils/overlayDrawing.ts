@@ -152,8 +152,13 @@ export function toRegions(boxes: Iterable<Box>): Rect[] {
 
 /** An entrance, an exit or the recording glow. A pulse that never ends is not. */
 const isMoving = (animation: Animation) =>
-  animation.playState === "running" &&
   Number.isFinite(Number(animation.effect?.getComputedTiming().endTime ?? 0));
+
+/** After this long a pulse has been everywhere it goes, back and forth. */
+const roundOf = (animation: Animation) => {
+  const { delay = 0, duration = 0 } = animation.effect?.getComputedTiming() ?? {};
+  return delay + 2 * Number(duration);
+};
 
 /**
  * Call `publish` with what the overlay draws, now and after every change.
@@ -161,18 +166,31 @@ const isMoving = (animation: Animation) =>
  * While something moves, a surface's region only grows: it then holds the whole
  * way, and the glow does not resize the window with every word. It is exact
  * again once nothing moves, and a surface that goes away leaves at once.
+ *
+ * A pulse that never ends is watched for one round, after the page has changed
+ * and settled. The regions then hold it at its largest and measuring stops.
  * Returns a function that stops it.
  */
 export function followOverlayDrawing(publish: (regions: Rect[]) => void): () => void {
   let frame = 0;
   let before = new Map<Node, Box>();
   let sent = "";
+  let changed = true;
+  let wasMoving = false;
+  let watchedUntil = 0;
 
   const measure = () => {
     frame = 0;
     const running = document.getAnimations().filter((a) => a.playState === "running");
+    const moving = running.some(isMoving);
+    const pulsing = !moving && running.length > 0;
+    const afresh = changed || wasMoving;
+    if (pulsing && afresh) watchedUntil = performance.now() + Math.max(...running.map(roundOf));
+    changed = false;
+    wasMoving = moving;
+
     const now = drawnBoxes(document.body);
-    if (running.some(isMoving)) {
+    if (moving || (pulsing && !afresh)) {
       for (const [node, box] of now) {
         const last = before.get(node);
         if (last) now.set(node, around(last, box));
@@ -185,10 +203,14 @@ export function followOverlayDrawing(publish: (regions: Rect[]) => void): () => 
       sent = key;
       publish(regions);
     }
-    if (running.length > 0) schedule();
+    if (moving || (pulsing && performance.now() < watchedUntil)) nextFrame();
+  };
+  const nextFrame = () => {
+    if (!frame) frame = requestAnimationFrame(measure);
   };
   const schedule = () => {
-    if (!frame) frame = requestAnimationFrame(measure);
+    changed = true;
+    nextFrame();
   };
 
   const changes = new MutationObserver(schedule);
