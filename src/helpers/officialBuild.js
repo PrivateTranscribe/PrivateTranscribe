@@ -5,7 +5,8 @@ const path = require("path");
 // electron-builder's extraMetadata. A copy built from source lacks it, so it
 // never checks for app updates or sends analytics.
 const OFFICIAL_BUILD_FIELD = "privatetranscribeOfficialBuild";
-// Lets tests exercise the update and consent code. Nothing in the app sets it.
+// Lets tests exercise the update and consent code. Nothing in the app sets it,
+// and analyticsManager never sends while it is set.
 const OFFICIAL_BUILD_OVERRIDE_ENV = "PRIVATETRANSCRIBE_OFFICIAL_BUILD";
 
 function hasOfficialBuildFlag(packageJson) {
@@ -22,8 +23,12 @@ function readAppPackageJson() {
   }
 }
 
+function isOfficialBuildOverridden() {
+  return process.env[OFFICIAL_BUILD_OVERRIDE_ENV] === "1";
+}
+
 function isOfficialBuild() {
-  if (process.env[OFFICIAL_BUILD_OVERRIDE_ENV] === "1") {
+  if (isOfficialBuildOverridden()) {
     return true;
   }
   return hasOfficialBuildFlag(readAppPackageJson());
@@ -34,4 +39,5 @@ module.exports = {
   OFFICIAL_BUILD_OVERRIDE_ENV,
   hasOfficialBuildFlag,
   isOfficialBuild,
+  isOfficialBuildOverridden,
 };
