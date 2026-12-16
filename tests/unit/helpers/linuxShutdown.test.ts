@@ -56,20 +56,22 @@ describe("quitAfterLogOut (#241)", () => {
         removeSwitch: (name: string) => switches.delete(name),
       },
     });
-    quitAfterLogOut({ app, platform });
+    const hasEnded = quitAfterLogOut({ app, platform });
     const gone = (type: string, reason: string) =>
       app.emit("child-process-gone", {}, { type, reason });
-    return { app, switches, gone };
+    return { app, switches, gone, hasEnded };
   }
 
   it("quits once when no graphics process can be started any more", () => {
-    const { app, switches, gone } = logOutSetUp("linux");
+    const { app, switches, gone, hasEnded } = logOutSetUp("linux");
     gone("GPU", "killed");
     expect(app.quit).not.toHaveBeenCalled();
+    expect(hasEnded()).toBe(false);
     expect(switches).toContain(LIMIT_OFF);
     gone("GPU", "launch-failed");
     gone("GPU", "launch-failed");
     expect(app.quit).toHaveBeenCalledTimes(1);
+    expect(hasEnded()).toBe(true);
   });
 
   it("leaves a crashed graphics process to Chromium, limit and all", () => {
@@ -77,6 +79,28 @@ describe("quitAfterLogOut (#241)", () => {
     gone("GPU", "crashed");
     expect(switches).not.toContain(LIMIT_OFF);
     expect(app.quit).not.toHaveBeenCalled();
+  });
+
+  it("gives the limit back when the graphics process is killed again and again", () => {
+    vi.useFakeTimers();
+    try {
+      const { app, switches, gone } = logOutSetUp("linux");
+      // A log-out can end it more than once within a moment.
+      gone("GPU", "killed");
+      vi.advanceTimersByTime(50);
+      gone("GPU", "killed");
+      expect(switches).toContain(LIMIT_OFF);
+      // One now and then is forgotten, as Chromium does.
+      vi.advanceTimersByTime(6 * 60 * 1000);
+      gone("GPU", "killed");
+      expect(switches).toContain(LIMIT_OFF);
+      vi.advanceTimersByTime(3000);
+      gone("GPU", "killed");
+      expect(switches).not.toContain(LIMIT_OFF);
+      expect(app.quit).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not quit for another helper process", () => {
@@ -89,11 +113,12 @@ describe("quitAfterLogOut (#241)", () => {
 
   it("changes nothing on Windows and macOS", () => {
     for (const platform of ["win32", "darwin"]) {
-      const { app, switches, gone } = logOutSetUp(platform);
+      const { app, switches, gone, hasEnded } = logOutSetUp(platform);
       expect(app.eventNames()).toEqual([]);
       expect(switches.size).toBe(0);
       gone("GPU", "launch-failed");
       expect(app.quit).not.toHaveBeenCalled();
+      expect(hasEnded()).toBe(false);
     }
   });
 });

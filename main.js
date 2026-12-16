@@ -178,6 +178,7 @@ let actionEngineManager = null;
 let benchmarkManager = null;
 let ipcHandlers = null;
 let flushApiKeySaves = null;
+let sessionHasEnded = () => false;
 let globeKeyAlertShown = false;
 let cudaAutoUpdateFailed = false;
 let cudaAutoUpdateError = null;
@@ -458,7 +459,7 @@ async function startApp() {
   // Initialize all managers now that app is ready
   await initializeManagers();
   quitBeforeShutdown({ app, powerMonitor, logger: debugLogger });
-  quitAfterLogOut({ app, logger: debugLogger });
+  sessionHasEnded = quitAfterLogOut({ app, logger: debugLogger });
 
   const autoStartLaunchMode = readAutoStartLaunchMode();
   const loginLaunchMode = getLoginLaunchMode();
@@ -1212,7 +1213,9 @@ if (gotSingleInstanceLock) {
   app.on(
     "before-quit",
     createBeforeQuitHandler({
-      quit: () => app.quit(), // Fires before-quit again; the handler lets it through.
+      // quit() fires before-quit again, and the handler lets it through. After a
+      // log-out there is no page left to close, and quit() would wait for one.
+      quit: () => (sessionHasEnded() ? app.exit(0) : app.quit()),
       isInstalling: () => Boolean(updateManager && updateManager.isInstalling),
       logError: logMainError,
       logDebug: (...args) => debugLogger && debugLogger.debug(...args),

@@ -67,7 +67,14 @@ function helperProcesses(pid: number): number[] {
 test.describe("when the user logs out", () => {
   test.use({ tracing: false });
 
-  test("the app quits the normal way instead of crashing", async ({ electronApp }) => {
+  test("the app quits the normal way instead of crashing", async ({
+    electronApp,
+    controlPanel,
+    overlayWindow,
+  }) => {
+    // With its windows open, so that a quit which waits for one of them shows.
+    await controlPanel.getByRole("button", { name: "Settings", exact: true }).first().click();
+    await overlayWindow.getByRole("button", { name: "Dictation overlay" }).waitFor();
     const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
       electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
     );
@@ -82,4 +89,67 @@ test.describe("when the user logs out", () => {
     }
     expect(await exited).toEqual({ code: 0, signal: null });
   });
+});
+
+/**
+ * A PC whose graphics card crashes the process that draws. After three times
+ * Chromium draws without the card, and the app's own handling of a log-out must
+ * not take that away. Mesa's software driver stands in for the card.
+ */
+test.describe("with a broken graphics card", () => {
+  test.use({
+    tracing: false,
+    appEnv: { LIBGL_ALWAYS_SOFTWARE: "1" },
+    appArgs: ["--ozone-platform=x11", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=gl"],
+  });
+
+  for (const signal of ["SIGSEGV", "SIGKILL"] as const) {
+    test(`the app ends up drawing without the card (${signal})`, async ({
+      electronApp,
+      controlPanel,
+    }) => {
+      test.setTimeout(90_000);
+      const drawing = () =>
+        electronApp.evaluate(({ app }) => app.getGPUFeatureStatus().gpu_compositing);
+      test.skip((await drawing()) !== "enabled", "This PC has no Mesa driver to stand in");
+
+      const pid = await electronApp.evaluate(() => process.pid);
+      const onTheCard = () =>
+        helperProcesses(pid).find((helper) => {
+          try {
+            const command = fs.readFileSync(`/proc/${helper}/cmdline`, "utf8");
+            return command.includes("--type=gpu-process") && !command.includes("--use-gl=disabled");
+          } catch {
+            return false;
+          }
+        });
+
+      const ended = new Set<number>();
+      await expect
+        .poll(
+          async () => {
+            const helper = onTheCard();
+            if (helper && !ended.has(helper) && ended.size < 10) {
+              // Two kills within a second count as one log-out.
+              await new Promise((resolve) => setTimeout(resolve, 1200));
+              ended.add(helper);
+              process.kill(helper, signal);
+            }
+            return drawing();
+          },
+          { timeout: 60_000, intervals: [100] }
+        )
+        .toBe("disabled_software");
+      expect(ended.size).toBe(3);
+
+      await controlPanel.getByRole("button", { name: "Settings", exact: true }).first().click();
+      const picture = await electronApp.evaluate(async ({ BrowserWindow }) => {
+        const panel = BrowserWindow.getAllWindows().find((win) =>
+          win.webContents.getURL().includes("panel=true")
+        );
+        return (await panel!.webContents.capturePage()).toPNG().length;
+      });
+      expect(picture, "the page is still drawn").toBeGreaterThan(50_000);
+    });
+  }
 });

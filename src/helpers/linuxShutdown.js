@@ -23,6 +23,10 @@ function quitBeforeShutdown({ app, powerMonitor, platform = process.platform, lo
 }
 
 const GPU_LIMIT_OFF = "disable-gpu-process-crash-limit";
+/** A log-out ends the graphics process within this time, once or a few times in a row. */
+const LOG_OUT_MS = 1000;
+/** Chromium forgets a lost graphics process after this time. */
+const FORGET_MS = 5 * 60 * 1000;
 
 /**
  * On Linux, quit the app when the user logs out.
@@ -35,22 +39,36 @@ const GPU_LIMIT_OFF = "disable-gpu-process-crash-limit";
  * With Chromium's limit off, the failed start reaches the app, which then quits
  * as on any other quit. A graphics process that crashed is another matter: the
  * limit comes back then, because it is what makes Chromium draw without the
- * graphics card on a PC with a broken driver.
+ * graphics card on a PC with a broken driver. One that is killed may be the
+ * start of a log-out, so the limit comes back only when it is killed again.
+ *
+ * Returns whether the session has ended. The app's pages are gone then too, and
+ * a quit that closes the windows can wait for one of them for ever, so the
+ * caller has to end the app without that once everything is saved.
  */
 function quitAfterLogOut({ app, platform = process.platform, logger }) {
-  if (platform !== "linux") return;
+  let sessionEnded = false;
+  const hasEnded = () => sessionEnded;
+  if (platform !== "linux") return hasEnded;
   app.commandLine.appendSwitch(GPU_LIMIT_OFF);
-  let quitting = false;
+  let firstKill = -Infinity;
   app.on("child-process-gone", (_event, { type, reason }) => {
-    if (type !== "GPU" || quitting) return;
+    if (type !== "GPU" || sessionEnded) return;
     if (reason === "launch-failed") {
-      quitting = true;
+      sessionEnded = true;
       logger?.debug("Quit: no graphics process can be started, the session has ended");
       app.quit();
-    } else if (reason !== "killed" && reason !== "clean-exit") {
-      app.commandLine.removeSwitch(GPU_LIMIT_OFF);
+      return;
     }
+    if (reason === "clean-exit") return;
+    if (reason === "killed") {
+      const sinceFirst = Date.now() - firstKill;
+      if (sinceFirst > FORGET_MS) firstKill = Date.now();
+      if (sinceFirst > FORGET_MS || sinceFirst <= LOG_OUT_MS) return;
+    }
+    app.commandLine.removeSwitch(GPU_LIMIT_OFF);
   });
+  return hasEnded;
 }
 
 module.exports = { quitBeforeShutdown, quitAfterLogOut };
