@@ -19,6 +19,12 @@ const MODEL = "parakeet-tdt-0.6b-v3";
 
 const PASS = { success: true, decodeMs: 220, audioSec: 10, thresholdMs: 1500, passed: true };
 const FAIL = { success: true, decodeMs: 2400, audioSec: 10, thresholdMs: 1500, passed: false };
+// What the speed test answers when the engine stops under it, as a quit makes it.
+const COULD_NOT_RUN = {
+  success: false,
+  error: "parakeet-stopped",
+  message: "Parakeet engine was stopped",
+};
 
 type FakePc = {
   gpuCategory: "non_nvidia_gpu" | "nvidia_cuda" | "cpu_only";
@@ -110,7 +116,7 @@ async function fakeHardware(electronApp: ElectronApplication, page: Page, pc: Fa
 /** Fake the Parakeet model on disk, its download and its speed test. */
 async function stubParakeet(
   electronApp: ElectronApplication,
-  speedTest: typeof PASS | typeof FAIL,
+  speedTest: typeof PASS | typeof FAIL | typeof COULD_NOT_RUN,
   { downloaded = false }: { downloaded?: boolean } = {}
 ) {
   await electronApp.evaluate(
@@ -270,6 +276,33 @@ test.describe("Parakeet in setup", () => {
     await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("parakeet-fallback").scrollIntoViewIfNeeded();
     await shoot(page, "after-5-setup-speed-test-fallback");
+  });
+
+  test("a speed test that could not run keeps the model and falls back to Whisper", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, COULD_NOT_RUN);
+    await openSetupThroughHardware(page, ["en"]);
+    await page.getByTestId("parakeet-panel").getByRole("button", { name: "Download" }).click();
+
+    await expect(page.getByTestId("parakeet-fallback")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 1, speedTests: 1, deletes: 0 });
+  });
+
+  test("a model that was there before setup stays, even when this PC is too slow for it", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, FAIL, { downloaded: true });
+    await openSetupThroughHardware(page, ["en"]);
+
+    await expect(page.getByTestId("parakeet-fallback")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("engine-whisper")).toHaveAttribute("aria-pressed", "true");
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 0, speedTests: 1, deletes: 0 });
   });
 
   test("a small NVIDIA card gets Parakeet, since Whisper only fits Small on it", async ({

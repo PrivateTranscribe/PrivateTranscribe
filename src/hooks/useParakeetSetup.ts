@@ -134,8 +134,18 @@ async function fallbackWhisperModel(): Promise<string> {
   return state.recommendations?.whisperModel || "base";
 }
 
-/** Speed test, then keep Parakeet or delete it and go back to Whisper. */
-async function runSpeedTestFlow(applyEngine: (change: EngineChange) => void): Promise<void> {
+/**
+ * Speed test, then keep Parakeet or go back to Whisper.
+ *
+ * The model is deleted only when this flow downloaded it and a finished test
+ * found the PC too slow. A test that could not run says nothing about the PC,
+ * and quitting the app ends a running test that way (#245). A model that was
+ * there before is the user's to delete.
+ */
+export async function runSpeedTestFlow(
+  applyEngine: (change: EngineChange) => void,
+  { justDownloaded }: { justDownloaded: boolean }
+): Promise<void> {
   if (state.speedTest === "running") return;
   update({ speedTest: "running", fellBackToWhisper: false });
 
@@ -164,10 +174,12 @@ async function runSpeedTestFlow(applyEngine: (change: EngineChange) => void): Pr
     audioSec: result?.audioSec,
     passed: false,
   });
-  try {
-    await window.electronAPI?.deleteParakeetModel?.(PARAKEET_MODEL_ID);
-  } catch {
-    // A model left on disk is harmless; the engine is switched either way.
+  if (justDownloaded && result?.success) {
+    try {
+      await window.electronAPI?.deleteParakeetModel?.(PARAKEET_MODEL_ID);
+    } catch {
+      // A model left on disk is harmless; the engine is switched either way.
+    }
   }
   await refreshModelStatus();
 
@@ -231,7 +243,7 @@ export function useParakeetSetup({
 
   const afterDownload = useCallback(async () => {
     const downloaded = await refreshModelStatus();
-    if (downloaded) await runSpeedTestFlow(apply);
+    if (downloaded) await runSpeedTestFlow(apply, { justDownloaded: true });
   }, [apply]);
 
   const downloadParakeet = useCallback(() => {
@@ -246,7 +258,7 @@ export function useParakeetSetup({
       apply({ localTranscriptionProvider: "nvidia" });
       const downloaded = await refreshModelStatus();
       if (downloaded && !speedTestKeepsParakeet(state.lastResult)) {
-        await runSpeedTestFlow(apply);
+        await runSpeedTestFlow(apply, { justDownloaded: false });
       }
       return downloaded;
     },
