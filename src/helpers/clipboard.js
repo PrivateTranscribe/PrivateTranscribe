@@ -112,6 +112,7 @@ class ClipboardManager {
     this.commandAvailabilityCache = new Map();
     this.fastPastePath = null;
     this.fastPasteChecked = false;
+    this._linuxRestoreTimer = null;
     this.pasteDiagnostics = new WindowsPasteDiagnostics(() =>
       path.join(app.getPath("userData"), "logs")
     );
@@ -884,7 +885,10 @@ class ClipboardManager {
               debugLogger.debug("Paste keys sent", { cmd: tool.cmd }, "clipboard");
               // Restore original clipboard after successful paste
               // Delay allows time for X11 to process paste event before clipboard is overwritten
-              setTimeout(() => this._restoreClipboard(originalClipboard), RESTORE_DELAYS.linux);
+              this._linuxRestoreTimer = setTimeout(
+                () => this._restoreClipboard(originalClipboard),
+                RESTORE_DELAYS.linux
+              );
               resolve();
             } else {
               debugLogger.error(
@@ -1162,7 +1166,11 @@ Would you like to open System Settings now?`;
     return clipboard.readText();
   }
 
+  /** A copy the user asked for, so a Linux paste's waiting restore must not undo it (#225). */
   async writeClipboard(text) {
+    clearTimeout(this._linuxRestoreTimer);
+    const selectionPaste = this.gnomeWaylandPaste || this.x11Paste;
+    if (await selectionPaste?.keepCopy(text)) return { success: true };
     await clipboard.writeText(text);
     return { success: true };
   }
