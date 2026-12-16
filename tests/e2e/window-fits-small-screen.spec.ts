@@ -17,7 +17,24 @@ const SMALL_SCREENS = [
 ];
 type Area = (typeof SMALL_SCREENS)[number];
 
+/**
+ * On a screen this small the desktop may open the window maximised. The app
+ * leaves the size of a maximised window to the desktop, so restore it first.
+ */
+async function restorePanel(app: ElectronApplication) {
+  const stillMaximised = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const panel = BrowserWindow.getAllWindows().find((win) =>
+        win.webContents.getURL().includes("panel=true")
+      );
+      if (panel?.isMaximized()) panel.unmaximize();
+      return panel?.isMaximized();
+    });
+  await expect.poll(stillMaximised).toBe(false);
+}
+
 async function setWorkArea(app: ElectronApplication, workArea: Area) {
+  await restorePanel(app);
   await app.evaluate(({ screen }, area) => {
     const real = screen.getPrimaryDisplay();
     const display = { ...real, id: 4242, workArea: area, workAreaSize: area };
