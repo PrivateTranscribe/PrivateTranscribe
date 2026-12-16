@@ -683,6 +683,13 @@ class IPCHandlers {
       return this.windowManager.setMainWindowInteractiveRegions(source, regions);
     });
 
+    ipcMain.handle("set-main-window-visible-regions", (event, source, regions) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) {
+        return { success: false };
+      }
+      return this.windowManager.setMainWindowVisibleRegions(source, regions);
+    });
+
     ipcMain.handle("refresh-main-window-interactivity", () => {
       this.windowManager.refreshMainWindowInteractivity("renderer");
       return { success: true };

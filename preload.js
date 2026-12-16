@@ -312,6 +312,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("set-main-window-interactivity", interactive),
   setMainWindowInteractiveRegions: (source, regions) =>
     ipcRenderer.invoke("set-main-window-interactive-regions", source, regions),
+  setMainWindowVisibleRegions: (source, regions) =>
+    ipcRenderer.invoke("set-main-window-visible-regions", source, regions),
   refreshMainWindowInteractivity: () => ipcRenderer.invoke("refresh-main-window-interactivity"),
   resizeMainWindow: (sizeKey) => ipcRenderer.invoke("resize-main-window", sizeKey),
 

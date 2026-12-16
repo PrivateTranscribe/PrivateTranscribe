@@ -1083,6 +1083,10 @@ declare global {
         source: string,
         regions: Array<{ x: number; y: number; width: number; height: number }>
       ) => Promise<{ success: boolean }>;
+      setMainWindowVisibleRegions?: (
+        source: string,
+        regions: Array<{ x: number; y: number; width: number; height: number }>
+      ) => Promise<{ success: boolean }>;
       refreshMainWindowInteractivity: () => Promise<void>;
 
       // App management
