@@ -149,7 +149,8 @@ describe("dragManager.js / useWindowDrag.js — robust overlay dragging", () => 
   });
 
   test("Windows polls the mic hit area so glow remains click-through after wake", () => {
-    expect(windowManager).not.toContain("setShape");
+    // A shape cuts off the glow. GNOME Wayland alone uses one (overlayShape.test.ts).
+    expect(windowManager.match(/\.setShape\(/g)).toHaveLength(1);
     expect(windowManager).toContain("_startHoverInteractivityProbe");
     expect(windowManager).toContain("_isCursorOverOverlayButton");
     expect(windowManager).toContain("transparent/glow area remains click-through");

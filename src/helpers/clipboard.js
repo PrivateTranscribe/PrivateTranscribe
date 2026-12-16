@@ -5,6 +5,7 @@ const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { snapshotClipboard, restoreClipboard } = require("./clipboardSnapshot");
 const GnomeWaylandPaste = require("./gnomeWaylandPaste");
+const { usesX11Backend } = require("./linuxDisplay");
 const X11Paste = require("./x11Paste");
 const { WindowsPasteDiagnostics, STAGES } = require("./windowsPasteDiagnostics");
 const path = require("path");
@@ -210,10 +211,7 @@ class ClipboardManager {
         clipboard,
         restoreDelayMs: RESTORE_DELAYS.linux_gnome_wayland,
         restoreClipboard: (snapshot) => this._restoreClipboard(snapshot),
-        // The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js).
-        isXWayland: () =>
-          app.commandLine.getSwitchValue("ozone-platform") === "x11" ||
-          app.commandLine.getSwitchValue("ozone-platform-hint") === "x11",
+        isXWayland: () => usesX11Backend(app.commandLine),
         // The launcher picks XWayland only when GNOME runs it (DISPLAY set).
         hasXServer: () => Boolean(process.env.DISPLAY),
         logger: debugLogger,

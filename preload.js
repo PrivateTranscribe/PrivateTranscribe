@@ -312,6 +312,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("set-main-window-interactivity", interactive),
   setMainWindowInteractiveRegions: (source, regions) =>
     ipcRenderer.invoke("set-main-window-interactive-regions", source, regions),
+  // Set by windowManager.js for the overlay on GNOME Wayland (#240).
+  overlayIsShaped: process.argv.includes("--overlay-is-shaped"),
+  setOverlayDrawnRegions: (regions) => ipcRenderer.invoke("set-overlay-drawn-regions", regions),
   refreshMainWindowInteractivity: () => ipcRenderer.invoke("refresh-main-window-interactivity"),
   resizeMainWindow: (sizeKey) => ipcRenderer.invoke("resize-main-window", sizeKey),
 

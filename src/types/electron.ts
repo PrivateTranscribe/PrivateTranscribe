@@ -1083,6 +1083,11 @@ declare global {
         source: string,
         regions: Array<{ x: number; y: number; width: number; height: number }>
       ) => Promise<{ success: boolean }>;
+      /** GNOME Wayland only: the overlay window is cut to what it draws (#240). */
+      overlayIsShaped?: boolean;
+      setOverlayDrawnRegions: (
+        regions: Array<{ x: number; y: number; width: number; height: number }>
+      ) => Promise<{ success: boolean }>;
       refreshMainWindowInteractivity: () => Promise<void>;
 
       // App management
