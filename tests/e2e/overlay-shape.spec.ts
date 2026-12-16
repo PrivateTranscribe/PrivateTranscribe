@@ -411,30 +411,37 @@ test.describe("on GNOME Wayland", () => {
   });
 });
 
-test("everywhere else the page never measures itself and the window has no shape", async ({
-  electronApp,
-  overlayWindow,
-}) => {
-  await electronApp.evaluate(({ BrowserWindow, ipcMain }) => {
-    const seen = globalThis as unknown as Recorded;
-    seen.__ptE2eDrawnCalls = 0;
-    ipcMain.removeHandler("set-overlay-drawn-regions");
-    ipcMain.handle("set-overlay-drawn-regions", () => (seen.__ptE2eDrawnCalls! += 1));
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.setShape = (rects) => void (seen.__ptE2eShape = rects);
-    }
+test.describe("everywhere else", () => {
+  // The run itself may be on GNOME Wayland, so the app is told it is on KDE.
+  test.use({
+    appEnv: { XDG_CURRENT_DESKTOP: "KDE", XDG_SESSION_DESKTOP: "KDE", DESKTOP_SESSION: "plasma" },
   });
-  await overlayWindow.reload();
-  await button(overlayWindow).waitFor();
-  expect(await overlayWindow.evaluate(() => window.electronAPI.overlayIsShaped)).toBe(false);
 
-  await sendToOverlay(electronApp, "readaloud-notice", { reason: "empty-selection" });
-  await expect(overlayWindow.getByTestId("readaloud-overlay-notice")).toBeVisible();
-  await overlayWindow.waitForTimeout(500);
-  expect(
-    await electronApp.evaluate(() => {
-      const { __ptE2eShape: shape, __ptE2eDrawnCalls: calls } = globalThis as unknown as Recorded;
-      return { shape: shape ?? null, calls };
-    })
-  ).toEqual({ shape: null, calls: 0 });
+  test("the page never measures itself and the window has no shape", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await electronApp.evaluate(({ BrowserWindow, ipcMain }) => {
+      const seen = globalThis as unknown as Recorded;
+      seen.__ptE2eDrawnCalls = 0;
+      ipcMain.removeHandler("set-overlay-drawn-regions");
+      ipcMain.handle("set-overlay-drawn-regions", () => (seen.__ptE2eDrawnCalls! += 1));
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.setShape = (rects) => void (seen.__ptE2eShape = rects);
+      }
+    });
+    await overlayWindow.reload();
+    await button(overlayWindow).waitFor();
+    expect(await overlayWindow.evaluate(() => window.electronAPI.overlayIsShaped)).toBe(false);
+
+    await sendToOverlay(electronApp, "readaloud-notice", { reason: "empty-selection" });
+    await expect(overlayWindow.getByTestId("readaloud-overlay-notice")).toBeVisible();
+    await overlayWindow.waitForTimeout(500);
+    expect(
+      await electronApp.evaluate(() => {
+        const { __ptE2eShape: shape, __ptE2eDrawnCalls: calls } = globalThis as unknown as Recorded;
+        return { shape: shape ?? null, calls };
+      })
+    ).toEqual({ shape: null, calls: 0 });
+  });
 });
