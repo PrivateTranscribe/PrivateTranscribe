@@ -26,16 +26,21 @@ test("Ubuntu waits for the app before it restarts", async ({ electronApp }) => {
   expect(shutdownLocks(pid)?.[0]).toContain("delay");
 });
 
-test("the app holds the restart back and quits the normal way", async ({ electronApp }) => {
-  const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
-    electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
-  );
-  const held = await electronApp.evaluate(({ powerMonitor }) => {
-    let prevented = false;
-    powerMonitor.emit("shutdown", { preventDefault: () => (prevented = true) });
-    return prevented;
-  });
+test.describe("when the restart is announced", () => {
+  // The test ends the app itself, so there is nothing left to save a trace from.
+  test.use({ tracing: false });
 
-  expect(held).toBe(true);
-  expect(await exited).toEqual({ code: 0, signal: null });
+  test("the app holds the restart back and quits the normal way", async ({ electronApp }) => {
+    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+      electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
+    );
+    const held = await electronApp.evaluate(({ powerMonitor }) => {
+      let prevented = false;
+      powerMonitor.emit("shutdown", { preventDefault: () => (prevented = true) });
+      return prevented;
+    });
+
+    expect(held).toBe(true);
+    expect(await exited).toEqual({ code: 0, signal: null });
+  });
 });
