@@ -4,7 +4,11 @@ const fs = require("fs");
 const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
 const { isAllowedAnalyticsEvent, sanitizeAnalyticsProperties } = require("./analyticsPayload");
-const { OFFICIAL_BUILD_FIELD, isOfficialBuild } = require("./officialBuild");
+const {
+  OFFICIAL_BUILD_FIELD,
+  isOfficialBuild,
+  isOfficialBuildOverridden,
+} = require("./officialBuild");
 
 const SUPABASE_URL = "https://wsfrykhacxjfsgvqnlbq.supabase.co";
 // Publishable key - safe to embed. Supabase RLS / Edge Function auth decides what it can do.
@@ -13,6 +17,19 @@ const DEVICE_ID_FILE = "device-id.txt";
 const CONSENT_FILE = "analytics-consent.txt";
 const CONSENT_VERSION = 2;
 const UNOFFICIAL_BUILD = "unofficial-build";
+const TEST_RUN = "test-run";
+// The e2e fixture sets this on every launch, and looks for the name inside a
+// packaged build before it lets a spec grant consent there.
+const DIAG_DISABLE_FLAG = "PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS";
+
+// A test goes through the consent flow like a user, but each run starts with a
+// new profile, so a single event sent from one counts as another install.
+function isTestRun() {
+  const raw = String(process.env[DIAG_DISABLE_FLAG] || "")
+    .trim()
+    .toLowerCase();
+  return isOfficialBuildOverridden() || raw === "1" || raw === "true" || raw === "yes";
+}
 
 class AnalyticsManager {
   constructor() {
@@ -77,6 +94,9 @@ class AnalyticsManager {
     }
     if (this._consent !== "granted") {
       return { sent: false, reason: "consent-not-granted" };
+    }
+    if (isTestRun()) {
+      return { sent: false, reason: TEST_RUN };
     }
     if (!this._supabaseAnonKey) {
       return { sent: false, reason: "missing-key" };

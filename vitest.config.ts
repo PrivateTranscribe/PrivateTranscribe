@@ -5,6 +5,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // No unit test may reach the live analytics table, even one that forgets to
+    // stub fetch. The tests that cover sending clear it and stub fetch.
+    env: { PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS: "1" },
     include: ["tests/**/*.test.{js,ts}", "src/**/*.test.{js,ts}"],
     exclude: [
       "**/node_modules/**",

@@ -21,6 +21,7 @@ const readConsent = (userDataDir: string) =>
 
 test.describe("analytics consent after an upgrade", () => {
   // A copy built from source never asks, so these runs act as an official build.
+  // The app never sends analytics while this is set.
   test.use({ appEnv: { PRIVATETRANSCRIBE_OFFICIAL_BUILD: "1" } });
 
   test.describe("upgrading from a build that asked less", () => {
@@ -33,14 +34,34 @@ test.describe("analytics consent after an upgrade", () => {
       await expect(controlPanel.getByText(/CPU, GPU, or cloud mode/i)).toBeVisible();
     });
 
-    test("records the new grant against the version that was shown", async ({
+    test("records the new grant against the version that was shown, and sends nothing", async ({
+      electronApp,
       controlPanel,
       userDataDir,
     }) => {
+      // Catch every request the main process makes, so a build that does send
+      // fails here instead of adding an install to the live numbers.
+      await electronApp.evaluate(() => {
+        const store = globalThis as unknown as { __ptSent: string[]; fetch: unknown };
+        store.__ptSent = [];
+        store.fetch = async (url: unknown) => {
+          store.__ptSent.push(String(url));
+          return { ok: true, status: 201 };
+        };
+      });
+
       await controlPanel.getByRole("button", { name: /yes/i }).click();
       await expect(controlPanel.getByText(MODAL_HEADING)).toBeHidden();
 
       expect(readConsent(userDataDir)).toBe("granted:v2");
+      const later = await controlPanel.evaluate(() =>
+        window.electronAPI.analyticsTrack?.("settings_opened")
+      );
+      expect(later).toEqual({ sent: false, reason: "test-run" });
+      const sent = await electronApp.evaluate(
+        () => (globalThis as unknown as { __ptSent: string[] }).__ptSent
+      );
+      expect(sent.filter((url) => url.includes("usage_events"))).toEqual([]);
     });
 
     test("takes no for an answer, and stops asking", async ({ controlPanel, userDataDir }) => {

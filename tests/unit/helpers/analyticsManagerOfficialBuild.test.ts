@@ -36,12 +36,12 @@ moduleWithLoader._load = (request, parent, isMain) => {
 const AnalyticsManager = require("../../../src/helpers/analyticsManager").constructor;
 
 const OVERRIDE_ENV = "PRIVATETRANSCRIBE_OFFICIAL_BUILD";
+const ANALYTICS_OFF_ENV = "PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS";
 const CONSENT_FILE = "analytics-consent.txt";
 const DEVICE_ID_FILE = "device-id.txt";
 const NOT_SENT = { sent: false, reason: "unofficial-build" };
 const NOT_SAVED = { saved: false, reason: "unofficial-build" };
 
-const savedOverride = process.env[OVERRIDE_ENV];
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function writePackageJson(fields: Record<string, unknown>) {
@@ -62,20 +62,18 @@ function startManager() {
 beforeEach(() => {
   appPath = fs.mkdtempSync(path.join(os.tmpdir(), "pt-analytics-app-"));
   userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), "pt-analytics-userdata-"));
-  delete process.env[OVERRIDE_ENV];
+  // A user's PC has neither of these set.
+  vi.stubEnv(OVERRIDE_ENV, undefined);
+  vi.stubEnv(ANALYTICS_OFF_ENV, undefined);
   fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201 });
   vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   fs.rmSync(appPath, { recursive: true, force: true });
   fs.rmSync(userDataPath, { recursive: true, force: true });
-  if (savedOverride === undefined) {
-    delete process.env[OVERRIDE_ENV];
-  } else {
-    process.env[OVERRIDE_ENV] = savedOverride;
-  }
 });
 
 afterAll(() => {
@@ -174,11 +172,49 @@ describe("analytics in an official build", () => {
 
   it("treats the test override as an official build", () => {
     writePackageJson({});
-    process.env[OVERRIDE_ENV] = "1";
+    vi.stubEnv(OVERRIDE_ENV, "1");
     const manager = startManager();
 
     expect(manager.needsConsentPrompt()).toBe(true);
     expect(manager.setConsent(false)).toEqual({ saved: true });
     expect(fs.readFileSync(consentFile(), "utf8")).toBe("denied:v2");
+  });
+});
+
+// A test run starts with a new profile and so a new install id. One event sent
+// from it counts as one more install in the live numbers.
+describe.each([
+  { run: "a source build posing as official", official: false, env: OVERRIDE_ENV },
+  { run: "a release build posing as official", official: true, env: OVERRIDE_ENV },
+  { run: "a release build with analytics off", official: true, env: ANALYTICS_OFF_ENV },
+  { run: 'the same, set to "true"', official: true, env: ANALYTICS_OFF_ENV, value: "true" },
+])("analytics in a test run: $run", ({ official, env, value = "1" }) => {
+  beforeEach(() => {
+    writePackageJson(official ? { privatetranscribeOfficialBuild: true } : {});
+    vi.stubEnv(env, value);
+  });
+
+  it("sends nothing at startup on a profile that already granted consent", async () => {
+    fs.writeFileSync(consentFile(), "granted:v2");
+    const manager = startManager();
+
+    expect(manager.getConsentStatus()).toBe("granted");
+    await expect(manager.track("app_launched")).resolves.toEqual({
+      sent: false,
+      reason: "test-run",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("saves a new grant like a user's, and sends nothing", async () => {
+    const manager = startManager();
+
+    expect(manager.needsConsentPrompt()).toBe(true);
+    expect(manager.setConsent(true)).toEqual({ saved: true });
+    expect(fs.readFileSync(consentFile(), "utf8")).toBe("granted:v2");
+
+    // A user's grant fires the post-consent app_launched event here.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

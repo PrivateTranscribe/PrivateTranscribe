@@ -27,6 +27,8 @@ const API_KEY_VARS = [
   "CUSTOM_REASONING_API_KEY",
 ];
 
+const ANALYTICS_OFF_FLAG = "PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS";
+
 /**
  * Diagnostic switches main.js already honours. They keep a test run from
  * touching machine-global state: registering the user's real dictation hotkey,
@@ -51,7 +53,27 @@ const DEFAULT_DIAG_FLAGS: Record<string, string> = {
   // registers itself to start at login, replacing the installed app's entry in
   // the user's HKCU Run key.
   PRIVATETRANSCRIBE_DIAG_DISABLE_FIRST_RUN_AUTO_START: "1",
+  // Each run starts with a new profile, so an event sent from one counts as a
+  // new install in the live numbers.
+  [ANALYTICS_OFF_FLAG]: "1",
 };
+
+/**
+ * Refuse a run that can grant analytics consent in a packaged build older than
+ * ANALYTICS_OFF_FLAG: that build ignores the flag and sends for real.
+ */
+function assertPackagedBuildCannotSend(env: Record<string, string>, seedConsentFile: string) {
+  const packagedExe = process.env.PT_E2E_EXECUTABLE;
+  if (!packagedExe) return;
+  const canGrant =
+    env.PRIVATETRANSCRIBE_OFFICIAL_BUILD === "1" || seedConsentFile.startsWith("granted");
+  if (!canGrant) return;
+  const asar = path.join(path.dirname(packagedExe), "resources", "app.asar");
+  if (fs.readFileSync(asar).includes(ANALYTICS_OFF_FLAG)) return;
+  throw new Error(
+    `${packagedExe} is older than ${ANALYTICS_OFF_FLAG}, so a run that grants analytics consent would send real events. Leave the consent specs out for this build.`
+  );
+}
 
 export type ConsoleEntry = { type: string; text: string };
 
@@ -864,6 +886,7 @@ export const test = base.extend<
   appController: async (
     {
       userDataDir,
+      seedConsentFile,
       fakeHomeDir,
       appEnv,
       appArgs,
@@ -902,6 +925,7 @@ export const test = base.extend<
       env.PRIVATETRANSCRIBE_DIAG_ENABLE_READALOUD_TEST = "1";
     }
     Object.assign(env, appEnv);
+    assertPackagedBuildCannotSend(env, seedConsentFile);
 
     const inputs: LaunchInputs = {
       env,
