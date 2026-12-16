@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
+import { expectFileDone, FILE_SPEC_TIMEOUT_MS } from "./fixtures/file-run";
 
 /**
  * A forced wrong language is surfaced, not swallowed — audit F5.
@@ -63,6 +64,9 @@ async function openTranscribePage(page: Page): Promise<void> {
 }
 
 test.describe("Transcribe page wrong-language notice", () => {
+  // A slow PC needs minutes for these files.
+  test.describe.configure({ timeout: FILE_SPEC_TIMEOUT_MS });
+
   test("warns when the engine heard a different language, and offers the re-run", async ({
     controlPanel,
   }) => {
@@ -79,9 +83,7 @@ test.describe("Transcribe page wrong-language notice", () => {
     );
 
     await controlPanel.locator('input[type="file"]').setInputFiles(CONTROL_WAV);
-    await expect(controlPanel.getByRole("heading", { name: "Done" })).toBeVisible({
-      timeout: 180_000,
-    });
+    await expectFileDone(controlPanel);
 
     // The engine's own verdict, in the page's own words.
     const notice = controlPanel.getByText("This audio sounds like English, not Danish");
@@ -109,9 +111,7 @@ test.describe("Transcribe page wrong-language notice", () => {
 
     const before = (await readInferenceRequests(controlPanel)).length;
     await controlPanel.getByRole("button", { name: "Transcribe again in English" }).click();
-    await expect(controlPanel.getByRole("heading", { name: "Done" })).toBeVisible({
-      timeout: 180_000,
-    });
+    await expectFileDone(controlPanel);
 
     // Wire-level, not UI-level: the re-run really asked the engine for English.
     const rerun = (await readInferenceRequests(controlPanel)).slice(before);
@@ -139,9 +139,7 @@ test.describe("Transcribe page wrong-language notice", () => {
     await openTranscribePage(controlPanel);
 
     await controlPanel.locator('input[type="file"]').setInputFiles(CONTROL_WAV);
-    await expect(controlPanel.getByRole("heading", { name: "Done" })).toBeVisible({
-      timeout: 180_000,
-    });
+    await expectFileDone(controlPanel);
 
     await expect(controlPanel.getByText(/This audio sounds like/)).toHaveCount(0);
   });

@@ -69,7 +69,10 @@ test("compact read aloud controls stay readable and still", async ({
   await electronApp.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows())
       win.webContents.send("readaloud-speak", {
-        text: "Reading from the clipboard keeps the source clear while the controls stay small.",
+        // Long enough to still be reading when the test presses Stop on a slow PC.
+        text: "Reading from the clipboard keeps the source clear while the controls stay small. ".repeat(
+          6
+        ),
         source: "clipboard",
       });
   });

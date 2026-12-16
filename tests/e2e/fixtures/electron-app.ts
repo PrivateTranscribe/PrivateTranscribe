@@ -513,6 +513,11 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     );
   }
 
+  // A desktop with no keyring answers the first key save with a system window
+  // that asks for a new password, and the save waits until a person answers it.
+  // This encrypts with the key such a desktop ends up with anyway.
+  if (process.platform === "linux") args.push("--password-store=basic");
+
   // PT_E2E_EXECUTABLE points at a packaged PrivateTranscribe.exe, so a spec
   // can check what the installer ships (asar, unpacked native modules,
   // bundled DLLs) instead of this checkout.
