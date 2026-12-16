@@ -1,5 +1,8 @@
 import { expect, test } from "./fixtures/electron-app";
 import { installAppRequire } from "./fixtures/app-drive";
+import { NOT_GNOME_WAYLAND } from "./fixtures/desktop-session";
+
+test.use({ appEnv: NOT_GNOME_WAYLAND });
 
 type Globals = {
   __ptE2eRequire?: (relativePath: string) => any;

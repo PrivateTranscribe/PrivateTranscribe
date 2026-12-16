@@ -6,6 +6,7 @@ import {
   toggleDictation,
 } from "./fixtures/app-drive";
 import { expect, test } from "./fixtures/electron-app";
+import { NOT_GNOME_WAYLAND } from "./fixtures/desktop-session";
 
 /**
  * On GNOME Wayland the overlay window is cut to what it draws: that shape
@@ -412,10 +413,7 @@ test.describe("on GNOME Wayland", () => {
 });
 
 test.describe("everywhere else", () => {
-  // The run itself may be on GNOME Wayland, so the app is told it is on KDE.
-  test.use({
-    appEnv: { XDG_CURRENT_DESKTOP: "KDE", XDG_SESSION_DESKTOP: "KDE", DESKTOP_SESSION: "plasma" },
-  });
+  test.use({ appEnv: NOT_GNOME_WAYLAND });
 
   test("the page never measures itself and the window has no shape", async ({
     electronApp,

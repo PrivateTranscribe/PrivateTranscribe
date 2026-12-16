@@ -1,10 +1,13 @@
 import path from "node:path";
 import { expect, test } from "./fixtures/electron-app";
 import { toggleDictation } from "./fixtures/app-drive";
+import { NOT_GNOME_WAYLAND } from "./fixtures/desktop-session";
 
 test.use({
   fakeAudioCaptureFile: path.resolve("tests/fixtures/dictation/banana.wav"),
   seedWhisperModels: ["base"],
+  // On GNOME Wayland the overlay's shape is measured as the meter moves, which is also a layout read.
+  appEnv: NOT_GNOME_WAYLAND,
 });
 
 /**
