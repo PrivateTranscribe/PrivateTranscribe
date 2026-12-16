@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import { expect, test } from "./fixtures/electron-app";
 
 /**
@@ -41,6 +42,44 @@ test.describe("when the restart is announced", () => {
     });
 
     expect(held).toBe(true);
+    expect(await exited).toEqual({ code: 0, signal: null });
+  });
+});
+
+/** Chromium's zygotes, drawing and graphics processes: what GNOME ends at a log-out. */
+function helperProcesses(pid: number): number[] {
+  const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
+    .stdout.split("\n")
+    .map(Number)
+    .filter(Boolean);
+  return children.flatMap((child) => {
+    const below = helperProcesses(child);
+    let command = "";
+    try {
+      command = fs.readFileSync(`/proc/${child}/cmdline`, "utf8");
+    } catch {
+      // It ended in the meantime.
+    }
+    return /--type=(zygote|renderer|gpu-process)/.test(command) ? [child, ...below] : below;
+  });
+}
+
+test.describe("when the user logs out", () => {
+  test.use({ tracing: false });
+
+  test("the app quits the normal way instead of crashing", async ({ electronApp }) => {
+    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+      electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
+    );
+    const helpers = helperProcesses(await electronApp.evaluate(() => process.pid));
+    expect(helpers.length).toBeGreaterThan(2);
+    for (const helper of helpers) {
+      try {
+        process.kill(helper, "SIGTERM");
+      } catch {
+        // It went with the one before it.
+      }
+    }
     expect(await exited).toEqual({ code: 0, signal: null });
   });
 });

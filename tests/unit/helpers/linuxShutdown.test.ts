@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { quitBeforeShutdown } = require("../../../src/helpers/linuxShutdown");
+const { quitBeforeShutdown, quitAfterLogOut } = require("../../../src/helpers/linuxShutdown");
 
 function setUp(platform: string) {
   const powerMonitor = new EventEmitter();
@@ -40,6 +40,60 @@ describe("quitBeforeShutdown (#241)", () => {
       expect(powerMonitor.eventNames()).toEqual([]);
       powerMonitor.emit("shutdown", { preventDefault: vi.fn() });
       expect(order).toEqual([]);
+    }
+  });
+});
+
+describe("quitAfterLogOut (#241)", () => {
+  const LIMIT_OFF = "disable-gpu-process-crash-limit";
+
+  function logOutSetUp(platform: string) {
+    const switches = new Set<string>();
+    const app = Object.assign(new EventEmitter(), {
+      quit: vi.fn(),
+      commandLine: {
+        appendSwitch: (name: string) => switches.add(name),
+        removeSwitch: (name: string) => switches.delete(name),
+      },
+    });
+    quitAfterLogOut({ app, platform });
+    const gone = (type: string, reason: string) =>
+      app.emit("child-process-gone", {}, { type, reason });
+    return { app, switches, gone };
+  }
+
+  it("quits once when no graphics process can be started any more", () => {
+    const { app, switches, gone } = logOutSetUp("linux");
+    gone("GPU", "killed");
+    expect(app.quit).not.toHaveBeenCalled();
+    expect(switches).toContain(LIMIT_OFF);
+    gone("GPU", "launch-failed");
+    gone("GPU", "launch-failed");
+    expect(app.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a crashed graphics process to Chromium, limit and all", () => {
+    const { app, switches, gone } = logOutSetUp("linux");
+    gone("GPU", "crashed");
+    expect(switches).not.toContain(LIMIT_OFF);
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+
+  it("does not quit for another helper process", () => {
+    const { app, switches, gone } = logOutSetUp("linux");
+    gone("Utility", "launch-failed");
+    gone("Utility", "crashed");
+    expect(app.quit).not.toHaveBeenCalled();
+    expect(switches).toContain(LIMIT_OFF);
+  });
+
+  it("changes nothing on Windows and macOS", () => {
+    for (const platform of ["win32", "darwin"]) {
+      const { app, switches, gone } = logOutSetUp(platform);
+      expect(app.eventNames()).toEqual([]);
+      expect(switches.size).toBe(0);
+      gone("GPU", "launch-failed");
+      expect(app.quit).not.toHaveBeenCalled();
     }
   });
 });
