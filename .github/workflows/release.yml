@@ -225,6 +225,11 @@ jobs:
 
           Write-Host "Verified $($artifacts.Count) signed artifact(s) as '$env:EXPECTED_PUBLISHER', all timestamped."
 
+      # The step above checks the installer and the app's .exe. This one checks every
+      # .exe, .dll and .node file in the packaged app.
+      - name: Verify the signature of every packaged file
+        run: node scripts/check-package-signatures.js dist/win-unpacked
+
       # A release without the flag never checks for updates, so its users would
       # stay on it until they reinstall by hand.
       - name: Verify the official-build flag

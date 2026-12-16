@@ -74,6 +74,7 @@
     "!**/node_modules/**/.github/**",
     "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-*).node",
     "!**/node_modules/@img/*-linuxmusl-*/**",
+    "!**/node_modules/onnxruntime-node/bin/napi-v3/!(${platform})/**",
     "!**/node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime_providers_{cuda,tensorrt}.so"
   ],
   "asarUnpack": [
