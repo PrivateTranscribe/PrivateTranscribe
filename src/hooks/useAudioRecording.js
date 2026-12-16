@@ -105,6 +105,8 @@ export const getCorrectionRejectionNotice = (reason) => {
 export const useAudioRecording = (toast, options = {}) => {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  /** The last part of isProcessing: the text is ready and AI cleanup runs on it. */
+  const [isCleaningUp, setIsCleaningUp] = useState(false);
   const [longSession, setLongSession] = useState({ active: false });
   const [transcript, setTranscript] = useState("");
   /** Mirrors the in-effect agentSession flag so the overlay can badge it. */
@@ -117,6 +119,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const [isRewriting, setIsRewriting] = useState(false);
   const audioManagerRef = useRef(null);
   const toastRef = useRef(toast);
+  const dismissToastRef = useRef(options.dismissToast);
   const onToggleRef = useRef(options.onToggle);
   /**
    * The one begin/end recording flow, published out of the effect that owns the
@@ -143,6 +146,10 @@ export const useAudioRecording = (toast, options = {}) => {
   useEffect(() => {
     toastRef.current = toast;
   }, [toast]);
+
+  useEffect(() => {
+    dismissToastRef.current = options.dismissToast;
+  }, [options.dismissToast]);
 
   useEffect(() => {
     onToggleRef.current = options.onToggle;
@@ -326,6 +333,7 @@ export const useAudioRecording = (toast, options = {}) => {
     // seconds, say what is actually happening - once per app session.
     let firstTranscriptionDone = false;
     let coldStartTimer = null;
+    let coldStartToastId = null;
     const clearColdStartTimer = () => {
       if (coldStartTimer) {
         clearTimeout(coldStartTimer);
@@ -348,16 +356,27 @@ export const useAudioRecording = (toast, options = {}) => {
         if (disposed || !notice) return;
         toastRef.current?.({ ...notice, variant: "default", duration: 8000 });
       },
-      onStateChange: ({ isRecording, isProcessing, longSession }) => {
+      onStateChange: ({ isRecording, isProcessing, isCleaningUp, longSession }) => {
         if (disposed) {
           return;
+        }
+        if (isCleaningUp) {
+          // Cleanup only starts on finished text, so the speech model is loaded
+          // and the wait from here on is not its. The hint also covers the
+          // place where the overlay says what is running.
+          firstTranscriptionDone = true;
+          clearColdStartTimer();
+          if (coldStartToastId) {
+            dismissToastRef.current?.(coldStartToastId);
+            coldStartToastId = null;
+          }
         }
         if (isProcessing && !firstTranscriptionDone && !coldStartTimer) {
           coldStartTimer = setTimeout(() => {
             coldStartTimer = null;
             if (disposed || firstTranscriptionDone) return;
             if (localStorage.getItem("useLocalWhisper") !== "true") return;
-            toastRef.current?.({
+            coldStartToastId = toastRef.current?.({
               title: "Loading the speech model",
               description:
                 "The first dictation after launch takes longer while the model loads. The next ones are fast.",
@@ -370,6 +389,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
         setIsRecording(isRecording);
         setIsProcessing(isProcessing);
+        setIsCleaningUp(Boolean(isCleaningUp));
         setLongSession(longSession || { active: false });
       },
       onError: (error) => {
@@ -1325,6 +1345,7 @@ export const useAudioRecording = (toast, options = {}) => {
   return {
     isRecording,
     isProcessing,
+    isCleaningUp,
     isAgentSession,
     isRewriting,
     longSession,
