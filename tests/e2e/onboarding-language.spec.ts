@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures/electron-app";
+import { fakeHardware, LARGE_NVIDIA } from "./fixtures/fake-pc";
 
 /**
  * Onboarding never asked which language the user dictates in, so every
@@ -98,8 +99,12 @@ test.describe("Onboarding dictation language", () => {
     test.use({ seedWhisperModels: ["base"] });
 
     test("warns when a small model is paired with a non-English language", async ({
+      electronApp,
       controlPanel,
     }) => {
+      // Without a graphics card for Whisper, setup may pick Parakeet, which has no
+      // Base row to look at.
+      await fakeHardware(electronApp, controlPanel, LARGE_NVIDIA);
       // Measured: base scores 62.8% WER on Danish against turbo's 15.4%, while
       // both stay usable for English. Picking base for Danish is a cliff, and
       // the hardware step can recommend exactly that on a weak machine.
@@ -136,8 +141,12 @@ test.describe("Onboarding dictation language", () => {
     });
 
     test("lowers the accuracy meters once a non-English language is set", async ({
+      electronApp,
       controlPanel,
     }) => {
+      // Without a graphics card for Whisper, setup may pick Parakeet, which has no
+      // Base row to look at.
+      await fakeHardware(electronApp, controlPanel, LARGE_NVIDIA);
       // The meters were language-blind, so Base advertised a middling accuracy
       // bar to a Danish user while getting most of their words wrong. Base's
       // own row is read, since setup selects its own pick for the language.

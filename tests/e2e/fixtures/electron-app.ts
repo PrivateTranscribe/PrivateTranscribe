@@ -258,6 +258,17 @@ export type PrivateTranscribeOptions = {
    */
   revealNewWindows: boolean;
   /**
+   * Linux only: let the app use the desktop's own keyring, as it does for a
+   * user. Off by default, because a desktop with no keyring answers the first
+   * key save with a system window, and the save waits until a person answers
+   * it. Off, keys are encrypted with the key such a desktop ends up with anyway.
+   *
+   * A spec about the keyring turns it on. PT_E2E_SYSTEM_KEYRING=1 turns it on
+   * for a whole run, on a desktop that has an unlocked keyring. It takes an
+   * installed package (PT_E2E_EXECUTABLE).
+   */
+  systemKeyring: boolean;
+  /**
    * Record a Playwright trace (screenshots, DOM snapshots) for the failure
    * report. On by default; the speed benchmark turns it off, because it loads
    * the app while it is being timed.
@@ -470,6 +481,7 @@ type LaunchInputs = {
   fakeAudioCaptureFile: string;
   appArgs: string[];
   revealNewWindows: boolean;
+  systemKeyring: boolean;
   tracing: boolean;
 };
 
@@ -489,6 +501,7 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     fakeAudioCaptureFile,
     appArgs,
     revealNewWindows,
+    systemKeyring,
     tracing,
   } = inputs;
 
@@ -513,10 +526,17 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     );
   }
 
+  if (process.platform === "linux" && !systemKeyring) args.push("--password-store=basic");
+
   // PT_E2E_EXECUTABLE points at a packaged PrivateTranscribe.exe, so a spec
   // can check what the installer ships (asar, unpacked native modules,
   // bundled DLLs) instead of this checkout.
   const packagedExe = process.env.PT_E2E_EXECUTABLE;
+  if (process.platform === "linux" && systemKeyring && !packagedExe) {
+    throw new Error(
+      "systemKeyring needs PT_E2E_EXECUTABLE: Playwright itself adds --password-store=basic to an app it starts from source."
+    );
+  }
   args.push(...appArgs);
   if (!packagedExe) args.push(".");
 
@@ -771,6 +791,7 @@ export const test = base.extend<
   seedCudaEngine: [false, { option: true }],
   fakeAudioCaptureFile: ["", { option: true }],
   revealNewWindows: [false, { option: true }],
+  systemKeyring: [process.env.PT_E2E_SYSTEM_KEYRING === "1", { option: true }],
   tracing: [true, { option: true }],
 
   fakeHomeDir: async (
@@ -896,6 +917,7 @@ export const test = base.extend<
       experimentalFeatures,
       fakeAudioCaptureFile,
       revealNewWindows,
+      systemKeyring,
       tracing,
     },
     use,
@@ -936,6 +958,7 @@ export const test = base.extend<
       fakeAudioCaptureFile,
       appArgs,
       revealNewWindows,
+      systemKeyring,
       tracing,
     };
 

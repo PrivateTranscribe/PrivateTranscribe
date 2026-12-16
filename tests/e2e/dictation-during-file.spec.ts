@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
+import { expectFileDone, fileSpecTimeout } from "./fixtures/file-run";
 
 /**
  * A file with English speaker labels runs on the speaker model
@@ -69,7 +70,7 @@ test("a dictation on another model leaves a running file alone and says why", as
   overlayWindow,
   controlPanel,
 }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(fileSpecTimeout(420_000));
   const shots = evidenceDir("dictation-during-file");
   fs.mkdirSync(shots, { recursive: true });
 
@@ -106,11 +107,8 @@ test("a dictation on another model leaves a running file alone and says why", as
   });
   await overlayWindow.screenshot({ path: path.join(shots, "overlay-notice.png") });
 
-  await expect(controlPanel.getByRole("heading", { name: "Done" })).toBeVisible({
-    timeout: 300_000,
-  });
+  await expectFileDone(controlPanel, 300_000);
   await expect(controlPanel.locator("textarea[readonly]")).not.toBeEmpty();
-  await expect(controlPanel.getByRole("heading", { name: "Transcription failed" })).toHaveCount(0);
   await controlPanel.screenshot({ path: path.join(shots, "file-done.png") });
 
   // The refused dictation left nothing in the history.
