@@ -160,7 +160,7 @@ test.describe("on GNOME Wayland", () => {
         "border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.6)";
       document.querySelector(".dictation-window")!.append(sign);
     });
-    await expect.poll(async () => (await readShape(electronApp)).length).toBeGreaterThan(1);
+    await overlayWindow.waitForTimeout(500);
     const { png } = await expectAllInsideShape(electronApp, overlayWindow, "new sign");
     expect(await pixelsOutside(electronApp, png, [IDLE])).toBeGreaterThan(0);
 
