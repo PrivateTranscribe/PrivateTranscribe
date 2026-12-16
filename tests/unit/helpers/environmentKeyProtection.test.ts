@@ -5,7 +5,7 @@
  * On a Linux session with no keyring password, such as one that signs in
  * automatically, Chromium still encrypts with its fixed fallback key. The file
  * then starts "v10" (a keyring key writes "v11"), and the key is only
- * obfuscated. The API key field says so, and how to fix it.
+ * obfuscated. The API key field says so.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
