@@ -82,6 +82,7 @@ import {
   resolveImportedMusicDuckLevel,
 } from "../utils/settingsImportValues";
 import { cardStateForCudaProgress } from "../utils/cudaDownloadProgress";
+import { removeDownloadedModels } from "../utils/removeDownloadedModels";
 import { recordRetiredModelMove, replaceRetiredModel } from "../models/retiredModels";
 import { canHoldToTalk, isWaitingForGnomeHold, setGnomeHoldAvailable } from "../utils/holdToTalk";
 import type { GnomeHoldState } from "../types/electron";
@@ -1554,8 +1555,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const cachePathHint =
     typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
-      ? "%USERPROFILE%\\.cache\\PrivateTranscribe\\whisper-models"
-      : "~/.cache/PrivateTranscribe/whisper-models";
+      ? "%USERPROFILE%\\.cache\\PrivateTranscribe"
+      : "~/.cache/PrivateTranscribe";
 
   // Settings export/import (privacy-first): API keys are excluded by default.
   const [includeApiKeysInExport, setIncludeApiKeysInExport] = useState(false);
@@ -2423,29 +2424,30 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
     showConfirmDialog({
       title: "Remove downloaded models?",
-      description: `This deletes all locally cached Whisper models (${cachePathHint}) and frees disk space. You can download them again from the model picker.`,
+      description:
+        "This deletes all downloaded Whisper and Parakeet models and frees disk space. You can download them again from the model picker.",
       confirmText: "Delete Models",
       variant: "destructive",
       onConfirm: () => {
         setIsRemovingModels(true);
-        window.electronAPI
-          ?.deleteAllWhisperModels?.()
+        removeDownloadedModels(window.electronAPI)
           .then((result) => {
-            if (!result?.success) {
+            // One engine's models can be gone even when the other's failed.
+            window.dispatchEvent(new Event("PrivateTranscribe-models-cleared"));
+
+            if (!result.success) {
               showAlertDialog({
                 title: "Unable to Remove Models",
                 description:
-                  result?.error || "Something went wrong while deleting the cached models.",
+                  result.error || "Something went wrong while deleting the cached models.",
               });
               return;
             }
 
-            window.dispatchEvent(new Event("PrivateTranscribe-models-cleared"));
-
             showAlertDialog({
               title: "Models Removed",
               description:
-                "All downloaded Whisper models were deleted. You can re-download any model from the picker when needed.",
+                "All downloaded Whisper and Parakeet models were deleted. You can re-download any model from the picker when needed.",
             });
           })
           .catch((error) => {
@@ -2459,7 +2461,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
           });
       },
     });
-  }, [isRemovingModels, cachePathHint, showConfirmDialog, showAlertDialog]);
+  }, [isRemovingModels, showConfirmDialog, showAlertDialog]);
 
   const renderSectionContent = () => {
     switch (activeSection) {
@@ -3752,7 +3754,10 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
                 <SettingsPanel>
                   <SettingsPanelRow>
-                    <SettingsRow label="Model cache" description={cachePathHint}>
+                    <SettingsRow
+                      label="Model cache"
+                      description={`Whisper and Parakeet models in ${cachePathHint}`}
+                    >
                       <div className="flex items-center gap-2">
                         <Button
                           variant="ghost"
