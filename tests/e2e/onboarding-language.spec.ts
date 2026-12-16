@@ -12,7 +12,9 @@ import { test, expect } from "./fixtures/electron-app";
  *
  * These specs drive the real first-run wizard in the packaged renderer.
  */
-test.use({ completeOnboarding: false });
+// Setup runs its speed test on a Parakeet model it finds, so the specs get an
+// empty model folder instead of the developer's own.
+test.use({ completeOnboarding: false, useThrowawayHome: true });
 
 /** Land directly on the Setup step instead of clicking through Welcome and Hardware. */
 async function openSetupStep(page: import("@playwright/test").Page) {
