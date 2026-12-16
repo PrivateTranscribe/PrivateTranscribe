@@ -11,6 +11,10 @@
  */
 function quitBeforeShutdown({ app, powerMonitor, platform = process.platform, logger }) {
   if (platform !== "linux") return;
+  // Electron takes the lock when a "shutdown" listener is added, except when it
+  // is the first listener of any kind: that one only starts the monitor. So
+  // another listener goes first.
+  powerMonitor.on("resume", () => {});
   powerMonitor.on("shutdown", (event) => {
     logger?.debug("Quit: the PC is shutting down");
     event.preventDefault();
