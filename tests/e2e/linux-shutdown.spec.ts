@@ -47,48 +47,59 @@ test.describe("when the restart is announced", () => {
 });
 
 /** Chromium's zygotes, drawing and graphics processes: what GNOME ends at a log-out. */
-function helperProcesses(pid: number): number[] {
+function helperProcesses(pid: number, kind = /--type=(zygote|renderer|gpu-process)/): number[] {
   const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
     .stdout.split("\n")
     .map(Number)
     .filter(Boolean);
   return children.flatMap((child) => {
-    const below = helperProcesses(child);
+    const below = helperProcesses(child, kind);
     let command = "";
     try {
       command = fs.readFileSync(`/proc/${child}/cmdline`, "utf8");
     } catch {
       // It ended in the meantime.
     }
-    return /--type=(zygote|renderer|gpu-process)/.test(command) ? [child, ...below] : below;
+    return kind.test(command) ? [child, ...below] : below;
   });
 }
 
 test.describe("when the user logs out", () => {
   test.use({ tracing: false });
 
-  test("the app quits the normal way instead of crashing", async ({
-    electronApp,
-    controlPanel,
-    overlayWindow,
-  }) => {
-    // With its windows open, so that a quit which waits for one of them shows.
-    await controlPanel.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await overlayWindow.getByRole("button", { name: "Dictation overlay" }).waitFor();
-    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
-      electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
-    );
-    const helpers = helperProcesses(await electronApp.evaluate(() => process.pid));
-    expect(helpers.length).toBeGreaterThan(2);
-    for (const helper of helpers) {
-      try {
-        process.kill(helper, "SIGTERM");
-      } catch {
-        // It went with the one before it.
+  for (const crashedBefore of [false, true]) {
+    const after = crashedBefore ? ", also after its graphics process crashed once" : "";
+    test(`the app quits the normal way instead of crashing${after}`, async ({
+      electronApp,
+      controlPanel,
+      overlayWindow,
+    }) => {
+      const pid = await electronApp.evaluate(() => process.pid);
+      if (crashedBefore) {
+        const graphics = () => helperProcesses(pid, /--type=gpu-process/)[0];
+        await expect.poll(graphics).toBeTruthy();
+        const crashed = graphics();
+        process.kill(crashed, "SIGSEGV");
+        await expect.poll(() => graphics() ?? crashed).not.toBe(crashed);
       }
-    }
-    expect(await exited).toEqual({ code: 0, signal: null });
-  });
+      // With its windows open, so that a quit which waits for one of them shows.
+      await controlPanel.getByRole("button", { name: "Settings", exact: true }).first().click();
+      await overlayWindow.getByRole("button", { name: "Dictation overlay" }).waitFor();
+      const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+        electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
+      );
+      const helpers = helperProcesses(pid);
+      expect(helpers.length).toBeGreaterThan(2);
+      for (const helper of helpers) {
+        try {
+          process.kill(helper, "SIGTERM");
+        } catch {
+          // It went with the one before it.
+        }
+      }
+      expect(await exited).toEqual({ code: 0, signal: null });
+    });
+  }
 });
 
 /**
@@ -130,7 +141,7 @@ test.describe("with a broken graphics card", () => {
           async () => {
             const helper = onTheCard();
             if (helper && !ended.has(helper) && ended.size < 10) {
-              // Two kills within a second count as one log-out.
+              // After a kill the app waits a second to see if it was a log-out.
               await new Promise((resolve) => setTimeout(resolve, 1200));
               ended.add(helper);
               process.kill(helper, signal);

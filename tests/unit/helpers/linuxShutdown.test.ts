@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { quitBeforeShutdown, quitAfterLogOut } = require("../../../src/helpers/linuxShutdown");
@@ -74,33 +74,47 @@ describe("quitAfterLogOut (#241)", () => {
     expect(hasEnded()).toBe(true);
   });
 
-  it("leaves a crashed graphics process to Chromium, limit and all", () => {
-    const { app, switches, gone } = logOutSetUp("linux");
-    gone("GPU", "crashed");
-    expect(switches).not.toContain(LIMIT_OFF);
-    expect(app.quit).not.toHaveBeenCalled();
-  });
+  describe("when the graphics process itself is lost", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
 
-  it("gives the limit back when the graphics process is killed again and again", () => {
-    vi.useFakeTimers();
-    try {
+    it("gives Chromium its limit back at the second crash", () => {
       const { app, switches, gone } = logOutSetUp("linux");
-      // A log-out can end it more than once within a moment.
-      gone("GPU", "killed");
-      vi.advanceTimersByTime(50);
-      gone("GPU", "killed");
+      gone("GPU", "crashed");
       expect(switches).toContain(LIMIT_OFF);
-      // One now and then is forgotten, as Chromium does.
-      vi.advanceTimersByTime(6 * 60 * 1000);
-      gone("GPU", "killed");
-      expect(switches).toContain(LIMIT_OFF);
-      vi.advanceTimersByTime(3000);
-      gone("GPU", "killed");
+      vi.advanceTimersByTime(100);
+      gone("GPU", "crashed");
       expect(switches).not.toContain(LIMIT_OFF);
       expect(app.quit).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    });
+
+    it("forgets one crash after a while, as Chromium does", () => {
+      const { switches, gone } = logOutSetUp("linux");
+      gone("GPU", "abnormal-exit");
+      vi.advanceTimersByTime(6 * 60 * 1000);
+      gone("GPU", "abnormal-exit");
+      expect(switches).toContain(LIMIT_OFF);
+    });
+
+    it("gives the limit back when it is killed twice and the session goes on", () => {
+      const { switches, gone } = logOutSetUp("linux");
+      gone("GPU", "killed");
+      vi.advanceTimersByTime(3000);
+      gone("GPU", "killed");
+      vi.advanceTimersByTime(1000);
+      expect(switches).not.toContain(LIMIT_OFF);
+    });
+
+    it("still quits at a log-out that comes after a crash", () => {
+      const { app, switches, gone } = logOutSetUp("linux");
+      gone("GPU", "crashed");
+      vi.advanceTimersByTime(60 * 1000);
+      gone("GPU", "killed");
+      gone("GPU", "launch-failed");
+      vi.advanceTimersByTime(5000);
+      expect(switches).toContain(LIMIT_OFF);
+      expect(app.quit).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("does not quit for another helper process", () => {
