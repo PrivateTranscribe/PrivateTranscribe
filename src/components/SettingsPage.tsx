@@ -1555,8 +1555,8 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
   const cachePathHint =
     typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
-      ? "%USERPROFILE%\\.cache\\PrivateTranscribe\\whisper-models"
-      : "~/.cache/PrivateTranscribe/whisper-models";
+      ? "%USERPROFILE%\\.cache\\PrivateTranscribe"
+      : "~/.cache/PrivateTranscribe";
 
   // Settings export/import (privacy-first): API keys are excluded by default.
   const [includeApiKeysInExport, setIncludeApiKeysInExport] = useState(false);
@@ -3754,7 +3754,10 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
 
                 <SettingsPanel>
                   <SettingsPanelRow>
-                    <SettingsRow label="Model cache" description={cachePathHint}>
+                    <SettingsRow
+                      label="Model cache"
+                      description={`Whisper and Parakeet models in ${cachePathHint}`}
+                    >
                       <div className="flex items-center gap-2">
                         <Button
                           variant="ghost"
