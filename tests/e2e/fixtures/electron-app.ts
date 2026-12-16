@@ -667,7 +667,13 @@ function describeLaunchedTree(child: ChildProcess): string {
  * held when the profile was deleted. The failed test keeps its profile.
  */
 async function closeApp(app: ElectronApplication): Promise<void> {
-  const child = app.process();
+  let child: ReturnType<ElectronApplication["process"]>;
+  try {
+    child = app.process();
+  } catch {
+    // The test ended the app itself, and Playwright has already let go of it.
+    return;
+  }
   // What the app prints while it shuts down, kept for the stall report below.
   let lastOutput = "";
   const keepOutput = (chunk: Buffer | string) => {
