@@ -7,6 +7,7 @@
 const MACHINE = { ia32: 0x14c, x64: 0x8664, arm64: 0xaa64 };
 
 const IMPORT_DIRECTORY = 1;
+const SECURITY_DIRECTORY = 4;
 const DELAY_IMPORT_DIRECTORY = 13;
 const IMPORT_DESCRIPTOR_SIZE = 20;
 const DELAY_IMPORT_DESCRIPTOR_SIZE = 32;
@@ -85,6 +86,21 @@ function readImports(buffer) {
   return { machine, imports, delayImports };
 }
 
+/**
+ * Whether a PE file carries an Authenticode signature of its own, valid or not.
+ * Null when the buffer is not a PE file. The first 4 KB of a file are enough.
+ */
+function hasEmbeddedSignature(buffer) {
+  if (buffer.length < 0x40 || buffer.readUInt16LE(0) !== 0x5a4d) return null; // "MZ"
+  const peOffset = buffer.readUInt32LE(0x3c);
+  if (peOffset + 26 > buffer.length || buffer.readUInt32LE(peOffset) !== 0x4550) return null;
+  const optionalHeader = peOffset + 24;
+  const is64 = buffer.readUInt16LE(optionalHeader) === 0x20b; // PE32+
+  const directoryCountOffset = optionalHeader + (is64 ? 108 : 92);
+  if (buffer.readUInt32LE(directoryCountOffset) <= SECURITY_DIRECTORY) return false;
+  return buffer.readUInt32LE(directoryCountOffset + 4 + SECURITY_DIRECTORY * 8 + 4) > 0;
+}
+
 /** The numeric file version as [major, minor, build, revision], or null without one. */
 function readFileVersion(buffer) {
   let at = buffer.indexOf(FIXED_FILE_INFO_SIGNATURE);
@@ -99,4 +115,4 @@ function readFileVersion(buffer) {
   return null;
 }
 
-module.exports = { MACHINE, readFileVersion, readImports };
+module.exports = { MACHINE, hasEmbeddedSignature, readFileVersion, readImports };

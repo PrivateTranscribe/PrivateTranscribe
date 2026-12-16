@@ -10,6 +10,7 @@ const builderConfig = JSON.parse(
   win: {
     signAndEditExecutable: boolean;
     signExecutable: boolean;
+    signExts?: string[];
     verifyUpdateCodeSignature: boolean;
     azureSignOptions: Record<string, string>;
   };
@@ -82,5 +83,26 @@ describe("Windows signing configuration", () => {
       expect(contents).toContain("Verify Windows signatures");
       expect(contents).toContain("TimeStamperCertificate");
     }
+  });
+
+  test("every workflow that packages Windows checks each packaged file", () => {
+    for (const workflow of workflows) {
+      const contents = readFileSync(resolve(repoRoot, workflow), "utf8");
+      const output = workflow.endsWith("build-store.yml") ? "dist-store" : "dist";
+      const check = contents.indexOf(
+        `run: node scripts/check-package-signatures.js ${output}/win-unpacked`
+      );
+
+      expect(check, workflow).toBeGreaterThan(contents.indexOf("--config.win.signExecutable=true"));
+      // Before anything leaves the build machine.
+      const firstUpload = contents.search(/uses: actions\/upload-artifact|aws s3 cp/);
+      expect(check, workflow).toBeLessThan(firstUpload);
+    }
+  });
+
+  test("leaves the choice of libraries to sign-bundled-libraries.js", () => {
+    // signExts [".dll"] would re-sign Microsoft's Visual C++ runtime, and an
+    // exclusion in the same list does not stop it.
+    expect(builderConfig.win.signExts).toBeUndefined();
   });
 });
