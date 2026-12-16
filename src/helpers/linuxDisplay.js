@@ -1,4 +1,5 @@
 const { app } = require("electron");
+const { isGnomeWaylandSession } = require("./gnomeWaylandPaste");
 
 /** Whether this app draws through X11. The launcher passes --ozone-platform=x11 (scripts/lib/linux-launcher.js). */
 function usesX11Backend(commandLine = app.commandLine) {
@@ -8,16 +9,13 @@ function usesX11Backend(commandLine = app.commandLine) {
   );
 }
 
-/** Whether this app is an X11 client on a Wayland desktop, as the installed app is on GNOME. */
-function isXWaylandSession({
+/** Whether this app is an X11 client on GNOME Wayland, as the installed app is there. */
+function isGnomeXWaylandSession({
   platform = process.platform,
   env = process.env,
   commandLine = app?.commandLine,
 } = {}) {
-  if (platform !== "linux") return false;
-  const wayland =
-    String(env.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env.WAYLAND_DISPLAY);
-  return wayland && usesX11Backend(commandLine);
+  return platform === "linux" && isGnomeWaylandSession(env) && usesX11Backend(commandLine);
 }
 
-module.exports = { isXWaylandSession, usesX11Backend };
+module.exports = { isGnomeXWaylandSession, usesX11Backend };

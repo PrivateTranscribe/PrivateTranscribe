@@ -1,25 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { shadowReach, toRegions } from "../../../src/utils/overlayDrawing";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const WindowManager = require("../../../src/helpers/windowManager");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { overlayShapeRects } = require("../../../src/helpers/overlayHitTest");
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { isXWaylandSession } = require("../../../src/helpers/linuxDisplay");
+const { isGnomeXWaylandSession } = require("../../../src/helpers/linuxDisplay");
 
 type Rect = { x: number; y: number; width: number; height: number };
 
 // The 44 px button with its 4 px of slack, in the fixed 400x500 window.
 const BUTTON = { x: 174, y: 394, width: 52, height: 52 };
-
-const covers = (shape: Rect[], rect: Rect) =>
-  shape.some(
-    (r) =>
-      r.x <= rect.x &&
-      r.y <= rect.y &&
-      r.x + r.width >= rect.x + rect.width &&
-      r.y + r.height >= rect.y + rect.height
-  );
 
 /** A manager whose window records every native mouse and shape call in order. */
 function buildManager({ shaped }: { shaped: boolean }) {
@@ -37,7 +27,7 @@ function buildManager({ shaped }: { shaped: boolean }) {
   manager.isMainWindowInteractive = false;
   manager._overlayMouseCaptured = null;
   manager._overlayInteractiveRegions = new Map();
-  manager._overlayVisibleRegions = new Map();
+  manager._overlayDrawnRegions = [];
   manager._overlayShapeKey = null;
   manager._hoverInteractivityTimer = null;
   manager._interactivityRefreshTimer = null;
@@ -89,34 +79,27 @@ describe("the overlay on GNOME Wayland (#240)", () => {
     expect(calls.filter(([name, ignore]) => name === "ignore" && ignore)).toEqual([]);
   });
 
-  it("takes in a notice with its buttons while it shows, and drops it afterwards", () => {
+  it("is exactly what the page says it draws, with no margin of its own", () => {
     const { manager, shapes } = buildManager({ shaped: true });
-    const toast = { x: 56, y: 300, width: 320, height: 60 };
+    const notice = { x: 70, y: 340, width: 260, height: 60 };
     manager.setMainWindowInteractivity(false);
-    manager.setMainWindowInteractiveRegions("overlay-toasts", [toast]);
-    expect(covers(shapes().at(-1)!, toast)).toBe(true);
-    expect(covers(shapes().at(-1)!, BUTTON)).toBe(true);
+    expect(manager.setOverlayDrawnRegions([BUTTON, notice])).toEqual({ success: true });
+    expect(shapes().at(-1)).toEqual([BUTTON, notice]);
 
-    manager.setMainWindowInteractiveRegions("overlay-toasts", []);
+    // Where something can be clicked is no news: it is drawn as well.
+    manager.setMainWindowInteractiveRegions("overlay-toasts", [notice]);
+    expect(shapes()).toHaveLength(2);
+
+    manager.setOverlayDrawnRegions([BUTTON]);
     expect(shapes().at(-1)).toEqual([BUTTON]);
   });
 
-  it("holds the whole recording glow, which would otherwise be cut off", () => {
+  it("stays inside the window, and keeps the button when nothing usable comes", () => {
     const { manager, shapes } = buildManager({ shaped: true });
-    manager.setMainWindowInteractivity(false);
-    // The renderer publishes the 44 px button. MicHalo is 68 px, scaled up to 1.55.
-    manager.setMainWindowVisibleRegions("overlay-drawn", [
-      { x: 178, y: 398, width: 44, height: 44 },
-    ]);
-    const halo = 68 * 1.55;
-    expect(
-      covers(shapes().at(-1)!, {
-        x: 200 - halo / 2,
-        y: 420 - halo / 2,
-        width: halo,
-        height: halo,
-      })
-    ).toBe(true);
+    manager.setOverlayDrawnRegions([{ x: 300, y: 450, width: 200, height: 200 }]);
+    expect(shapes().at(-1)).toEqual([{ x: 300, y: 450, width: 100, height: 50 }]);
+    manager.setOverlayDrawnRegions("nonsense");
+    expect(shapes().at(-1)).toEqual([BUTTON]);
   });
 
   it("sets the shape once per change, and again after a display change", () => {
@@ -137,7 +120,7 @@ describe("the overlay everywhere else", () => {
     manager.setMainWindowInteractiveRegions("overlay-toasts", [
       { x: 56, y: 300, width: 320, height: 60 },
     ]);
-    expect(manager.setMainWindowVisibleRegions("overlay-drawn", [])).toEqual({ success: false });
+    expect(manager.setOverlayDrawnRegions([BUTTON])).toEqual({ success: false });
     expect(calls).toEqual([["ignore", true]]);
 
     manager._isCursorOverOverlayButton = () => true;
@@ -157,39 +140,58 @@ describe("the overlay everywhere else", () => {
   });
 });
 
-describe("overlayShapeRects", () => {
-  it("pads, rounds outwards and stays inside the window", () => {
+describe("what the page reports as drawn", () => {
+  const box = (left: number, top: number, right: number, bottom: number) => ({
+    left,
+    top,
+    right,
+    bottom,
+  });
+
+  it("rounds outwards and leaves out what another box already holds", () => {
     expect(
-      overlayShapeRects([{ x: 10.4, y: 460.2, width: 20.3, height: 30 }], 8, {
-        width: 400,
-        height: 500,
-      })
-    ).toEqual([{ x: 2, y: 452, width: 37, height: 47 }]);
+      toRegions([box(10.4, 20.2, 30.1, 40), box(12, 22, 20, 30), box(10.4, 20.2, 30.1, 40)])
+    ).toEqual([{ x: 10, y: 20, width: 21, height: 20 }]);
+  });
+
+  it("never hands over more regions than the main process reads", () => {
+    const many = Array.from({ length: 40 }, (_, i) => box(i * 10, 0, i * 10 + 5, 5));
+    const regions = toRegions(many);
+    expect(regions).toHaveLength(32);
+    expect(Math.max(...regions.map((r) => r.x + r.width))).toBe(395);
+  });
+
+  it("counts a shadow by its blur, spread and offset, and no clear or inner one", () => {
+    expect(shadowReach("rgba(0, 0, 0, 0.32) 0px 6px 18px 0px")).toEqual(box(18, 12, 18, 24));
+    expect(
+      shadowReach(
+        "rgba(0, 0, 0, 0) 0px 0px 40px 0px, rgb(0, 0, 0) 0px 0px 9px 0px inset, oklab(0 0 0 / 0.4) 2px 0px 4px 1px"
+      )
+    ).toEqual(box(3, 5, 7, 5));
+    expect(shadowReach("none")).toEqual(box(0, 0, 0, 0));
   });
 });
 
-describe("isXWaylandSession", () => {
+describe("isGnomeXWaylandSession", () => {
   const commandLine = (value: string) => ({
     getSwitchValue: (name: string) => (name === "ozone-platform" ? value : ""),
   });
-  const wayland = { XDG_SESSION_TYPE: "wayland" };
-
-  it("is true only for an X11 client on a Wayland desktop", () => {
-    const x11 = commandLine("x11");
-    expect(isXWaylandSession({ platform: "linux", env: wayland, commandLine: x11 })).toBe(true);
-    expect(
-      isXWaylandSession({ platform: "linux", env: wayland, commandLine: commandLine("") })
-    ).toBe(false);
-    expect(
-      isXWaylandSession({ platform: "linux", env: { XDG_SESSION_TYPE: "x11" }, commandLine: x11 })
-    ).toBe(false);
+  const session = (type: string, desktop: string) => ({
+    XDG_SESSION_TYPE: type,
+    XDG_CURRENT_DESKTOP: desktop,
   });
+  const gnome = session("wayland", "ubuntu:GNOME");
 
-  it("is never true on Windows or macOS", () => {
-    for (const platform of ["win32", "darwin"]) {
-      expect(isXWaylandSession({ platform, env: wayland, commandLine: commandLine("x11") })).toBe(
-        false
-      );
-    }
+  it.each([
+    ["the installed app on GNOME Wayland", "linux", gnome, "x11", true],
+    ["the same app drawing through Wayland itself", "linux", gnome, "", false],
+    ["GNOME on Xorg", "linux", session("x11", "ubuntu:GNOME"), "x11", false],
+    ["KDE on Wayland", "linux", session("wayland", "KDE"), "x11", false],
+    ["Windows", "win32", gnome, "x11", false],
+    ["macOS", "darwin", gnome, "x11", false],
+  ])("%s", (_name, platform, env, backend, expected) => {
+    expect(isGnomeXWaylandSession({ platform, env, commandLine: commandLine(backend) })).toBe(
+      expected
+    );
   });
 });

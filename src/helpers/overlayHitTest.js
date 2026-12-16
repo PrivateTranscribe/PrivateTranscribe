@@ -62,33 +62,7 @@ function isScreenPointInOverlayRegions(point, contentBounds, regionGroups) {
   return false;
 }
 
-/**
- * The window shape that holds these regions, as whole pixels. Rounded outwards:
- * Electron draws nothing outside a window's shape, so half a pixel must not be lost.
- */
-function overlayShapeRects(regions, padding, contentBounds) {
-  return normalizeOverlayInteractiveRegions(
-    regions.map((region) => ({
-      x: region.x - padding,
-      y: region.y - padding,
-      width: region.width + padding * 2,
-      height: region.height + padding * 2,
-    })),
-    contentBounds
-  ).map((region) => {
-    const x = Math.floor(region.x);
-    const y = Math.floor(region.y);
-    return {
-      x,
-      y,
-      width: Math.ceil(region.x + region.width) - x,
-      height: Math.ceil(region.y + region.height) - y,
-    };
-  });
-}
-
 module.exports = {
   isScreenPointInOverlayRegions,
   normalizeOverlayInteractiveRegions,
-  overlayShapeRects,
 };

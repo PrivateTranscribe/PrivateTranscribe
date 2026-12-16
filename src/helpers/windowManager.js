@@ -4,7 +4,7 @@ const { app, screen, powerMonitor, BrowserWindow, dialog } = require("electron")
 const HotkeyManager = require("./hotkeyManager");
 const { createRepeatGuard } = require("./keyRepeatGuard");
 const { usesGnomeShortcuts } = require("./gnomeShortcutRegistry");
-const { isXWaylandSession } = require("./linuxDisplay");
+const { isGnomeXWaylandSession } = require("./linuxDisplay");
 const { normalizeActivationMode, shouldUseWindowsNativeListener } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MenuManager = require("./menuManager");
@@ -18,7 +18,6 @@ const { normalizeControlPanelDestination } = require("./controlPanelNavigation")
 const {
   isScreenPointInOverlayRegions,
   normalizeOverlayInteractiveRegions,
-  overlayShapeRects,
 } = require("./overlayHitTest");
 const { DEV_SERVER_PORT, DEV_SERVER_URL } = DevServerManager;
 const isEnvFlagEnabled = (name) => {
@@ -45,9 +44,6 @@ const BUTTON_HIT_TEST_PADDING = 4;
 // Covers the 2 s metrics debounce plus the 5 s the re-clamp itself ignores.
 const DISPLAY_CHANGE_MOVE_IGNORE_MS = 7000;
 const BUTTON_HOVER_POLL_MS = 50;
-// Room around each overlay surface in the window's shape, for its shadow and
-// for the 16 px a toast slides in from the right.
-const OVERLAY_SHAPE_PADDING = 32;
 // Shortest gap between two overlay-interactivity re-arms. A wake fires resume,
 // unlock-screen and display-metrics changes in a cluster; each re-arm cycles a
 // global low-level mouse hook, so the cluster is collapsed into one.
@@ -114,7 +110,7 @@ class WindowManager {
     this._lastInteractivityRefreshAt = 0;
     this._deferredInteractivityRefreshTimer = null;
     this._overlayInteractiveRegions = new Map();
-    this._overlayVisibleRegions = new Map();
+    this._overlayDrawnRegions = [];
     this._overlayShapeKey = null;
 
     this._registerExitHandlers();
@@ -448,7 +444,7 @@ class WindowManager {
     // setIgnoreMouseEvents to the newly created transparent window.
     this._overlayMouseCaptured = null;
     this._overlayInteractiveRegions.clear();
-    this._overlayVisibleRegions.clear();
+    this._overlayDrawnRegions = [];
     this._overlayShapeKey = null;
 
     const saved = this._loadSavedPosition();
@@ -491,6 +487,13 @@ class WindowManager {
     this.mainWindow = new BrowserWindow({
       ...MAIN_WINDOW_CONFIG,
       ...position,
+      ...(this._usesOverlayShape() && {
+        // Read by preload.js, so the page measures itself here and nowhere else.
+        webPreferences: {
+          ...MAIN_WINDOW_CONFIG.webPreferences,
+          additionalArguments: ["--overlay-is-shaped"],
+        },
+      }),
     });
 
     // Clicking the overlay gives it focus when we press the call's mute key.
@@ -654,14 +657,14 @@ class WindowManager {
   }
 
   /**
-   * Under XWayland the overlay is clickable by its shape, not by the pointer.
+   * On GNOME Wayland the overlay is clickable by its shape, not by the pointer.
    *
    * The hover probe asks where the pointer is. XWayland only knows while the
    * pointer is over an X11 window, so over a Wayland app the button never
    * became clickable (#240).
    */
   _usesOverlayShape() {
-    return isXWaylandSession();
+    return isGnomeXWaylandSession();
   }
 
   /**
@@ -672,7 +675,6 @@ class WindowManager {
    * pixel on Linux, and the button would be dead again.
    */
   _applyOverlayShape({ force = false } = {}) {
-    const contentBounds = { width: CONTAINER_W, height: CONTAINER_H };
     const hitBox = BUTTON_HALF + BUTTON_HIT_TEST_PADDING;
     const button = {
       x: BUTTON_OFFSET_X - hitBox,
@@ -680,12 +682,8 @@ class WindowManager {
       width: hitBox * 2,
       height: hitBox * 2,
     };
-    const surfaces = [...this._overlayInteractiveRegions.values()].flat();
-    const drawnOnly = [...this._overlayVisibleRegions.values()].flat();
-    const shape = [
-      ...overlayShapeRects([button], 0, contentBounds),
-      ...overlayShapeRects([...surfaces, ...drawnOnly], OVERLAY_SHAPE_PADDING, contentBounds),
-    ];
+    // Until the page has measured itself, the button alone.
+    const shape = this._overlayDrawnRegions.length > 0 ? this._overlayDrawnRegions : [button];
 
     const key = JSON.stringify(shape);
     if (!force && key === this._overlayShapeKey) {
@@ -696,19 +694,15 @@ class WindowManager {
     this._overlayShapeKey = key;
   }
 
-  /**
-   * What the overlay draws without being clickable: the glow while recording,
-   * the mode badges and the Read Aloud notice. Only a shaped window needs it.
-   */
-  setMainWindowVisibleRegions(source, regions) {
+  /** What the overlay draws right now (src/utils/overlayDrawing.ts), in whole pixels. */
+  setOverlayDrawnRegions(regions) {
     if (!this.mainWindow || this.mainWindow.isDestroyed() || !this._usesOverlayShape()) {
       return { success: false };
     }
 
-    const sourceKey = typeof source === "string" ? source.slice(0, 64) : "unknown";
-    this._overlayVisibleRegions.set(
-      sourceKey,
-      normalizeOverlayInteractiveRegions(regions, this.mainWindow.getContentBounds())
+    this._overlayDrawnRegions = normalizeOverlayInteractiveRegions(
+      regions,
+      this.mainWindow.getContentBounds()
     );
     this._applyOverlayShape();
     return { success: true };
@@ -744,8 +738,8 @@ class WindowManager {
       this._overlayInteractiveRegions.delete(sourceKey);
     }
 
+    // The shape comes from what is drawn, and everything clickable is.
     if (this._usesOverlayShape()) {
-      this._applyOverlayShape();
       return { success: true };
     }
 

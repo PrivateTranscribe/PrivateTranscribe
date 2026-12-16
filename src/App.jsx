@@ -31,6 +31,7 @@ import { buildQuickLanguageCodes, readSpokenLanguages } from "./utils/spokenLang
 import { DEFAULT_READ_ALOUD_HOTKEY } from "./utils/hotkeys";
 import { readStoredReadAloudSpeed } from "./utils/readAloudSpeed";
 import { getHotkeyListenerNotice } from "./utils/hotkeyListenerNotice";
+import { followOverlayDrawing } from "./utils/overlayDrawing";
 import { describeEngineFallback, GPU_ENGINE_ON_CPU_NOTICE } from "./utils/gpuSetupMessages";
 import { VOICE_STORAGE_KEY, readStoredVoiceId } from "./models/kokoroVoices";
 
@@ -38,9 +39,8 @@ const OVERLAY_SNOOZE_DURATION_MS = 60 * 60 * 1000;
 // Delay between showing the "overlay hidden" toast and actually hiding, so the
 // user sees where the overlay can be turned back on before it disappears.
 const OVERLAY_HIDE_TOAST_MS = 1800;
-const IS_LINUX = window.electronAPI?.getPlatform?.() === "linux";
 /** On Linux the overlay never has the focus, so no key reaches it (#218). */
-const OVERLAY_TAKES_KEYS = !IS_LINUX;
+const OVERLAY_TAKES_KEYS = window.electronAPI?.getPlatform?.() !== "linux";
 /** How long the mouse may be off the overlay before its menu closes, on Linux. */
 const MENU_LEAVE_CLOSE_MS = 600;
 const LAST_TRANSCRIPT_KEY = "lastTranscriptText";
@@ -1499,8 +1499,6 @@ export default function App() {
     }
   })();
 
-  const noticeRowVisible = Boolean(!readAloudState && readAloudNotice);
-
   // The overlay window is click-through except where it declares an interactive
   // region, so the player's own buttons have to publish their rectangle the way
   // the context menu does. Without this the pill is visible and unclickable.
@@ -1558,33 +1556,13 @@ export default function App() {
     };
   }, []);
 
-  // On GNOME Wayland the window is cut to what it draws, so whatever is drawn
-  // beyond the button and cannot be clicked has to be published as well. A badge
-  // pushes the button off the window's centre, so the button is published then too.
-  const agentBadgeVisible = Boolean(
-    (isAgentSession && (isRecording || isProcessing)) || isRewriting
-  );
-  const modeBadgeVisible = Boolean(activeDictationMode && !isRecording && !isProcessing);
-  const buttonDrawnWide = micState === "recording" || agentBadgeVisible || modeBadgeVisible;
-
-  useLayoutEffect(() => {
-    if (!IS_LINUX) return;
-    const regions = Array.from(document.querySelectorAll("[data-overlay-drawn]"), (element) => {
-      const { x, y, width, height } = element.getBoundingClientRect();
-      return { x, y, width, height };
+  // GNOME Wayland only: there the window is cut to what it draws (#240).
+  useEffect(() => {
+    if (!window.electronAPI?.overlayIsShaped) return undefined;
+    return followOverlayDrawing((regions) => {
+      void window.electronAPI.setOverlayDrawnRegions(regions);
     });
-    void window.electronAPI?.setMainWindowVisibleRegions?.("overlay-drawn", regions);
-  }, [
-    buttonDrawnWide,
-    agentBadgeVisible,
-    isRewriting,
-    modeBadgeVisible,
-    activeDictationMode,
-    noticeRowVisible,
-    readAloudNotice,
-    readAloudNoticeLanguage,
-    converseState,
-  ]);
+  }, []);
 
   useLayoutEffect(() => {
     const menu = isCommandMenuOpen ? commandMenuRef.current : null;
@@ -1609,6 +1587,8 @@ export default function App() {
       void window.electronAPI?.setMainWindowInteractiveRegions?.("overlay-menu", []);
     };
   }, []);
+
+  const noticeRowVisible = Boolean(!readAloudState && readAloudNotice);
 
   return (
     <div className="dictation-window">
@@ -1665,7 +1645,6 @@ export default function App() {
         >
           {/* Wrapper needed for MicHalo to sit outside the overflow:hidden button */}
           <div
-            data-overlay-drawn={buttonDrawnWide ? "" : undefined}
             style={{ position: "relative", flexShrink: 0, pointerEvents: "auto" }}
             onMouseEnter={() => {
               setIsHovered(true);
@@ -1790,9 +1769,8 @@ export default function App() {
           {/* The session flag is already cleared when the rewrite runs (the
               completion callback clears it first), so the rewrite shows on its
               own flag rather than on the session. */}
-          {agentBadgeVisible && (
+          {((isAgentSession && (isRecording || isProcessing)) || isRewriting) && (
             <div
-              data-overlay-drawn=""
               className={`px-2 py-1 text-[10px] font-medium text-white/55 whitespace-nowrap ${OVERLAY_SURFACE_CLASS}`}
               style={{ pointerEvents: "none", flexShrink: 0, borderRadius: OVERLAY_RADIUS }}
               title={
@@ -1806,9 +1784,8 @@ export default function App() {
           )}
 
           {/* Active dictation mode badge - shown when an Action Engine mode override is in effect */}
-          {modeBadgeVisible && (
+          {activeDictationMode && !isRecording && !isProcessing && (
             <div
-              data-overlay-drawn=""
               className={`px-2 py-1 text-[10px] font-medium text-white/55 whitespace-nowrap ${OVERLAY_SURFACE_CLASS}`}
               style={{ pointerEvents: "none", flexShrink: 0, borderRadius: OVERLAY_RADIUS }}
               title={`Active dictation mode: ${activeDictationMode}`}
@@ -1968,7 +1945,6 @@ export default function App() {
             {noticeRowVisible && (
               <div
                 data-testid="readaloud-overlay-notice"
-                data-overlay-drawn=""
                 data-reason={readAloudNotice}
                 className={`flex items-center gap-2 px-3.5 ${OVERLAY_SURFACE_CLASS}`}
                 style={overlayRowStyle({ interactive: false, status: true })}

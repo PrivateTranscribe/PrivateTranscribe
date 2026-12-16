@@ -683,11 +683,11 @@ class IPCHandlers {
       return this.windowManager.setMainWindowInteractiveRegions(source, regions);
     });
 
-    ipcMain.handle("set-main-window-visible-regions", (event, source, regions) => {
+    ipcMain.handle("set-overlay-drawn-regions", (event, regions) => {
       if (event.sender !== this.windowManager.mainWindow?.webContents) {
         return { success: false };
       }
-      return this.windowManager.setMainWindowVisibleRegions(source, regions);
+      return this.windowManager.setOverlayDrawnRegions(regions);
     });
 
     ipcMain.handle("refresh-main-window-interactivity", () => {
