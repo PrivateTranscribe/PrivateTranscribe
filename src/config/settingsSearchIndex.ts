@@ -333,7 +333,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     group: "Data & Storage",
     page: "settings",
     section: "developer",
-    keywords: ["disk", "storage", "whisper models", "delete", "space"],
+    keywords: ["disk", "storage", "whisper models", "parakeet", "delete", "space"],
   },
   {
     label: "Reset app data",
