@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { quitBeforeShutdown } = require("../../../src/helpers/linuxShutdown");
+const { quitBeforeShutdown, quitAfterLogOut } = require("../../../src/helpers/linuxShutdown");
 
 function setUp(platform: string) {
   const powerMonitor = new EventEmitter();
@@ -40,6 +40,99 @@ describe("quitBeforeShutdown (#241)", () => {
       expect(powerMonitor.eventNames()).toEqual([]);
       powerMonitor.emit("shutdown", { preventDefault: vi.fn() });
       expect(order).toEqual([]);
+    }
+  });
+});
+
+describe("quitAfterLogOut (#241)", () => {
+  const LIMIT_OFF = "disable-gpu-process-crash-limit";
+
+  function logOutSetUp(platform: string) {
+    const switches = new Set<string>();
+    const app = Object.assign(new EventEmitter(), {
+      quit: vi.fn(),
+      commandLine: {
+        appendSwitch: (name: string) => switches.add(name),
+        removeSwitch: (name: string) => switches.delete(name),
+      },
+    });
+    const hasEnded = quitAfterLogOut({ app, platform });
+    const gone = (type: string, reason: string) =>
+      app.emit("child-process-gone", {}, { type, reason });
+    return { app, switches, gone, hasEnded };
+  }
+
+  it("quits once when no graphics process can be started any more", () => {
+    const { app, switches, gone, hasEnded } = logOutSetUp("linux");
+    gone("GPU", "killed");
+    expect(app.quit).not.toHaveBeenCalled();
+    expect(hasEnded()).toBe(false);
+    expect(switches).toContain(LIMIT_OFF);
+    gone("GPU", "launch-failed");
+    gone("GPU", "launch-failed");
+    expect(app.quit).toHaveBeenCalledTimes(1);
+    expect(hasEnded()).toBe(true);
+  });
+
+  describe("when the graphics process itself is lost", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("gives Chromium its limit back at the second crash", () => {
+      const { app, switches, gone } = logOutSetUp("linux");
+      gone("GPU", "crashed");
+      expect(switches).toContain(LIMIT_OFF);
+      vi.advanceTimersByTime(100);
+      gone("GPU", "crashed");
+      expect(switches).not.toContain(LIMIT_OFF);
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it("forgets one crash after a while, as Chromium does", () => {
+      const { switches, gone } = logOutSetUp("linux");
+      gone("GPU", "abnormal-exit");
+      vi.advanceTimersByTime(6 * 60 * 1000);
+      gone("GPU", "abnormal-exit");
+      expect(switches).toContain(LIMIT_OFF);
+    });
+
+    it("gives the limit back when it is killed twice and the session goes on", () => {
+      const { switches, gone } = logOutSetUp("linux");
+      gone("GPU", "killed");
+      vi.advanceTimersByTime(3000);
+      gone("GPU", "killed");
+      vi.advanceTimersByTime(1000);
+      expect(switches).not.toContain(LIMIT_OFF);
+    });
+
+    it("still quits at a log-out that comes after a crash", () => {
+      const { app, switches, gone } = logOutSetUp("linux");
+      gone("GPU", "crashed");
+      vi.advanceTimersByTime(60 * 1000);
+      gone("GPU", "killed");
+      gone("GPU", "launch-failed");
+      vi.advanceTimersByTime(5000);
+      expect(switches).toContain(LIMIT_OFF);
+      expect(app.quit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("does not quit for another helper process", () => {
+    const { app, switches, gone } = logOutSetUp("linux");
+    gone("Utility", "launch-failed");
+    gone("Utility", "crashed");
+    expect(app.quit).not.toHaveBeenCalled();
+    expect(switches).toContain(LIMIT_OFF);
+  });
+
+  it("changes nothing on Windows and macOS", () => {
+    for (const platform of ["win32", "darwin"]) {
+      const { app, switches, gone, hasEnded } = logOutSetUp(platform);
+      expect(app.eventNames()).toEqual([]);
+      expect(switches.size).toBe(0);
+      gone("GPU", "launch-failed");
+      expect(app.quit).not.toHaveBeenCalled();
+      expect(hasEnded()).toBe(false);
     }
   });
 });
