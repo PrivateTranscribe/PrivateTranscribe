@@ -21,6 +21,7 @@ type Rect = { x: number; y: number; width: number; height: number };
 type Recorded = {
   __ptE2eShape?: Rect[];
   __ptE2eShapeCalls?: number;
+  __ptE2eShapeSetAt?: number;
   __ptE2eDrawnCalls?: number;
   __ptE2eConverse?: { state: string; player: { playIndex: number; total: number } | null };
 };
@@ -39,6 +40,7 @@ async function recordShape(app: ElectronApplication, overlay: Page): Promise<voi
         const seen = globalThis as unknown as Recorded;
         seen.__ptE2eShape = rects;
         seen.__ptE2eShapeCalls = (seen.__ptE2eShapeCalls ?? 0) + 1;
+        seen.__ptE2eShapeSetAt = Date.now();
         setShape(rects);
       };
     }
@@ -200,6 +202,62 @@ test.describe("on GNOME Wayland", () => {
     await button(overlayWindow).dispatchEvent("contextmenu");
     await expect(menu).toHaveCount(0);
     await backToIdle(electronApp);
+  });
+
+  test("the shape lets a closed menu go only once it is painted away", async ({
+    electronApp,
+    overlayWindow,
+  }) => {
+    await button(overlayWindow).dispatchEvent("contextmenu");
+    await expect(overlayWindow.getByRole("button", { name: "Hide overlay" })).toBeVisible();
+    await overlayWindow.waitForTimeout(700);
+    const goneAt = await overlayWindow.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const open = () => document.body.innerText.includes("Hide overlay");
+          new MutationObserver(() => open() || resolve(Date.now())).observe(document.body, {
+            subtree: true,
+            childList: true,
+          });
+          document
+            .querySelector('[aria-label="Dictation overlay"]')!
+            .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+        })
+    );
+    await backToIdle(electronApp);
+    const cutAt = await electronApp.evaluate(
+      () => (globalThis as unknown as Recorded).__ptE2eShapeSetAt!
+    );
+    expect(cutAt - goneAt).toBeGreaterThanOrEqual(100);
+  });
+
+  test("a shorter submenu stays open under a mouse that did not move", async ({
+    overlayWindow,
+  }) => {
+    await button(overlayWindow).dispatchEvent("contextmenu");
+    const row = (await overlayWindow.getByRole("button", { name: "Hide overlay" }).boundingBox())!;
+    const pressed = { x: row.x + 20, y: row.y + row.height / 2 };
+    await overlayWindow.mouse.click(pressed.x, pressed.y);
+    const hide = overlayWindow.getByRole("button", { name: "Hide for 1 hour" });
+    await expect(hide).toBeVisible();
+
+    // The window system says the mouse left, because the shape under it went away.
+    const mouse = (type: string, x: number, y: number) =>
+      overlayWindow.evaluate(
+        (at) =>
+          document.documentElement.dispatchEvent(
+            new MouseEvent(at.type, { clientX: at.x, clientY: at.y })
+          ),
+        { type, x, y }
+      );
+    await mouse("mouseleave", pressed.x, pressed.y);
+    await overlayWindow.waitForTimeout(3_000);
+    await expect(hide).toBeVisible();
+
+    // A mouse that came back and left is a user who left.
+    await mouse("mouseenter", pressed.x, pressed.y + 120);
+    await mouse("mouseleave", 30, pressed.y + 120);
+    await expect(hide).toHaveCount(0, { timeout: 2_000 });
   });
 
   test("hover keeps the shape of the button alone", async ({ electronApp, overlayWindow }) => {

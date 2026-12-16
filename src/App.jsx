@@ -43,6 +43,8 @@ const OVERLAY_HIDE_TOAST_MS = 1800;
 const OVERLAY_TAKES_KEYS = window.electronAPI?.getPlatform?.() !== "linux";
 /** How long the mouse may be off the overlay before its menu closes, on Linux. */
 const MENU_LEAVE_CLOSE_MS = 600;
+/** The same when a shorter submenu opened and the mouse has not moved since. */
+const MENU_SHRANK_CLOSE_MS = 8000;
 const LAST_TRANSCRIPT_KEY = "lastTranscriptText";
 const CONTROL_PANEL_PAGE_KEY = "controlPanelInitialPage";
 const CONTROL_PANEL_SETTINGS_TAB_KEY = "controlPanelInitialSettingsTab";
@@ -1172,18 +1174,31 @@ export default function App() {
     if (!isCommandMenuOpen || OVERLAY_TAKES_KEYS) return;
     const overlay = document.documentElement;
     let timer = null;
+    let pressedAt = null;
+    const pressed = (event) => (pressedAt = event);
     const keepOpen = () => clearTimeout(timer);
-    const closeSoon = () => {
+    const closeSoon = (event) => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        setIsCommandMenuOpen(false);
-        setActiveSubmenu("root");
-      }, MENU_LEAVE_CLOSE_MS);
+      // "Hide overlay" opens a shorter menu, so the mouse that pressed it is off
+      // the overlay without having moved. That is not a user who left.
+      const menuLeftTheMouse =
+        pressedAt &&
+        Math.abs(event.clientX - pressedAt.clientX) <= 2 &&
+        Math.abs(event.clientY - pressedAt.clientY) <= 2;
+      timer = setTimeout(
+        () => {
+          setIsCommandMenuOpen(false);
+          setActiveSubmenu("root");
+        },
+        menuLeftTheMouse ? MENU_SHRANK_CLOSE_MS : MENU_LEAVE_CLOSE_MS
+      );
     };
+    overlay.addEventListener("mousedown", pressed, true);
     overlay.addEventListener("mouseleave", closeSoon);
     overlay.addEventListener("mouseenter", keepOpen);
     return () => {
       clearTimeout(timer);
+      overlay.removeEventListener("mousedown", pressed, true);
       overlay.removeEventListener("mouseleave", closeSoon);
       overlay.removeEventListener("mouseenter", keepOpen);
     };

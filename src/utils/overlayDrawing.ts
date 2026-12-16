@@ -150,6 +150,20 @@ export function toRegions(boxes: Iterable<Box>): Rect[] {
   }));
 }
 
+/**
+ * Something that goes away stays in the shape this long, until the screen has
+ * the frame without it. Cut off sooner, its last pixels are never painted over,
+ * and at 150 % a faint line of them showed around the button.
+ */
+export const PAINTED_AWAY_MS = 150;
+
+const toBox = ({ x, y, width, height }: Rect): Box => ({
+  left: x,
+  top: y,
+  right: x + width,
+  bottom: y + height,
+});
+
 /** An entrance, an exit or the recording glow. A pulse that never ends is not. */
 const isMoving = (animation: Animation) =>
   Number.isFinite(Number(animation.effect?.getComputedTiming().endTime ?? 0));
@@ -165,7 +179,8 @@ const roundOf = (animation: Animation) => {
  *
  * While something moves, a surface's region only grows: it then holds the whole
  * way, and the glow does not resize the window with every word. It is exact
- * again once nothing moves, and a surface that goes away leaves at once.
+ * again once nothing moves, and a surface that goes away leaves as soon as the
+ * screen no longer shows it.
  *
  * A pulse that never ends is watched for one round, after the page has changed
  * and settled. The regions then hold it at its largest and measuring stops.
@@ -175,9 +190,27 @@ export function followOverlayDrawing(publish: (regions: Rect[]) => void): () => 
   let frame = 0;
   let before = new Map<Node, Box>();
   let sent = "";
+  let exact: Rect[] = [];
+  let held: Rect[] = [];
+  let exactSince = 0;
+  let leaving: ReturnType<typeof setTimeout> | null = null;
   let changed = true;
   let wasMoving = false;
   let watchedUntil = 0;
+
+  const send = (regions: Rect[]) => {
+    held = regions;
+    const key = JSON.stringify(regions);
+    if (key === sent) return;
+    sent = key;
+    publish(regions);
+  };
+  const letGo = () => {
+    leaving = null;
+    const wait = exactSince + PAINTED_AWAY_MS - performance.now();
+    if (wait > 0) leaving = setTimeout(letGo, wait);
+    else send(exact);
+  };
 
   const measure = () => {
     frame = 0;
@@ -198,11 +231,10 @@ export function followOverlayDrawing(publish: (regions: Rect[]) => void): () => 
     }
     before = now;
     const regions = toRegions(now.values());
-    const key = JSON.stringify(regions);
-    if (key !== sent) {
-      sent = key;
-      publish(regions);
-    }
+    if (JSON.stringify(regions) !== JSON.stringify(exact)) exactSince = performance.now();
+    exact = regions;
+    send(toRegions([...now.values(), ...held.map(toBox)]));
+    if (!leaving && sent !== JSON.stringify(exact)) letGo();
     if (moving || (pulsing && performance.now() < watchedUntil)) nextFrame();
   };
   const nextFrame = () => {
@@ -231,6 +263,7 @@ export function followOverlayDrawing(publish: (regions: Rect[]) => void): () => 
   return () => {
     cancelAnimationFrame(frame);
     frame = -1;
+    if (leaving) clearTimeout(leaving);
     changes.disconnect();
     for (const name of starts) document.removeEventListener(name, schedule);
     window.removeEventListener("resize", schedule);
