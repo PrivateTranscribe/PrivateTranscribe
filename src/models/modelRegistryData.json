@@ -536,6 +536,22 @@
       "replacementId": "gpt-6-luna"
     },
     {
+      "setting": "reasoning",
+      "provider": "openai",
+      "id": "gpt-4.1",
+      "name": "GPT-4.1",
+      "shutdown": "2027-01-14",
+      "replacementId": "gpt-6-luna"
+    },
+    {
+      "setting": "reasoning",
+      "provider": "openai",
+      "id": "gpt-4.1-mini",
+      "name": "GPT-4.1 Mini",
+      "shutdown": "2027-01-14",
+      "replacementId": "gpt-6-luna"
+    },
+    {
       "setting": "transcription",
       "provider": "openai",
       "id": "whisper-1",
