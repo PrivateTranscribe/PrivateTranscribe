@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { IconTile } from "./ui/IconTile";
 import { Card, CardContent } from "./ui/card";
 import { Button } from "./ui/button";
@@ -130,6 +130,12 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       step_count: steps.length,
     });
   }, [currentStep, steps.length]);
+
+  // The steps share one scroll area, so each would open where the last was left.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [currentStep]);
 
   const {
     useLocalWhisper,
@@ -1608,7 +1614,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       </div>
 
       {/* Content - This will grow to fill available space */}
-      <div className="flex-1 px-6 md:px-12 py-6 overflow-y-auto">
+      <div ref={contentRef} className="flex-1 px-6 md:px-12 py-6 overflow-y-auto">
         <div className="max-w-3xl mx-auto">
           <Card className="bg-card/80 backdrop-blur-2xl border border-border-subtle shadow-xl rounded-2xl overflow-hidden">
             <CardContent className="p-8 md:p-10">
