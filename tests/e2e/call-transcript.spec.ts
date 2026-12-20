@@ -90,6 +90,12 @@ const savedLines = (page: Page) =>
     }[];
   });
 
+const wordsOfThem = (lines: { track: string; text: string }[]) =>
+  lines
+    .filter(({ track }) => track === "them")
+    .map(({ text }) => text)
+    .join(" ");
+
 test("writes down both sides while the call runs, then says who said what", async ({
   electronApp,
   controlPanel,
@@ -165,12 +171,8 @@ test("writes down both sides while the call runs, then says who said what", asyn
   );
   expect(duringDictation).toEqual([]);
   expect(lines.filter(({ track }) => track === "you").length).toBeGreaterThan(3);
-  expect(
-    lines
-      .filter(({ track }) => track === "them")
-      .map((line) => line.text)
-      .join(" ")
-  ).not.toContain("banana");
+  const theirWords = wordsOfThem(lines);
+  expect(theirWords).not.toContain("banana");
 
   // Who said what.
   await controlPanel.getByRole("combobox", { name: "How many others were in the call?" }).click();
@@ -183,6 +185,8 @@ test("writes down both sides while the call runs, then says who said what", asyn
   await expect(controlPanel.getByTitle("Anna", { exact: true }).first()).toBeVisible();
   const spoken = await savedLines(controlPanel);
   expect(new Set(spoken.map(({ speaker }) => speaker)).size).toBe(4);
+  // A line with two voices is split, and not one word of it changes.
+  expect(wordsOfThem(spoken)).toBe(theirWords);
   await shoot(controlPanel, "5-speakers");
 
   // Search.

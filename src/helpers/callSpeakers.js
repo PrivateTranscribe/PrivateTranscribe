@@ -16,6 +16,8 @@ const PAUSE_MS = 500;
 // A second voice has to last this long to get its own line. Shorter ones are a
 // "yeah" inside somebody else's sentence, or the engine being unsure.
 const MIN_PART_MS = 900;
+// Words around a change of voice that neither part was heard to say.
+const MAX_UNCLEAR_WORDS = 2;
 
 /**
  * Writes the phrases of one side to `wavFile`.
@@ -121,4 +123,59 @@ function joinRuns(turns) {
   return join(join(turns).filter(({ start, end }) => end - start >= MIN_PART_MS));
 }
 
-module.exports = { writeSpeechOnlyWav, matchSpeakers };
+/**
+ * Deals the words of a line out to the people in it. `heard` is what the engine
+ * wrote for each part alone, and only shows where the next person takes over: an
+ * engine drops words next to a cut, and words already written down have to stay.
+ *
+ * @param {string} text the line
+ * @param {string[]} heard one text per part
+ * @returns {string[]|null} the same words, one text per part, or null when it is
+ *   not clear whose words are whose
+ */
+function splitText(text, heard) {
+  const words = wordsOf(text);
+  const again = heard.flatMap((said, part) => wordsOf(said).map((word) => ({ word, part })));
+  const owners = matchWords(words, again);
+  if (owners.filter((owner) => owner !== null).length * 2 < words.length) return null;
+
+  const parts = heard.map(() => []);
+  let owner = owners.find((part) => part !== null);
+  let unclear = 0;
+  for (const [i, word] of words.entries()) {
+    if (owners[i] === null) {
+      unclear += 1;
+    } else {
+      if (owners[i] !== owner && unclear > MAX_UNCLEAR_WORDS) return null;
+      owner = owners[i];
+      unclear = 0;
+    }
+    parts[owner].push(word);
+  }
+  return parts.every((part) => part.length) ? parts.map((part) => part.join(" ")) : null;
+}
+
+const wordsOf = (text) => text.split(/\s+/u).filter(Boolean);
+const bare = (word) => word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The part each word was heard in, or null, from the longest run of words in common. */
+function matchWords(words, again) {
+  const same = (i, j) => bare(words[i]) === bare(again[j].word);
+  const common = Array.from({ length: words.length + 1 }, () => new Uint16Array(again.length + 1));
+  for (let i = words.length - 1; i >= 0; i--) {
+    for (let j = again.length - 1; j >= 0; j--) {
+      common[i][j] = same(i, j)
+        ? common[i + 1][j + 1] + 1
+        : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  const owners = words.map(() => null);
+  for (let i = 0, j = 0; i < words.length && j < again.length;) {
+    if (same(i, j)) owners[i++] = again[j++].part;
+    else if (common[i + 1][j] >= common[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return owners;
+}
+
+module.exports = { writeSpeechOnlyWav, matchSpeakers, splitText };

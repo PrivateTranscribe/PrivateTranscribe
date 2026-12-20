@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const { writeSpeechOnlyWav, matchSpeakers } = require("../../../src/helpers/callSpeakers");
+const {
+  writeSpeechOnlyWav,
+  matchSpeakers,
+  splitText,
+} = require("../../../src/helpers/callSpeakers");
 const { parseWavPcmInfo } = require("../../../src/helpers/wavPcm");
 
 let dir: string;
@@ -100,5 +104,47 @@ describe("who said which line", () => {
     expect(matchSpeakers([placed(1, 0, 1000, 0)], [])).toMatchObject([
       { speaker: null, parts: [] },
     ]);
+  });
+});
+
+describe("dealing the words of a line out to two people", () => {
+  it("keeps every word as it was written, whatever the second hearing made of it", () => {
+    expect(
+      splitText("So you record it all? Not the whole thing, no.", [
+        "so you record it all",
+        "Not a whole thing. No!",
+      ])
+    ).toEqual(["So you record it all?", "Not the whole thing, no."]);
+  });
+
+  it("gives a word that the cut went through to the person before it", () => {
+    expect(
+      splitText("The transcript is searchable, why does it matter?", [
+        "The transcript is search",
+        "why does it matter?",
+      ])
+    ).toEqual(["The transcript is searchable,", "why does it matter?"]);
+  });
+
+  it("leaves the line whole when words were lost at the cut", () => {
+    // What Parakeet made of one sentence that was cut in the middle.
+    expect(
+      splitText(
+        "It would if I left it as audio. The transcript is searchable, so I jump straight to the part I need.",
+        ["It would if I left it as audio.", "jump straight to the part I need."]
+      )
+    ).toBeNull();
+  });
+
+  it("leaves the line whole when a part was silent or heard as something else", () => {
+    expect(splitText("Yes, let us go.", ["Yes, let us go.", ""])).toBeNull();
+    expect(splitText("Yes, let us go.", ["Guess", "lettuce"])).toBeNull();
+    expect(splitText("Yes, let us go.", ["", ""])).toBeNull();
+  });
+
+  it("can deal a line out to three people, also when they say the same", () => {
+    expect(splitText("Ja, det er det. Er det? Ja.", ["Ja, det er det.", "Er det?", "Ja."])).toEqual(
+      ["Ja, det er det.", "Er det?", "Ja."]
+    );
   });
 });

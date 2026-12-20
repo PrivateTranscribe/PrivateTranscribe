@@ -23,7 +23,7 @@ const { CallSession } = require("./callSession");
 const { CallTextQueue } = require("./callTextQueue");
 const { CallSpeech } = require("./callSpeech");
 const { AppAudioCapture, resolveAppAudioExecutable } = require("./appAudioCapture");
-const { writeSpeechOnlyWav, matchSpeakers } = require("./callSpeakers");
+const { writeSpeechOnlyWav, matchSpeakers, splitText } = require("./callSpeakers");
 const { readTrackPcm, SAMPLES_PER_MS } = require("./callTrack");
 
 const SOUND_KEPT_MS = 24 * 60 * 60 * 1000;
@@ -476,28 +476,28 @@ class CallManager extends EventEmitter {
     }
   }
 
-  // A phrase with two people in it is written again in parts, so each gets their
-  // own words. When a part comes back empty the phrase stays whole.
+  // A phrase with two people in it is heard again in parts, to tell whose words
+  // are whose. When that is not clear the phrase stays whole.
   async _writeParts(call, trackFile, matched, signal) {
     const plan = this.engine.plan({ language: call.language, dictationModel: call.model });
     const result = [];
     for (const { line, speaker, parts } of matched) {
       let written = null;
       if (parts.length && plan.ready) {
-        written = [];
-        for (const { startMs, endMs, speaker: who } of parts) {
-          const text = await this._writePart(call, plan, trackFile, { startMs, endMs, signal });
+        const heard = [];
+        for (const { startMs, endMs } of parts) {
+          heard.push(await this._hearPart(call, plan, trackFile, { startMs, endMs, signal }));
           if (signal.aborted) return result;
-          written.push({ track: "them", startMs, endMs, speaker: who, text });
         }
-        if (written.some(({ text }) => !text)) written = null;
+        const texts = splitText(line.text, heard);
+        written = texts && parts.map((part, i) => ({ ...part, track: "them", text: texts[i] }));
       }
       result.push({ id: line.id, speaker, ...(written ? { parts: written } : {}) });
     }
     return result;
   }
 
-  async _writePart(call, plan, trackFile, { startMs, endMs, signal }) {
+  async _hearPart(call, plan, trackFile, { startMs, endMs, signal }) {
     for (;;) {
       await this._dictationIsOver(signal);
       if (signal.aborted) return "";
@@ -506,7 +506,7 @@ class CallManager extends EventEmitter {
         return await this.engine.transcribe(pcm, { ...plan, language: call.language });
       } catch (error) {
         if (this._isDictating()) continue; // it stopped the server for its own model
-        this.logger.warn("Part of a call line could not be written again", {
+        this.logger.warn("Part of a call line could not be heard again", {
           error: error.message,
         });
         return "";

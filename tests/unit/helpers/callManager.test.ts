@@ -254,7 +254,7 @@ describe("naming the speakers", () => {
     { startMs: 1000, text: "Mig selv", track: "you" },
   ];
 
-  it("gives each line a number and writes a line with two people again in parts", async () => {
+  it("gives each line a number and deals a line with two people out to both", async () => {
     const { manager, engine } = setup({ diarization: twoPeople });
     const id = savedCall(manager, lines);
     engine.transcribe
@@ -271,7 +271,7 @@ describe("naming the speakers", () => {
       ["them", 0, "Hej"],
       ["you", null, "Mig selv"],
       ["them", 1, "Hvad så"],
-      ["them", 0, "Alt godt"],
+      ["them", 0, "alt godt"],
     ]);
     expect(has(id, "speech.wav")).toBe(false);
     expect(manager.getState().naming).toBeNull();
@@ -280,7 +280,7 @@ describe("naming the speakers", () => {
     expect(manager.renameSpeaker(id, 1, " ").speakerNames).toEqual({});
   });
 
-  it("keeps a line whole when a part of it cannot be written", async () => {
+  it("keeps a line whole when a part of it cannot be heard", async () => {
     const { manager, engine } = setup({ diarization: twoPeople });
     const id = savedCall(manager, lines);
     engine.transcribe.mockResolvedValueOnce("Hvad så").mockRejectedValueOnce(new Error("crash"));
