@@ -12,6 +12,7 @@ const LOCKED_PAGES = {
   "src/components/pages/AIEnhancementPage.tsx": "Dictation enhancement is in beta",
   "src/components/pages/ActionEnginePage.tsx": "Action Engine is in beta",
   "src/components/pages/CorrectionMemoryPage.tsx": "Correction Memory is in beta",
+  "src/components/pages/CallsPage.tsx": "Calls are in beta",
 };
 
 describe("beta features switch contract", () => {

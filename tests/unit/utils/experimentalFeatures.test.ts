@@ -21,8 +21,8 @@ beforeEach(() => {
   });
 });
 
-const pageIds = (betaOn: boolean, experimentalOn: boolean) =>
-  visibleNavGroups(navGroups, { betaOn, experimentalOn }).flatMap((group) =>
+const pageIds = (betaOn: boolean, experimentalOn: boolean, onWindows = true) =>
+  visibleNavGroups(navGroups, { betaOn, experimentalOn, onWindows }).flatMap((group) =>
     group.items.map((item) => item.id)
   );
 
@@ -57,10 +57,18 @@ describe("sidebar", () => {
     }
   });
 
+  it("lists Calls on Windows, once beta features are on", () => {
+    expect(pageIds(true, false)).toContain("calls");
+    expect(pageIds(false, false)).not.toContain("calls");
+    expect(pageIds(true, false, false)).not.toContain("calls");
+  });
+
   it("drops the group a hidden page leaves empty", () => {
-    const labels = visibleNavGroups(navGroups, { betaOn: true, experimentalOn: false }).map(
-      (group) => group.label
-    );
+    const labels = visibleNavGroups(navGroups, {
+      betaOn: true,
+      experimentalOn: false,
+      onWindows: true,
+    }).map((group) => group.label);
     expect(labels).not.toContain("ADVANCED");
   });
 

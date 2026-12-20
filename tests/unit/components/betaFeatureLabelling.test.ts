@@ -10,6 +10,7 @@ const readSource = (relativePath: string): string =>
 const BETA_SURFACES = [
   "src/components/pages/CorrectionMemoryPage.tsx",
   "src/components/pages/ActionEnginePage.tsx",
+  "src/components/pages/CallsPage.tsx",
   // ConversePage is deliberately absent: Converse is free for everyone now, so
   // it has no locked state to label.
 ];

@@ -286,6 +286,7 @@ class IPCHandlers {
     this.windowsKeyManager = managers.windowsKeyManager;
     this.actionEngineManager = managers.actionEngineManager || null;
     this.benchmarkManager = managers.benchmarkManager || null;
+    this.callManager = managers.callManager || null;
     this.getCudaAutoUpdateState = managers.getCudaAutoUpdateState || null;
     this.clearCudaAutoUpdateFailure = managers.clearCudaAutoUpdateFailure || null;
     this.hardwareDetector = new HardwareDetector();
@@ -3158,9 +3159,53 @@ class IPCHandlers {
       }
     });
 
+    if (this.callManager) {
+      this._setupCallHandlers();
+    }
+
     if (this.actionEngineManager) {
       this._setupActionEngineHandlers();
     }
+  }
+
+  // ── Call transcripts (beta feature) ──────────────────────────────────────
+  // Called from setupHandlers() only when callManager is present.
+
+  _setupCallHandlers() {
+    const calls = this.callManager;
+
+    // Only the overlay records dictations, so only it may hold a call back.
+    ipcMain.on("dictation-state", (event, state) => {
+      if (event.sender === this.windowManager.mainWindow?.webContents) {
+        calls.setDictation(state || {});
+      }
+    });
+
+    ipcMain.handle("call-get-state", () => calls.getState());
+    ipcMain.handle("call-plan", (_event, options) => calls.plan(options));
+    ipcMain.handle("call-start", (_event, options) => calls.start(options));
+    ipcMain.handle("call-stop", () => calls.stop());
+    ipcMain.handle("call-take-start-request", () => calls.takeStartRequest());
+    ipcMain.handle("call-set-offers", (_event, enabled) => calls.setOffers(enabled));
+    ipcMain.handle("call-list", (_event, query) => calls.list(query));
+    ipcMain.handle("call-get", (_event, id) => calls.get(id));
+    ipcMain.handle("call-delete", (_event, id) => calls.delete(id));
+    ipcMain.handle("call-delete-sound", (_event, id) => calls.deleteSound(id));
+    ipcMain.handle("call-finish-text", (_event, id) => calls.finishText(id));
+    ipcMain.handle("call-name-speakers", (_event, id, options) => calls.nameSpeakers(id, options));
+    ipcMain.handle("call-cancel-naming", () => calls.cancelNaming());
+    ipcMain.handle("call-rename-speaker", (_event, id, speaker, name) =>
+      calls.renameSpeaker(id, speaker, name)
+    );
+
+    const toControlPanel = (channel) => (payload) => {
+      const panel = this.windowManager.controlPanelWindow;
+      if (panel && !panel.isDestroyed()) panel.webContents.send(channel, payload);
+    };
+    calls.on("state", () => toControlPanel("call-state")(calls.getState()));
+    calls.on("levels", toControlPanel("call-levels"));
+    calls.on("line", toControlPanel("call-line"));
+    calls.on("calls", toControlPanel("calls-changed"));
   }
 
   // ── Action Engine (beta feature) ─────────────────────────────────────────

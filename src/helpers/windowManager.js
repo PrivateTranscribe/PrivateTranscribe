@@ -13,6 +13,7 @@ const debugLogger = require("./debugLogger");
 const microphoneAccess = require("./microphoneAccess");
 const { applyNavigationGuard } = require("./navigationGuard");
 const { keepControlPanelOnScreen } = require("./controlPanelFit");
+const { callMicWindowOptions } = require("./callMic");
 const { attachRendererCrashRecovery } = require("./rendererCrashRecovery");
 const { normalizeControlPanelDestination } = require("./controlPanelNavigation");
 const {
@@ -977,6 +978,22 @@ class WindowManager {
       }
 
       await window.loadFile(fileInfo.path, { query: fileInfo.query });
+    }
+  }
+
+  /** The hidden window that opens the microphone for a call. See callMic.js. */
+  createCallMicWindow() {
+    const window = new BrowserWindow(callMicWindowOptions());
+    this._guardWindowNavigation(window, "call microphone");
+    return window;
+  }
+
+  async loadCallMicPage(window, page) {
+    if (process.env.NODE_ENV === "development") {
+      await DevServerManager.waitForDevServer();
+      await window.loadURL(new URL(page, DEV_SERVER_URL).href);
+    } else {
+      await window.loadFile(path.join(path.dirname(DevServerManager.getAppFilePath().path), page));
     }
   }
 

@@ -285,6 +285,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
       "correction memory",
       "smart context",
       "action engine",
+      "calls",
+      "discord",
     ],
   },
   {

@@ -6,7 +6,7 @@ import {
   isFeatureUnlocked,
 } from "../../../src/utils/betaFeatures";
 
-const BETA_IDS = ["ai-enhancement", "correction-memory", "smart-context", "action-engine"];
+const BETA_IDS = ["ai-enhancement", "correction-memory", "smart-context", "action-engine", "calls"];
 
 // Shipped features. The switch must never be what stands between a user and these.
 const SHIPPED_IDS = ["converse", "read-aloud"];
@@ -32,7 +32,7 @@ describe("beta features switch", () => {
     for (const id of BETA_IDS) expect(isFeatureUnlocked(id), id).toBe(false);
   });
 
-  it("turns all four beta features on together", () => {
+  it("turns every beta feature on together", () => {
     seedStorage({ [BETA_FEATURES_KEY]: "true" });
 
     expect(areBetaFeaturesEnabled()).toBe(true);

@@ -204,6 +204,7 @@ const BETA_FEATURE_CARDS: {
   description: string;
   page?: string;
   experimental?: boolean;
+  windowsOnly?: boolean;
 }[] = [
   {
     name: "AI Enhancement",
@@ -218,6 +219,12 @@ const BETA_FEATURE_CARDS: {
   },
   // No page of its own: its row is under General, in More settings.
   { name: "Smart Context", description: SMART_CONTEXT_DESCRIPTION },
+  {
+    name: "Calls",
+    description: "Writes down a Discord call while it runs, with you and the others apart.",
+    page: "calls",
+    windowsOnly: true,
+  },
   {
     name: "Action Engine",
     description: "Runs your own voice commands to open apps, run scripts and automate tasks.",
@@ -3528,7 +3535,13 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
       // ───────────────────────────────────────────────────
       // BETA FEATURES
       // ───────────────────────────────────────────────────
-      case "beta":
+      case "beta": {
+        const betaCards = BETA_FEATURE_CARDS.filter(
+          (card) =>
+            (experimentalFeatures || !card.experimental) &&
+            (platform === "win32" || !card.windowsOnly)
+        );
+        const betaNames = betaCards.map(({ name }) => name);
         return (
           <div className="space-y-8">
             <div>
@@ -3540,11 +3553,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                 <SettingsPanelRow>
                   <SettingsRow
                     label="Beta features"
-                    description={
-                      experimentalFeatures
-                        ? "Turns on AI Enhancement, Correction Memory, Smart Context and the Action Engine on this PC."
-                        : "Turns on AI Enhancement, Correction Memory and Smart Context on this PC."
-                    }
+                    description={`Turns on ${betaNames.slice(0, -1).join(", ")} and ${betaNames[betaNames.length - 1]} on this PC.`}
                   >
                     <Toggle
                       aria-label="Beta features"
@@ -3571,9 +3580,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
             <div>
               <SectionLabel className="mb-3">What it turns on</SectionLabel>
               <div className="space-y-3">
-                {BETA_FEATURE_CARDS.filter(
-                  (card) => experimentalFeatures || !card.experimental
-                ).map(({ name, description, page }) => (
+                {betaCards.map(({ name, description, page }) => (
                   <BetaFeatureCard
                     key={name}
                     name={name}
@@ -3588,6 +3595,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
             </div>
           </div>
         );
+      }
 
       // ───────────────────────────────────────────────────
       // DEVELOPER (+ data management moved here)

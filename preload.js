@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getOverlaySnapToTaskbar: () => ipcRenderer.invoke("get-overlay-snap-to-taskbar"),
   notifyDictationCompleted: () => ipcRenderer.invoke("notify-dictation-completed"),
   setOverlayRecording: (active) => ipcRenderer.send("overlay-recording", active),
+  setDictationState: (state) => ipcRenderer.send("dictation-state", state),
   openControlPanel: (destination) => ipcRenderer.invoke("open-control-panel", destination),
   isControlPanelShown: () => ipcRenderer.invoke("is-control-panel-shown"),
   onControlPanelShown: registerListener("control-panel-shown", (callback) => () => callback()),
@@ -490,6 +491,30 @@ contextBridge.exposeInMainWorld("electronAPI", {
   voiceMuteSetEnabled: (enabled) => ipcRenderer.invoke("voice-mute-set-enabled", enabled),
   voiceMuteStatus: () => ipcRenderer.invoke("voice-mute-status"),
   voiceMuteTest: (options) => ipcRenderer.invoke("voice-mute-test", options),
+
+  // Call transcripts (beta feature)
+  callGetState: () => ipcRenderer.invoke("call-get-state"),
+  callPlan: (options) => ipcRenderer.invoke("call-plan", options),
+  callStart: (options) => ipcRenderer.invoke("call-start", options),
+  callStop: () => ipcRenderer.invoke("call-stop"),
+  callTakeStartRequest: () => ipcRenderer.invoke("call-take-start-request"),
+  callSetOffers: (enabled) => ipcRenderer.invoke("call-set-offers", enabled),
+  callList: (query) => ipcRenderer.invoke("call-list", query),
+  callGet: (id) => ipcRenderer.invoke("call-get", id),
+  callDelete: (id) => ipcRenderer.invoke("call-delete", id),
+  callDeleteSound: (id) => ipcRenderer.invoke("call-delete-sound", id),
+  callFinishText: (id) => ipcRenderer.invoke("call-finish-text", id),
+  callNameSpeakers: (id, options) => ipcRenderer.invoke("call-name-speakers", id, options),
+  callCancelNaming: () => ipcRenderer.invoke("call-cancel-naming"),
+  callRenameSpeaker: (id, speaker, name) =>
+    ipcRenderer.invoke("call-rename-speaker", id, speaker, name),
+  onCallState: registerListener("call-state", (callback) => (_event, state) => callback(state)),
+  onCallLevels: registerListener("call-levels", (callback) => (_event, levels) => callback(levels)),
+  onCallLine: registerListener("call-line", (callback) => (_event, line) => callback(line)),
+  onCallsChanged: registerListener("calls-changed", (callback) => () => callback()),
+  // Used only by the hidden page that opens the microphone for a call
+  sendCallMicChunk: (chunk) => ipcRenderer.send("call-mic-chunk", chunk),
+  reportCallMicProblem: (code) => ipcRenderer.send("call-mic-problem", code),
 
   // Native file-open dialog (used by Action Engine app-picker and other UI)
   showOpenDialog: (options) => ipcRenderer.invoke("show-open-dialog", options),
