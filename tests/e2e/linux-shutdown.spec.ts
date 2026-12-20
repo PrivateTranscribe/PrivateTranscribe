@@ -1,6 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { expect, test } from "./fixtures/electron-app";
+
+// The app's own D-Bus library, which has no types.
+const dbus = createRequire(__filename)("@homebridge/dbus-native");
 
 /**
  * Ubuntu kills all the app's processes at once when it restarts, and the app
@@ -100,6 +105,164 @@ test.describe("when the user logs out", () => {
       expect(await exited).toEqual({ code: 0, signal: null });
     });
   }
+});
+
+/**
+ * GNOME asks every app that signed up to finish before it takes the screen away.
+ * The test plays GNOME's part, on a D-Bus of its own.
+ */
+test.describe("when GNOME ends the session", () => {
+  const APP = "privatetranscribe";
+  const CLIENT = `/org/gnome/SessionManager/${APP}`;
+  const CLIENT_INTERFACE = "org.gnome.SessionManager.ClientPrivate";
+  type Gnome = {
+    signedUp: string[];
+    answers: unknown[][];
+    /** Ends the session for the app that signed up as number `nth`. */
+    send: (signal: string, nth?: number) => void;
+    onSignUp?: (nth: number) => void;
+  };
+  let gnome: Gnome;
+  test.use({
+    tracing: false,
+    appEnv: async ({}, use) => {
+      const daemon = spawn("dbus-daemon", ["--session", "--nofork", "--print-address=3"], {
+        stdio: ["ignore", "ignore", "ignore", "pipe"],
+      });
+      const busAddress = await new Promise<string>((resolve, reject) => {
+        daemon.once("error", reject);
+        daemon.stdio[3]!.once("data", (line) => resolve(String(line).trim()));
+      });
+      const bus = dbus.sessionBus({ busAddress });
+      await new Promise((resolve) => bus.requestName("org.gnome.SessionManager", 0, resolve));
+      gnome = {
+        signedUp: [],
+        answers: [],
+        send: (signal, nth = 1) =>
+          bus.sendSignal(`${CLIENT}${nth}`, CLIENT_INTERFACE, signal, "u", [0]),
+      };
+      bus.exportInterface(
+        {
+          // Services the app needs sign up here too.
+          RegisterClient: (id: string) => {
+            gnome.signedUp.push(id);
+            if (id !== APP) return "/org/gnome/SessionManager/Other";
+            const nth = gnome.signedUp.filter((name) => name === APP).length;
+            gnome.onSignUp?.(nth);
+            return `${CLIENT}${nth}`;
+          },
+        },
+        "/org/gnome/SessionManager",
+        { name: "org.gnome.SessionManager", methods: { RegisterClient: ["ss", "o"] } }
+      );
+      bus.exportInterface(
+        {
+          EndSessionResponse: (ok: boolean, reason: string) =>
+            void gnome.answers.push([ok, reason]),
+        },
+        `${CLIENT}1`,
+        { name: CLIENT_INTERFACE, methods: { EndSessionResponse: ["bs", ""] } }
+      );
+      await use({ DBUS_SESSION_BUS_ADDRESS: busAddress });
+      // A call that comes in late would be answered on the closed connection.
+      bus.connection.on("error", () => {});
+      bus.connection.end();
+      daemon.kill();
+    },
+  });
+
+  test("the app agrees when asked and quits the normal way when told", async ({ electronApp }) => {
+    await expect.poll(() => gnome.signedUp).toContain(APP);
+    gnome.send("QueryEndSession");
+    await expect.poll(() => gnome.answers).toEqual([[true, ""]]);
+
+    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+      electronApp.process().once("exit", (code, signal) => resolve({ code, signal }))
+    );
+    gnome.send("EndSession");
+    expect(await exited).toEqual({ code: 0, signal: null });
+  });
+
+  // The quit closed the windows there were, and the start then made one more.
+  for (const afterMs of [0, 110, 300]) {
+    test(`an app that is still starting quits too, ${afterMs} ms after it signed up`, async ({
+      electronApp,
+    }, testInfo) => {
+      await expect.poll(() => gnome.signedUp).toContain(APP);
+      gnome.onSignUp = (nth) => void setTimeout(() => gnome.send("EndSession", nth), afterMs);
+      // A second copy, which the running one starts: the fixture waits for its own
+      // to be ready.
+      const { code, signal, output } = await electronApp.evaluate(
+        ({ app }, dir) =>
+          new Promise<{ code: number | null; signal: string | null; output: string }>((resolve) => {
+            const args = process.argv.slice(1).filter((arg) => !arg.startsWith("--user-data-dir"));
+            // Playwright starts an app from source without Chromium's sandbox, whose
+            // helper in the checkout cannot run. That switch is not in process.argv.
+            if (app.commandLine.hasSwitch("no-sandbox")) args.push("--no-sandbox");
+            const { spawn } = process.getBuiltinModule("child_process");
+            const copy = spawn(
+              process.execPath,
+              [...args, `--user-data-dir=${dir}`, "--enable-logging=stderr"],
+              { stdio: ["ignore", "pipe", "pipe"] }
+            );
+            let output = `${process.execPath} ${args.join(" ")}\n`;
+            copy.stdout.on("data", (data: Buffer) => (output += data));
+            copy.stderr.on("data", (data: Buffer) => (output += data));
+            const tooLong = setTimeout(() => copy.kill("SIGKILL"), 15_000);
+            copy.once("close", (code: number | null, signal: string | null) => {
+              clearTimeout(tooLong);
+              resolve({ code, signal, output });
+            });
+          }),
+        testInfo.outputPath("starting")
+      );
+      await testInfo.attach("the second copy's output", { body: output.slice(-20_000) });
+      expect({ code, signal }).toEqual({ code: 0, signal: null });
+    });
+  }
+});
+
+/**
+ * A desktop that does not ask takes the screen away, and Electron ends the app
+ * without a normal quit. `app.exit` ends it the same way: "quit" is the only
+ * event either of them sends.
+ */
+test.describe("when the app is ended without a normal quit", () => {
+  test.use({ tracing: false });
+
+  test("it leaves no helper behind and keeps the last setting", async ({
+    electronApp,
+    controlPanel,
+    userDataDir,
+  }) => {
+    const exited = new Promise((resolve) => electronApp.process().once("exit", resolve));
+    const pid = await electronApp.evaluate(() => process.pid);
+    // Stands in for an engine, which the app starts the same way.
+    const engine = await electronApp.evaluate(
+      () => process.getBuiltinModule("child_process").spawn("sleep", ["60"]).pid!
+    );
+    const helpers = helperProcesses(pid, /./);
+    expect(helpers).toContain(engine);
+
+    const setting = `changed-${Date.now()}`;
+    await controlPanel.evaluate((value) => localStorage.setItem("e2eLastSetting", value), setting);
+    await electronApp.evaluate(({ app }) => void setImmediate(() => app.exit(0)));
+    await exited;
+
+    const running = () =>
+      helpers.filter((helper) => {
+        try {
+          return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${helper}/stat`, "utf8"));
+        } catch {
+          return false;
+        }
+      });
+    await expect.poll(running, { timeout: 2000 }).toEqual([]);
+
+    const stored = path.join(userDataDir, "Local Storage", "leveldb");
+    const onDisk = fs.readdirSync(stored).map((file) => fs.readFileSync(path.join(stored, file)));
+    expect(onDisk.some((file) => file.includes(setting))).toBe(true);
+  });
 });
 
 /**
