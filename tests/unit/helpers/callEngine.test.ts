@@ -144,6 +144,23 @@ describe("writing one phrase", () => {
     await expect(callEngine.transcribe(tone(16000, 9000), plan)).resolves.toBe("So it works.");
     const [samples] = parakeetManager.engine.transcribeCallPiece.mock.calls[0] as any[];
     expect(samples).toBeInstanceOf(Float32Array);
+    expect(parakeetManager.engine.transcribeCallPiece).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks Parakeet once more, with silence around the sound, when it heard nothing", async () => {
+    const { engine: callEngine, parakeetManager } = engine({ parakeetText: "" });
+    const hear: any = parakeetManager.engine.transcribeCallPiece;
+    hear.mockImplementation(async (samples: Float32Array) =>
+      samples.length > 16_000 ? "Half of my list." : ""
+    );
+    const plan = { engine: "parakeet", model: "v3", language: new CallLanguage("en") };
+    await expect(callEngine.transcribe(tone(16_000, 9000), plan)).resolves.toBe("Half of my list.");
+    expect(hear.mock.calls.map(([samples]: any[]) => samples.length)).toEqual([16_000, 32_000]);
+
+    hear.mockClear();
+    hear.mockResolvedValue("");
+    await expect(callEngine.transcribe(tone(16_000, 9000), plan)).resolves.toBe("");
+    expect(hear).toHaveBeenCalledTimes(2);
   });
 });
 

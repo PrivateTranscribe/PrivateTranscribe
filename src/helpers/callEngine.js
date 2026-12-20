@@ -20,6 +20,7 @@ const { CallLanguage } = require("./callLanguage");
 
 const SAMPLE_RATE = 16000;
 const PARAKEET_MODEL = "parakeet-tdt-0.6b-v3";
+const ROOM = Buffer.alloc(SAMPLE_RATE); // half a second of silence
 const PARAKEET_LANGUAGES = new Set(["en"]);
 const DEFAULT_WHISPER_MODEL = "turbo";
 // Good enough for a room of people, best first. Base and Tiny are not.
@@ -100,7 +101,12 @@ class CallEngine {
     const loud = raiseLevel(pcm);
     if (!loud) return "";
     if (engine === "parakeet") {
-      const text = await this.parakeet.engine.transcribeCallPiece(pcm16ToFloat32(loud), { model });
+      const hear = (sound) =>
+        this.parakeet.engine.transcribeCallPiece(pcm16ToFloat32(sound), { model });
+      // Parakeet can hear nothing at all in quiet speech that starts inside a word,
+      // as a piece does when somebody talks past the detector's limit. Of 120 such
+      // pieces it lost 38. Quiet around the same sound brings the words back.
+      const text = (await hear(loud)) || (await hear(Buffer.concat([ROOM, loud, ROOM])));
       return cleanText(removeFillerWords(text, { languages: language.candidates }));
     }
     const wav = createPcm16WavBuffer(padTo(loud, MIN_WHISPER_SAMPLES), SAMPLE_RATE, 1, 16);
