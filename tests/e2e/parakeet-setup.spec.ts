@@ -323,6 +323,7 @@ test.describe("Parakeet in settings", () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
     await card.scrollIntoViewIfNeeded();
     await shoot(page, "after-7-settings-offer-card");
+    await expect(card).toContainText("It is a 670 MB download followed by a short speed test.");
 
     await card.getByRole("button", { name: "Try Parakeet" }).click();
     await expect(card).toHaveCount(0);
@@ -340,6 +341,44 @@ test.describe("Parakeet in settings", () => {
     await page.getByRole("button", { name: "Dictation", exact: true }).click();
     await expect(page.getByTestId("engine-parakeet")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("parakeet-offer")).toHaveCount(0);
+  });
+
+  test("the card names no download when the model is already on disk", async ({
+    controlPanel: page,
+    electronApp,
+  }) => {
+    await page.setViewportSize(VIEWPORT);
+    await fakeHardware(electronApp, page, AMD_LAPTOP);
+    await stubParakeet(electronApp, PASS, { downloaded: true });
+    await openDictationPage(page, { spokenLanguages: JSON.stringify(["da"]) });
+
+    const card = page.getByTestId("parakeet-offer");
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await card.scrollIntoViewIfNeeded();
+    await shoot(page, "after-15-settings-offer-card-on-disk");
+    await expect(card).toContainText("already on this PC");
+    await expect(card).toContainText("speed test");
+    await expect(card).not.toContainText("MB");
+
+    await card.getByRole("button", { name: "Try Parakeet" }).click();
+    await expect(page.getByTestId("parakeet-speed")).toHaveText(
+      "10 s of speech in 0.2 s on this PC",
+      { timeout: 15_000 }
+    );
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 0, speedTests: 1 });
+
+    // Back to Whisper: the test has passed here, so a second switch runs none.
+    await page.getByTestId("engine-whisper").click();
+    await expect(card).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    await shoot(page, "after-16-settings-offer-card-passed");
+    await expect(card).toContainText("has passed its speed test");
+    await expect(card).not.toContainText("MB");
+    await expect(card).not.toContainText("too slow");
+
+    await card.getByRole("button", { name: "Try Parakeet" }).click();
+    await expect(page.getByTestId("engine-parakeet")).toHaveAttribute("aria-pressed", "true");
+    expect(await stubState(electronApp)).toMatchObject({ downloads: 0, speedTests: 1 });
   });
 
   test("Not now hides the card for good, and the engine can be picked by hand", async ({
