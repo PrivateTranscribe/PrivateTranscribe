@@ -24,6 +24,11 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        // The hidden page that opens the microphone for a call (helpers/callMic.js).
+        'call-mic': path.resolve(__dirname, 'call-mic.html'),
+      },
       external: [
         'electron',
         'fs',

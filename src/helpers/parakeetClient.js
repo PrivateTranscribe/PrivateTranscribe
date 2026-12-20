@@ -259,6 +259,27 @@ class ParakeetClient {
     }
   }
 
+  /**
+   * One phrase of a live call, already cut and levelled by callEngine.js. It
+   * waits behind every queued dictation, and a phrase is at most 12 s long, so
+   * a dictation never waits for more than one of them.
+   * @param {Float32Array} samples 16 kHz mono
+   */
+  async transcribeCallPiece(samples, { model = DEFAULT_MODEL } = {}) {
+    this._beginRequest();
+    try {
+      await this._ensureLoaded(model);
+      const { text } = await this._call(
+        "decode",
+        { samples, sampleRate: 16000 },
+        { background: true }
+      );
+      return text || "";
+    } finally {
+      this._endRequest();
+    }
+  }
+
   /** Decode the bundled 10 s clip once to warm up, then time a second decode. */
   async speedTest(modelName = DEFAULT_MODEL) {
     if (!this.isModelDownloaded(modelName)) {
@@ -417,9 +438,12 @@ class ParakeetClient {
 
   // ------------------------------------------------------------ child + RPC
 
-  _call(op, args) {
+  _call(op, args, { background = false } = {}) {
     return new Promise((resolve, reject) => {
-      this.queue.push({ op, args, resolve, reject });
+      const job = { op, args, background, resolve, reject };
+      const firstBackground = background ? -1 : this.queue.findIndex((other) => other.background);
+      if (firstBackground === -1) this.queue.push(job);
+      else this.queue.splice(firstBackground, 0, job);
       this._pump();
     });
   }

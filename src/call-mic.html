@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The hidden page that opens the microphone for a call. It can connect to
+         nothing outside this PC, so what it hears goes only to the main process. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; connect-src 'self' ws://localhost:*; worker-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>PrivateTranscribe</title>
+  </head>
+  <body>
+    <script type="module" src="/callMicPage.ts"></script>
+  </body>
+</html>

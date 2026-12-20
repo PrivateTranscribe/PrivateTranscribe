@@ -1903,6 +1903,40 @@ class WhisperServerManager {
     }
   }
 
+  /**
+   * One phrase of a live call: a 16 kHz mono WAV cut where somebody speaks, so
+   * the conversion and speech detection that `transcribe` runs are skipped. It
+   * uses the settings of a long recording's chunk, which keep one phrase from
+   * leaking into the next.
+   */
+  async transcribeCallPiece(wavBuffer, { language, durationSeconds } = {}) {
+    if (!this.ready || !this.process) {
+      throw new Error("whisper-server is not running");
+    }
+    this.activeTranscriptions += 1;
+    this.lastUsedTime = Date.now();
+    this.stoppedDueToIdle = false;
+    this._scheduleIdleCheck();
+    try {
+      return await this._postInference(wavBuffer, {
+        language,
+        durationSeconds,
+        longSessionChunk: true,
+      });
+    } finally {
+      this.activeTranscriptions = Math.max(0, this.activeTranscriptions - 1);
+    }
+  }
+
+  /**
+   * Whether a request runs on the graphics card: what the running server said,
+   * or which engine would be started when none runs.
+   */
+  usesGraphicsCard() {
+    if (this.ready && this.activeServerBinaryPath) return this.resolveEffectiveEngine() === "cuda";
+    return !this.forceCpu && this.isCudaServerBinaryPath(this.getServerBinaryPath());
+  }
+
   async convertToDiarizationWav(audioBuffer, inputFileName = null, options = {}) {
     if (!this.canConvert) {
       throw new Error("FFmpeg not found - required for audio conversion");
