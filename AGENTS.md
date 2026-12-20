@@ -39,7 +39,7 @@ Playwright drives the real Electron app (`playwright.config.ts`, specs and fixtu
 - Windows open at opacity 0, click-through and inactive, so a run never steals focus; an app-launch spec asserts this. Some specs still use the clipboard and send keys.
 - A spec overrides `completeOnboarding` (default `true`) or `appEnv` with `test.use({ ... })`.
 - To drive a fix in the running app, use `tests/e2e/fixtures/app-drive.ts` (records pastes, catches a manager's live instance, taps the main log) and `local-stub-server.ts` (a stand-in engine or custom endpoint). Put the fault where a user meets it, then see the spec go red with the fix reversed: `git diff <fix>^ <fix> -- src preload.js | git apply -R`.
-- A spec never plays sound: the developer hears even an almost silent voice on a headset. A call spec feeds the app from a file through `tests/e2e/fixtures/fake-call-app.ts`.
+- A spec never plays sound: the developer hears even an almost silent voice on a headset. A call spec feeds the app from a file through `tests/e2e/fixtures/fake-call-app.ts`. The one exception is `call-real-sound.spec.ts`, which is skipped unless `PT_E2E_REAL_SOUND=1`: run it after changing `resources/windows-app-audio.cs`, once the developer agrees to hear it.
 - Specs that run a real engine need `resources/bin`, which git ignores: `npm run download:whisper-cpp` and `npm run download:llama-server` fill it.
 - Before a release, `PT_E2E_EXECUTABLE=<out>\win-unpacked\PrivateTranscribe.exe` runs the specs against a packaged build, which catches what only the installer ships: asar paths, unpacked native modules, bundled DLLs. Build one with `npm run pack -- --config.directories.output=<out>`, so a copy Kristian runs from `dist\win-unpacked` stays untouched.
 

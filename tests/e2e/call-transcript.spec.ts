@@ -11,7 +11,7 @@ import { FAKE_CALL_NAME, startFakeCallApp, type FakeCall } from "./fixtures/fake
  * A call, written down by the real app: the real microphone page on a fake
  * microphone, the real speech detector and the real engine. The voice app is a
  * stand-in that plays nothing, so the Windows part of it, resources/
- * windows-app-audio.cs, is not covered here.
+ * windows-app-audio.cs, is covered by call-real-sound.spec.ts instead.
  *
  * The others say the start of interview.wav: a host and two guests. The
  * microphone says "I put the banana in my backpack yesterday." every 6 seconds.
