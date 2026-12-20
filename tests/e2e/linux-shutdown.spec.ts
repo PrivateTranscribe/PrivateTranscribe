@@ -193,9 +193,12 @@ test.describe("when GNOME ends the session", () => {
       // A second copy, which the running one starts: the fixture waits for its own
       // to be ready.
       const { code, signal, output } = await electronApp.evaluate(
-        (_electron, dir) =>
+        ({ app }, dir) =>
           new Promise<{ code: number | null; signal: string | null; output: string }>((resolve) => {
             const args = process.argv.slice(1).filter((arg) => !arg.startsWith("--user-data-dir"));
+            // Playwright starts an app from source without Chromium's sandbox, whose
+            // helper in the checkout cannot run. That switch is not in process.argv.
+            if (app.commandLine.hasSwitch("no-sandbox")) args.push("--no-sandbox");
             const { spawn } = process.getBuiltinModule("child_process");
             const copy = spawn(
               process.execPath,
