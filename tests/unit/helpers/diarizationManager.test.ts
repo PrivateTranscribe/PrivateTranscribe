@@ -132,6 +132,56 @@ describe("DiarizationManager", () => {
     expect(setConfig).toHaveBeenCalledWith({ clustering: { numClusters: 6, threshold: 0.9 } });
   });
 
+  // `heard` is how many voices are long enough to come back when n are asked for.
+  function managerHearing(heard: (asked: number) => number) {
+    const asked: number[] = [];
+    const manager = new DiarizationManager({
+      modelsDir: makeTempModelsDir(),
+      loadSherpa: () => ({
+        OfflineSpeakerDiarization: class {
+          sampleRate = 16000;
+          clusters: number;
+          constructor(config: any) {
+            this.clusters = config.clustering.numClusters;
+          }
+          setConfig(config: any) {
+            this.clusters = config.clustering.numClusters;
+          }
+          process() {
+            asked.push(this.clusters);
+            return Array.from({ length: heard(this.clusters) }, (_, index) => ({
+              speaker: index * 2,
+              start: index * 10,
+              end: index * 10 + 9,
+            }));
+          }
+        },
+        readWave: () => ({ sampleRate: 16000, samples: new Float32Array(16000) }),
+      }),
+    });
+    return { manager, asked };
+  }
+
+  it("asks for one more voice when a noise took the place of a person", async () => {
+    const { manager, asked } = managerHearing((count) => count - 1);
+    const result = await manager.diarizeWavFile("unused.wav", { expectedSpeakers: 3 });
+    expect(asked).toEqual([3, 4]);
+    expect(result.speakers).toEqual(["SPEAKER_00", "SPEAKER_01", "SPEAKER_02"]);
+  });
+
+  it("stops asking for voices that are not there", async () => {
+    const { manager, asked } = managerHearing(() => 2);
+    const result = await manager.diarizeWavFile("unused.wav", { expectedSpeakers: 3 });
+    expect(asked).toEqual([3, 4, 5]);
+    expect(result.speakerCount).toBe(2);
+  });
+
+  it("hears a recording once when every asked voice is there", async () => {
+    const { manager, asked } = managerHearing((count) => count);
+    await manager.diarizeWavFile("unused.wav", { expectedSpeakers: 3 });
+    expect(asked).toEqual([3]);
+  });
+
   function fakeSherpaWithVoices(segments: any[], voiceOf: (start: number) => number[]) {
     const extractorCalls: number[] = [];
     return {
