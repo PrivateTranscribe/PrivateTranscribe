@@ -1283,19 +1283,10 @@ class IPCHandlers {
       return this.whisperManager.stopServer();
     });
 
+    // Read by every window, at launch and on a timer, so it stays on this PC.
     ipcMain.handle("get-cuda-binary-status", async () => {
       const cudaStatus = this.whisperManager.getCudaBinaryStatus();
       const autoUpdateState = this.getCudaAutoUpdateState ? this.getCudaAutoUpdateState() : null;
-
-      // Newest engine published on the CDN (cached in GpuBinaryManager). Lets
-      // the UI say a newer engine exists even though this app build stays
-      // pinned to its expectedVersion. Null when offline/unknown.
-      let latestAvailableVersion = null;
-      if (cudaStatus.supported) {
-        latestAvailableVersion = await this.whisperManager
-          .getLatestAvailableCudaVersion()
-          .catch(() => null);
-      }
 
       // A window that opens mid-download missed every progress event, so hand
       // it the current state instead of letting it render "Update available".
@@ -1303,10 +1294,18 @@ class IPCHandlers {
 
       return {
         ...cudaStatus,
-        latestAvailableVersion,
         cudaAutoUpdateFailed: !!autoUpdateState?.failed,
         activeDownload: downloadState?.downloading ? downloadState.progress : null,
       };
+    });
+
+    // Newest engine published on the CDN (cached in GpuBinaryManager). Lets the
+    // GPU engine card say a newer engine exists even though this app build stays
+    // pinned to its expectedVersion. Null when offline/unknown. It goes online,
+    // so only that card asks, never the app's launch.
+    ipcMain.handle("get-latest-cuda-version", async () => {
+      if (!this.whisperManager.getCudaBinaryStatus().supported) return null;
+      return this.whisperManager.getLatestAvailableCudaVersion().catch(() => null);
     });
 
     ipcMain.handle("download-cuda-binary", async () => {

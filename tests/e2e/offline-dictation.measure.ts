@@ -149,10 +149,8 @@ for (const engine of [
     await configure(overlayWindow, engine.provider);
     await overlayWindow.waitForTimeout(SETTLE_MS);
 
-    // The Dashboard's GPU engine check tried and failed, and the page still shows.
     await controlPanel.getByRole("button", { name: "Home", exact: true }).click();
     await expect(controlPanel.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    expect(readAppLog(userDataDir)).toContain("latest-cuda manifest lookup failed");
     await shoot(controlPanel, `${engine.provider}-dashboard`);
 
     const text = await dictateOnce(electronApp, overlayWindow, controlPanel);
