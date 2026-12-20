@@ -192,23 +192,29 @@ test.describe("when GNOME ends the session", () => {
       gnome.onSignUp = (nth) => void setTimeout(() => gnome.send("EndSession", nth), afterMs);
       // A second copy, which the running one starts: the fixture waits for its own
       // to be ready.
-      const exit = await electronApp.evaluate(
+      const { code, signal, output } = await electronApp.evaluate(
         (_electron, dir) =>
-          new Promise((resolve) => {
+          new Promise<{ code: number | null; signal: string | null; output: string }>((resolve) => {
             const args = process.argv.slice(1).filter((arg) => !arg.startsWith("--user-data-dir"));
             const { spawn } = process.getBuiltinModule("child_process");
-            const copy = spawn(process.execPath, [...args, `--user-data-dir=${dir}`], {
-              stdio: "ignore",
-            });
+            const copy = spawn(
+              process.execPath,
+              [...args, `--user-data-dir=${dir}`, "--enable-logging=stderr"],
+              { stdio: ["ignore", "pipe", "pipe"] }
+            );
+            let output = `${process.execPath} ${args.join(" ")}\n`;
+            copy.stdout.on("data", (data: Buffer) => (output += data));
+            copy.stderr.on("data", (data: Buffer) => (output += data));
             const tooLong = setTimeout(() => copy.kill("SIGKILL"), 15_000);
-            copy.once("exit", (code, signal) => {
+            copy.once("close", (code: number | null, signal: string | null) => {
               clearTimeout(tooLong);
-              resolve({ code, signal });
+              resolve({ code, signal, output });
             });
           }),
         testInfo.outputPath("starting")
       );
-      expect(exit).toEqual({ code: 0, signal: null });
+      await testInfo.attach("the second copy's output", { body: output.slice(-20_000) });
+      expect({ code, signal }).toEqual({ code: 0, signal: null });
     });
   }
 });
