@@ -56,19 +56,31 @@ const readShape = (app: ElectronApplication): Promise<Rect[]> =>
 const shoot = async (overlay: Page) =>
   (await overlay.screenshot({ omitBackground: true, animations: "allow" })).toString("base64");
 
-/** How many visible pixels of the picture lie outside these regions. */
+/**
+ * How many visible pixels of the picture lie outside these regions. The shape is
+ * in the app's units and the picture in pixels, two to a unit on a GNOME screen
+ * at 150 %. A pixel the edge only partly covers counts as held.
+ */
 const pixelsOutside = (app: ElectronApplication, png: string, shape: Rect[]): Promise<number> =>
   app.evaluate(
-    ({ nativeImage }, { png, shape, visible }) => {
+    ({ BrowserWindow, nativeImage }, { png, shape, visible }) => {
       const image = nativeImage.createFromBuffer(Buffer.from(png, "base64"));
       const { width, height } = image.getSize();
+      const overlay = BrowserWindow.getAllWindows().find(
+        (win) => !win.webContents.getURL().includes("panel=true")
+      )!;
+      const scale = width / overlay.getContentBounds().width;
       const pixels = image.toBitmap();
       let outside = 0;
       for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
           if (pixels[(y * width + x) * 4 + 3] <= visible) continue;
           const held = shape.some(
-            (r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+            (r) =>
+              x >= Math.floor(r.x * scale) &&
+              x < Math.ceil((r.x + r.width) * scale) &&
+              y >= Math.floor(r.y * scale) &&
+              y < Math.ceil((r.y + r.height) * scale)
           );
           if (!held) outside += 1;
         }
