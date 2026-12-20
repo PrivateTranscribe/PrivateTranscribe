@@ -87,6 +87,66 @@ test("cloud cleanup shows result, timing, errors and preserves its custom prompt
   await page.keyboard.press("Escape");
 });
 
+test("a saved GPT-4.1 stays until OpenAI stops it, then moves once with a notice", async ({
+  controlPanel: page,
+}) => {
+  await unlockTesterAccess(page);
+  // Only the page's clock: the app reads the date there, and its timers still run.
+  const openOn = async (date: string, saved?: string) => {
+    if (saved) {
+      await page.evaluate((model) => {
+        localStorage.setItem("useReasoningModel", "true");
+        localStorage.setItem("reasoningProvider", "openai");
+        localStorage.setItem("reasoningModel", model);
+      }, saved);
+    }
+    await page.clock.setFixedTime(new Date(date));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "AI Enhancement", exact: true }).click();
+  };
+  const savedModel = () => page.evaluate(() => localStorage.getItem("reasoningModel"));
+  const notice = page.getByText("AI cleanup now uses GPT-6 Luna");
+  const offered = async () => {
+    await disclosure(page, "Change model or provider").click();
+    await page.getByRole("combobox", { name: "Cloud cleanup model" }).click();
+    await expect(page.getByRole("option", { name: "GPT-6 Luna" })).toBeVisible();
+    const names = await page.getByRole("option").allInnerTexts();
+    return names.filter((name) => name.includes("GPT-4.1")).length;
+  };
+
+  // The last minute before: nothing changes, and both are still offered.
+  await openOn("2027-01-13T23:59:00Z", "gpt-4.1");
+  await expect(page.getByText("GPT-4.1", { exact: true }).first()).toBeVisible();
+  expect(await savedModel()).toBe("gpt-4.1");
+  await expect(notice).toHaveCount(0);
+  await capture(page, "gpt-41-day-before");
+  expect(await offered()).toBe(2);
+
+  for (const [id, name] of [
+    ["gpt-4.1", "GPT-4.1"],
+    ["gpt-4.1-mini", "GPT-4.1 Mini"],
+  ]) {
+    await openOn("2027-01-14T00:00:00Z", id);
+    expect(await savedModel()).toBe("gpt-6-luna");
+    await expect(notice).toBeVisible();
+    await expect(
+      page.getByText(`OpenAI retired ${name}, so PrivateTranscribe switched to GPT-6 Luna.`)
+    ).toBeVisible();
+    await capture(page, `${id}-on-the-day`);
+
+    // Told once: the next start says nothing.
+    await openOn("2027-01-14T08:00:00Z");
+    await expect(page.getByText("GPT-6 Luna", { exact: true }).first()).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  }
+  expect(await offered()).toBe(0);
+
+  await openOn("2027-01-14T08:00:00Z", "gpt-5.6-luna");
+  await expect(page.getByText("GPT-5.6 Luna", { exact: true }).first()).toBeVisible();
+  expect(await savedModel()).toBe("gpt-5.6-luna");
+  await expect(notice).toHaveCount(0);
+});
+
 test("a profile saved with a shut-down OpenAI model cleans text again after launch", async ({
   controlPanel,
   relaunchElectronApp,

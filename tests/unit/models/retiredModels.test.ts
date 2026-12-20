@@ -10,6 +10,7 @@ import {
 import {
   REASONING_PROVIDERS,
   getCloudModel,
+  getReasoningProviders,
   getTranscriptionModels,
   isShutDown,
 } from "../../../src/models/ModelRegistry";
@@ -47,6 +48,20 @@ const DATED_MOVES: Array<{
   shutdown: string;
   replacement: string;
 }> = [
+  // OpenAI's deprecations page, read 2026-12-20, names the plain ids as well as
+  // the dated snapshots, and gpt-6-luna as the replacement for both.
+  {
+    key: "reasoningModel",
+    id: "gpt-4.1",
+    shutdown: "2027-01-14",
+    replacement: "gpt-6-luna",
+  },
+  {
+    key: "reasoningModel",
+    id: "gpt-4.1-mini",
+    shutdown: "2027-01-14",
+    replacement: "gpt-6-luna",
+  },
   {
     key: "cloudTranscriptionModel",
     id: "whisper-1",
@@ -163,6 +178,18 @@ describe("retired models", () => {
     vi.setSystemTime(new Date("2027-02-26T00:00:00Z"));
     expect(getTranscriptionModels("openai").map((model) => model.id)).toEqual(["gpt-transcribe"]);
     expect(getTranscriptionModels("groq").length).toBeGreaterThan(0);
+  });
+
+  it("offers GPT-4.1 for cleanup until the day OpenAI stops it", () => {
+    const offered = (at: string) =>
+      getReasoningProviders(new Date(at)).openai.models.map((model) => model.value);
+    expect(offered("2027-01-13T23:59:00Z")).toEqual(
+      expect.arrayContaining(["gpt-4.1", "gpt-4.1-mini", "gpt-6-luna"])
+    );
+    const after = offered("2027-01-14T00:00:00Z");
+    expect(after).toContain("gpt-6-luna");
+    expect(after).not.toContain("gpt-4.1");
+    expect(after).not.toContain("gpt-4.1-mini");
   });
 
   it("moves a running app's choice within the hour a shutdown date passes", () => {
@@ -289,10 +316,11 @@ describe("retired models", () => {
       expect(moveRetiredModels(storage, TODAY)).toEqual({});
       expect(storage.getItem("reasoningModel")).toBe(model);
     }
-    // OpenAI names only the dated gpt-4.1 snapshots, so the aliases may live on.
-    for (const model of ["gpt-4.1", "gpt-4.1-mini"]) {
+    // Another model is untouched on the day GPT-4.1 stops, and gets no notice.
+    for (const model of ["gpt-5.6-luna", "gpt-5.2", "gpt-6-luna", "claude-sonnet-5"]) {
       const storage = memoryStorage({ reasoningModel: model, reasoningProvider: "openai" });
-      expect(moveRetiredModels(storage, AFTER_EVERY_SHUTDOWN)).toEqual({});
+      expect(moveRetiredModels(storage, new Date("2027-01-14T00:00:00Z"))).toEqual({});
+      expect([...storage.values.keys()]).toEqual(["reasoningModel", "reasoningProvider"]);
     }
     for (const model of ["gpt-transcribe", "whisper-1", "gpt-4o-mini-transcribe"]) {
       const transcription = memoryStorage({ cloudTranscriptionModel: model });
