@@ -31,7 +31,7 @@ test.describe("app launch", () => {
     expect(path.resolve(userData)).toBe(path.resolve(userDataDir));
   });
 
-  test("keeps its windows off screen and unfocused", async ({ electronApp }) => {
+  test("keeps its windows off screen, unfocused and muted", async ({ electronApp }) => {
     // A run opens the always-on-top overlay and the control panel once per
     // spec. If the fixture ever stops neutralising them, a suite run takes over
     // the machine — this is the guard against that regressing silently.
@@ -40,6 +40,7 @@ test.describe("app launch", () => {
         opacity: win.getOpacity(),
         focused: win.isFocused(),
         alwaysOnTop: win.isAlwaysOnTop(),
+        muted: win.webContents.isAudioMuted(),
       }))
     );
 
@@ -47,6 +48,7 @@ test.describe("app launch", () => {
     for (const win of windows) {
       expect(win.focused).toBe(false);
       expect(win.alwaysOnTop).toBe(false);
+      expect(win.muted).toBe(true);
       // getOpacity() is not implemented on Linux and always reports 1 there.
       if (process.platform !== "linux") {
         expect(win.opacity).toBe(0);
