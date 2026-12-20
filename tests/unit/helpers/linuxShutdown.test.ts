@@ -2,14 +2,19 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { quitBeforeShutdown, quitAfterLogOut } = require("../../../src/helpers/linuxShutdown");
+const {
+  quitBeforeShutdown,
+  quitWhenGnomeAsks,
+  quitAfterLogOut,
+  endWithTheScreen,
+} = require("../../../src/helpers/linuxShutdown");
 
 function setUp(platform: string) {
   const powerMonitor = new EventEmitter();
   const order: string[] = [];
-  const app = { quit: () => order.push("quit") };
+  const app = Object.assign(new EventEmitter(), { quit: () => order.push("quit") });
   quitBeforeShutdown({ app, powerMonitor, platform });
-  return { powerMonitor, order };
+  return { app, powerMonitor, order };
 }
 
 describe("quitBeforeShutdown (#241)", () => {
@@ -17,6 +22,13 @@ describe("quitBeforeShutdown (#241)", () => {
     const { powerMonitor, order } = setUp("linux");
     powerMonitor.emit("shutdown", { preventDefault: () => order.push("hold") });
     expect(order).toEqual(["hold", "quit"]);
+  });
+
+  it("does not start a second quit, which would not wait for the engines", () => {
+    const { app, powerMonitor, order } = setUp("linux");
+    app.emit("before-quit", {});
+    powerMonitor.emit("shutdown", { preventDefault: () => order.push("hold") });
+    expect(order).toEqual(["hold"]);
   });
 
   it("is never the first listener, which Electron would not hold a shutdown back for", () => {
@@ -29,7 +41,8 @@ describe("quitBeforeShutdown (#241)", () => {
         if (event === "shutdown") holding = true;
       });
     });
-    quitBeforeShutdown({ app: { quit: vi.fn() }, powerMonitor, platform: "linux" });
+    const app = Object.assign(new EventEmitter(), { quit: vi.fn() });
+    quitBeforeShutdown({ app, powerMonitor, platform: "linux" });
     expect(holding).toBe(true);
   });
 
@@ -40,6 +53,77 @@ describe("quitBeforeShutdown (#241)", () => {
       expect(powerMonitor.eventNames()).toEqual([]);
       powerMonitor.emit("shutdown", { preventDefault: vi.fn() });
       expect(order).toEqual([]);
+    }
+  });
+});
+
+describe("quitWhenGnomeAsks (#241)", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  function gnomeSetUp({ gnome = true, platform = "linux" } = {}) {
+    const calls: { member: string; body: unknown[]; path: string }[] = [];
+    const bus = {
+      connection: new EventEmitter(),
+      signals: new EventEmitter(),
+      mangle: (...parts: string[]) => parts.join(" "),
+      addMatch: (_rule: string, done: (error: null) => void) => done(null),
+      invoke: (
+        message: { member: string; body: unknown[]; path: string },
+        done: (error: Error | null, value?: string) => void
+      ) => {
+        if (!gnome) return done(new Error("ServiceUnknown"));
+        calls.push(message);
+        done(null, "/client7");
+      },
+    };
+    const app = Object.assign(new EventEmitter(), { quit: vi.fn() });
+    const loadDbus = vi.fn(() => ({ sessionBus: () => bus }));
+    const ready = quitWhenGnomeAsks({ app, platform, loadDbus });
+    const ask = (signal: string) =>
+      bus.signals.emit(`/client7 org.gnome.SessionManager.ClientPrivate ${signal}`, [0]);
+    const answers = () => calls.filter((call) => call.member === "EndSessionResponse");
+    return { app, ready, ask, answers, calls, loadDbus };
+  }
+
+  it("agrees when GNOME asks, and quits only when the session ends", async () => {
+    const { app, ready, ask, answers } = gnomeSetUp();
+    await ready;
+    ask("QueryEndSession");
+    expect(answers()).toMatchObject([{ path: "/client7", body: [true, ""] }]);
+    expect(app.quit).not.toHaveBeenCalled();
+    ask("EndSession");
+    expect(app.quit).toHaveBeenCalledTimes(1);
+    expect(answers()).toHaveLength(1);
+  });
+
+  it("does not start a second quit when the shutdown was announced first", async () => {
+    const { app, ready, ask } = gnomeSetUp();
+    await ready;
+    app.emit("before-quit", {});
+    ask("EndSession");
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+
+  it("lets GNOME go on when the quit hangs", async () => {
+    const { ready, ask, answers } = gnomeSetUp();
+    await ready;
+    ask("EndSession");
+    vi.advanceTimersByTime(8000);
+    expect(answers()).toHaveLength(1);
+  });
+
+  it("goes on quietly on a desktop without GNOME's session service", async () => {
+    const { app, ready } = gnomeSetUp({ gnome: false });
+    await expect(ready).resolves.toBeUndefined();
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+
+  it("never loads the D-Bus library on Windows and macOS", async () => {
+    for (const platform of ["win32", "darwin"]) {
+      const { ready, loadDbus } = gnomeSetUp({ platform });
+      await ready;
+      expect(loadDbus).not.toHaveBeenCalled();
     }
   });
 });
@@ -133,6 +217,64 @@ describe("quitAfterLogOut (#241)", () => {
       gone("GPU", "launch-failed");
       expect(app.quit).not.toHaveBeenCalled();
       expect(hasEnded()).toBe(false);
+    }
+  });
+});
+
+describe("endWithTheScreen (#241)", () => {
+  function screenSetUp(options: Record<string, unknown> = {}) {
+    const app = new EventEmitter();
+    const order: string[] = [];
+    endWithTheScreen({
+      app,
+      platform: "linux",
+      saveSettings: () => order.push("save"),
+      children: () => [11, 12],
+      kill: (pid: number, signal: string) => order.push(`${signal} ${pid}`),
+      ...options,
+    });
+    return { app, order };
+  }
+
+  it("saves the settings, then ends every helper, when only the last event comes", () => {
+    const { app, order } = screenSetUp();
+    app.emit("quit", {}, 0);
+    expect(order).toEqual(["save", "SIGKILL 11", "SIGKILL 12"]);
+  });
+
+  it("also does so when the screen goes while a quit is still stopping the engines", () => {
+    const { app, order } = screenSetUp();
+    app.emit("before-quit", {});
+    app.emit("quit", {}, 0);
+    expect(order).toContain("SIGKILL 11");
+  });
+
+  it("leaves a normal quit alone", () => {
+    const { app, order } = screenSetUp();
+    app.emit("before-quit", {});
+    app.emit("will-quit", {});
+    app.emit("quit", {}, 0);
+    expect(order).toEqual([]);
+  });
+
+  it("ends the other helpers when the settings cannot be saved or one is gone", () => {
+    const ended: number[] = [];
+    const { app } = screenSetUp({
+      saveSettings: () => {
+        throw new Error("no session");
+      },
+      kill: (pid: number) => {
+        if (pid === 11) throw new Error("ESRCH");
+        ended.push(pid);
+      },
+    });
+    app.emit("quit", {}, 0);
+    expect(ended).toEqual([12]);
+  });
+
+  it("listens for nothing on Windows and macOS", () => {
+    for (const platform of ["win32", "darwin"]) {
+      expect(screenSetUp({ platform }).app.eventNames()).toEqual([]);
     }
   });
 });
