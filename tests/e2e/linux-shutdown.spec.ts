@@ -164,6 +164,8 @@ test.describe("when GNOME ends the session", () => {
         { name: CLIENT_INTERFACE, methods: { EndSessionResponse: ["bs", ""] } }
       );
       await use({ DBUS_SESSION_BUS_ADDRESS: busAddress });
+      // A call that comes in late would be answered on the closed connection.
+      bus.connection.on("error", () => {});
       bus.connection.end();
       daemon.kill();
     },
