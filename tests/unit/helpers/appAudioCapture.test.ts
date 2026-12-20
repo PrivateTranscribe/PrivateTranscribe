@@ -28,23 +28,27 @@ function capture(child = helper()) {
 }
 
 describe("capturing one app's sound", () => {
-  it("asks for the app by name, or by process id", () => {
-    const byName = capture();
-    byName.audio.start({ name: "Discord" });
-    expect(byName.spawn).toHaveBeenCalledWith("app-audio.exe", ["--name=Discord"], {
-      windowsHide: true,
-    });
+  it("asks for the app by process id", () => {
+    const { audio, spawn } = capture();
+    audio.start({ pid: 42 });
+    expect(spawn).toHaveBeenCalledWith("app-audio.exe", ["--pid=42"], { windowsHide: true });
+  });
 
-    const byPid = capture();
-    byPid.audio.start({ pid: 42 });
-    expect(byPid.spawn).toHaveBeenCalledWith("app-audio.exe", ["--pid=42"], { windowsHide: true });
+  it("says when Windows hands over everything on the output device instead", () => {
+    const { audio, child, events } = capture();
+    audio.on("whole-output", () => events.push(["whole-output", null]));
+    audio.start({ pid: 42 });
+    child.stderr.emit("data", '{"event":"started","pid":42}\n{"event":"whole-output"}\n');
+    audio.stop();
+    child.emit("close", 0);
+    expect(events.map(([name]) => name)).toEqual(["started", "whole-output", "ended"]);
   });
 
   it("never splits a sample that the pipe cut in two", () => {
     const { audio, child } = capture();
     const pieces: Buffer[] = [];
     audio.on("data", (pcm: Buffer) => pieces.push(pcm));
-    audio.start({ name: "Discord" });
+    audio.start({ pid: 7 });
 
     child.stdout.emit("data", Buffer.from([1, 2, 3]));
     child.stdout.emit("data", Buffer.from([4]));
@@ -56,7 +60,7 @@ describe("capturing one app's sound", () => {
 
   it("tells an app that closed from one that broke, and says it once", () => {
     const closed = capture();
-    closed.audio.start({ name: "Discord" });
+    closed.audio.start({ pid: 7 });
     closed.child.stderr.emit("data", '{"event":"started","pid":7}\n{"event":"en');
     closed.child.stderr.emit("data", 'ded","reason":"app-closed"}\n');
     closed.child.emit("close", 0);
@@ -66,7 +70,7 @@ describe("capturing one app's sound", () => {
     ]);
 
     const broke = capture();
-    broke.audio.start({ name: "Discord" });
+    broke.audio.start({ pid: 7 });
     broke.child.stderr.emit("data", '{"event":"error","step":"find","code":"not-running"}\n');
     broke.child.emit("close", 1);
     broke.child.emit("error", new Error("late"));
@@ -77,7 +81,7 @@ describe("capturing one app's sound", () => {
     vi.useFakeTimers();
     try {
       const { audio, child, events } = capture();
-      audio.start({ name: "Discord" });
+      audio.start({ pid: 7 });
       audio.stop();
       expect(child.stdin.end).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(1000);
@@ -92,7 +96,7 @@ describe("capturing one app's sound", () => {
   it("reports a missing helper instead of throwing", async () => {
     const audio = new AppAudioCapture({ resolveExecutable: () => null, logger: { debug() {} } });
     const failed = new Promise((resolve) => audio.on("failed", resolve));
-    audio.start({ name: "Discord" });
+    audio.start({ pid: 7 });
     await expect(failed).resolves.toEqual({ step: "helper", code: "missing" });
   });
 });

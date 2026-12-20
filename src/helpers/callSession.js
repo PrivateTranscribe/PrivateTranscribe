@@ -20,6 +20,7 @@ const EventEmitter = require("events");
 const debugLogger = require("./debugLogger");
 const { CallTrack, peakOf, SAMPLES_PER_MS } = require("./callTrack");
 const { CallTextQueue } = require("./callTextQueue");
+const { CallLanguage } = require("./callLanguage");
 
 // Room around a phrase, so a soft first or last sound is not cut off.
 const PAD_MS = 300;
@@ -57,6 +58,7 @@ class CallSession extends EventEmitter {
     dir,
     plan,
     target,
+    spokenLanguages,
     store,
     engine,
     createAppAudio,
@@ -83,6 +85,7 @@ class CallSession extends EventEmitter {
     this._appRestartedAt = -Infinity;
     this._restartingApp = false;
     this._heardApp = false;
+    this._wholeOutput = false;
     this._appWasOnMic = false;
     this._aloneSince = null;
     this._dictating = false;
@@ -93,7 +96,7 @@ class CallSession extends EventEmitter {
       store,
       engine,
       plan,
-      language: call.language,
+      language: new CallLanguage(call.language, spokenLanguages),
       fileOf: (track) => this.fileOf(track),
       beforeRead: (track) => this._tracks[track]?.flush(),
       logger,
@@ -162,6 +165,10 @@ class CallSession extends EventEmitter {
         this._lastSoundAt.them = this.now();
         resolve({ ok: true });
       });
+      audio.on("whole-output", () => {
+        this._wholeOutput = true;
+        this.emit("changed");
+      });
       audio.on("data", (pcm) => {
         if (audio === this._appAudio) this._onSound("them", pcm);
       });
@@ -228,7 +235,8 @@ class CallSession extends EventEmitter {
     }
     const peak = peakOf(sound);
     if (track === "them" && peak > SILENCE_PEAK) {
-      this._aloneSince = null;
+      // On the whole output it can be another app that plays on after the call.
+      if (!this._wholeOutput) this._aloneSince = null;
       this._heardAt = now;
       if (!this._heardApp) {
         this._heardApp = true;
@@ -422,6 +430,7 @@ class CallSession extends EventEmitter {
       dictating: this._dictating,
       micProblem: this.micProblem,
       appSilent: !this._heardApp && elapsed > SILENT_APP_MS,
+      wholeOutput: this._wholeOutput,
     };
   }
 }

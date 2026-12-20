@@ -3182,6 +3182,7 @@ class IPCHandlers {
     });
 
     ipcMain.handle("call-get-state", () => calls.getState());
+    ipcMain.handle("call-apps", () => calls.listApps());
     ipcMain.handle("call-plan", (_event, options) => calls.plan(options));
     ipcMain.handle("call-start", (_event, options) => calls.start(options));
     ipcMain.handle("call-stop", () => calls.stop());
@@ -3191,7 +3192,7 @@ class IPCHandlers {
     ipcMain.handle("call-get", (_event, id) => calls.get(id));
     ipcMain.handle("call-delete", (_event, id) => calls.delete(id));
     ipcMain.handle("call-delete-sound", (_event, id) => calls.deleteSound(id));
-    ipcMain.handle("call-finish-text", (_event, id) => calls.finishText(id));
+    ipcMain.handle("call-finish-text", (_event, id, options) => calls.finishText(id, options));
     ipcMain.handle("call-name-speakers", (_event, id, options) => calls.nameSpeakers(id, options));
     ipcMain.handle("call-cancel-naming", () => calls.cancelNaming());
     ipcMain.handle("call-rename-speaker", (_event, id, speaker, name) =>

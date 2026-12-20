@@ -1,82 +1,62 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { expect, type ElectronApplication, type Page } from "@playwright/test";
+import { catchInstance, type DriveGlobals } from "./app-drive";
 
-const { createPcm16WavBuffer, parseWavPcmInfo } = require("../../../src/helpers/wavPcm");
-
-const SAMPLE_RATE = 16000;
-// Loud enough to be written down, too quiet to be heard on a headset.
-const PEAK = 230;
-const CSC = path.join(
-  process.env.WINDIR || "C:\\Windows",
-  "Microsoft.NET",
-  "Framework64",
-  "v4.0.30319",
-  "csc.exe"
-);
+/** What the Calls page calls the stand-in app. */
+export const FAKE_CALL_NAME = "Example Meeting";
 
 export interface FakeCall {
-  pid: number;
   /** Closes the app, the way a user closes Discord. */
-  close: () => Promise<void>;
+  close: () => void;
 }
 
 /**
- * Starts a voice app that is not Discord and "says" a WAV file in it, almost
- * silently. `leadMs` of silence first leaves time to start recording, and after
- * the last word the app stays open for `tailMs`.
+ * Reloads the Control Panel with one voice app to pick, which "says" a WAV file
+ * up to `endMs` once a call is being written down, and then keeps quiet.
+ *
+ * Nothing is played on this PC. The developer hears even an almost silent voice
+ * on a headset, and the real list of apps would offer the developer's own
+ * private call. `catchInstance` leaves the manager under the key "calls".
  */
-export async function startFakeCallApp(options: {
-  wav: string;
-  leadMs: number;
-  endMs: number;
-  tailMs?: number;
-}): Promise<FakeCall> {
+export async function startFakeCallApp(
+  app: ElectronApplication,
+  controlPanel: Page,
+  { wav, endMs }: { wav: string; endMs: number }
+): Promise<FakeCall> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pt-fake-call-"));
-  const exe = path.join(dir, "pt-fake-call-app.exe");
-  const source = path.join(__dirname, "fake-call-app.cs");
-  execFileSync(CSC, ["/nologo", "/target:exe", `/out:${exe}`, source], { windowsHide: true });
-
-  const speech = path.join(dir, "speech.wav");
-  fs.writeFileSync(speech, quietWav(options));
-
-  const app: ChildProcess = spawn(exe, ["--child", speech], {
-    stdio: ["pipe", "pipe", "inherit"],
-    windowsHide: true,
+  const closedFile = path.join(dir, "closed");
+  await catchInstance(app, {
+    key: "calls",
+    modulePath: "src/helpers/callManager.js",
+    exportName: "CallManager",
+    method: "getState",
   });
-  const exited = new Promise<void>((resolve) => app.once("exit", () => resolve()));
-  await new Promise<void>((resolve, reject) => {
-    app.stdout!.once("data", () => resolve());
-    app.once("exit", () => reject(new Error("The stand-in voice app closed at once")));
-  });
+  await controlPanel.reload();
+  const caught = () =>
+    app.evaluate(() => Boolean((globalThis as unknown as DriveGlobals).__ptE2eLive!.calls));
+  await expect.poll(caught).toBe(true);
 
-  return {
-    pid: app.pid!,
-    async close() {
-      app.stdin!.end();
-      await exited;
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await app.evaluate(
+    (_electron, { node, args, label }) => {
+      const g = globalThis as unknown as DriveGlobals;
+      const { calls } = g.__ptE2eLive!;
+      const { AppAudioCapture } = g.__ptE2eRequire!("src/helpers/appAudioCapture.js");
+      const { spawn } = process.getBuiltinModule("node:child_process");
+      const meeting = { pid: 1, processes: [], id: null, label, browser: false, likely: false };
+      calls._listApps = async () => [meeting];
+      calls._createAppAudio = () =>
+        new AppAudioCapture({
+          resolveExecutable: () => node,
+          spawn: (_helper: string, _args: string[], options: object) => spawn(node, args, options),
+        });
     },
-  };
-}
-
-function quietWav({ wav, leadMs, endMs, tailMs = 0 }: Parameters<typeof startFakeCallApp>[0]) {
-  const file = fs.readFileSync(wav);
-  const { sampleRate, channels, dataOffset, dataSize } = parseWavPcmInfo(file);
-  if (sampleRate !== SAMPLE_RATE || channels !== 1) throw new Error(`${wav} is not 16 kHz mono`);
-  const pcm: Buffer = file.subarray(dataOffset, dataOffset + dataSize);
-  const samplesPerMs = SAMPLE_RATE / 1000;
-  const said = pcm.subarray(0, endMs * samplesPerMs * 2);
-  let loudest = 1;
-  for (let i = 0; i < said.length; i += 2)
-    loudest = Math.max(loudest, Math.abs(said.readInt16LE(i)));
-  const quiet = Buffer.alloc((leadMs + tailMs) * samplesPerMs * 2 + said.length);
-  for (let i = 0; i < said.length; i += 2) {
-    quiet.writeInt16LE(
-      Math.round((said.readInt16LE(i) * PEAK) / loudest),
-      leadMs * samplesPerMs * 2 + i
-    );
-  }
-  return createPcm16WavBuffer(quiet, SAMPLE_RATE, 1, 16);
+    {
+      node: process.execPath,
+      args: [path.join(__dirname, "fake-app-audio.cjs"), wav, String(endMs), closedFile],
+      label: FAKE_CALL_NAME,
+    }
+  );
+  return { close: () => fs.writeFileSync(closedFile, "") };
 }

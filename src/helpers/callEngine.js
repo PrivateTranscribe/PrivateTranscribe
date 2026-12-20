@@ -16,6 +16,7 @@
 const { createPcm16WavBuffer, pcm16ToFloat32 } = require("./wavPcm");
 const { removeFillerWords } = require("./fillerWords");
 const { isCreditText, stripTrailingCredit } = require("../utils/subtitleCredit");
+const { CallLanguage } = require("./callLanguage");
 
 const SAMPLE_RATE = 16000;
 const PARAKEET_MODEL = "parakeet-tdt-0.6b-v3";
@@ -38,7 +39,8 @@ class CallEngine {
   }
 
   /**
-   * What a call in `language` would run on.
+   * What a call in `language` would run on. With "auto" that is Whisper, which
+   * can hear the language, unless the user speaks only languages Parakeet is for.
    *
    * `dictationModel` is the Whisper model dictation has chosen, or null when it
    * uses something else. whisper-server holds one model, so a call on the same
@@ -48,8 +50,11 @@ class CallEngine {
    *   | { ready: false, engine: string, model: string }} `live` is false when
    *   this PC is too slow to keep up, and the text is written after the call
    */
-  plan({ language, dictationModel = null }) {
-    if (PARAKEET_LANGUAGES.has(language) && this.parakeet.isModelDownloaded(PARAKEET_MODEL)) {
+  plan({ language, spokenLanguages = [], dictationModel = null }) {
+    const { candidates } = new CallLanguage(language, spokenLanguages);
+    const forParakeet =
+      candidates.length > 0 && candidates.every((code) => PARAKEET_LANGUAGES.has(code));
+    if (forParakeet && this.parakeet.isModelDownloaded(PARAKEET_MODEL)) {
       return { ready: true, engine: "parakeet", model: PARAKEET_MODEL, live: true };
     }
     const wanted = CALL_WHISPER_MODELS.includes(dictationModel)
@@ -59,7 +64,7 @@ class CallEngine {
     if (model) {
       return { ready: true, engine: "whisper", model, live: this.whisper.usesGraphicsCard() };
     }
-    return PARAKEET_LANGUAGES.has(language)
+    return forParakeet
       ? { ready: false, engine: "parakeet", model: PARAKEET_MODEL }
       : { ready: false, engine: "whisper", model: DEFAULT_WHISPER_MODEL };
   }
@@ -86,19 +91,25 @@ class CallEngine {
 
   /**
    * @param {Buffer} pcm one phrase, 16 kHz mono 16-bit
+   * @param {object} options the call's plan, and
+   * @param {CallLanguage} options.language
+   * @param {"you" | "them"} options.track who said it
    * @returns {Promise<string>} the words, or "" when nobody said any
    */
-  async transcribe(pcm, { engine, model, language }) {
+  async transcribe(pcm, { engine, model, language, track }) {
     const loud = raiseLevel(pcm);
     if (!loud) return "";
     if (engine === "parakeet") {
       const text = await this.parakeet.engine.transcribeCallPiece(pcm16ToFloat32(loud), { model });
-      return cleanText(removeFillerWords(text, { languages: [language] }));
+      return cleanText(removeFillerWords(text, { languages: language.candidates }));
     }
-    const result = await this.whisper.transcribeCallPiece(
-      createPcm16WavBuffer(padTo(loud, MIN_WHISPER_SAMPLES), SAMPLE_RATE, 1, 16),
-      { model, language, durationSeconds: pcm.length / 2 / SAMPLE_RATE }
-    );
+    const wav = createPcm16WavBuffer(padTo(loud, MIN_WHISPER_SAMPLES), SAMPLE_RATE, 1, 16);
+    const durationSeconds = pcm.length / 2 / SAMPLE_RATE;
+    const write = (code) =>
+      this.whisper.transcribeCallPiece(wav, { model, language: code, durationSeconds });
+    let result = await write(language.code);
+    const right = language.automatic && language.heard(track, durationSeconds * 1000, result);
+    if (right) result = await write(right);
     return cleanText(result?.text);
   }
 }

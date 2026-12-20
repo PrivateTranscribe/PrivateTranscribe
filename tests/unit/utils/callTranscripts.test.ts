@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CallLine, SavedCall } from "../../../src/types/electron";
 import {
+  autoLanguageText,
   callAsText,
   callLanguageDefault,
   endNotice,
@@ -83,10 +84,19 @@ describe("the numbers on the page", () => {
 });
 
 describe("the language of a call", () => {
-  it("is the last choice, else the first spoken language, and never auto", () => {
+  it("is the last choice, else the only spoken language, else found by itself", () => {
     expect(callLanguageDefault("da", ["en"])).toBe("da");
-    expect(callLanguageDefault("auto", ["da", "en"])).toBe("da");
-    expect(callLanguageDefault(null, [])).toBe("en");
+    expect(callLanguageDefault("auto", ["da"])).toBe("auto");
+    expect(callLanguageDefault(null, ["da"])).toBe("da");
+    expect(callLanguageDefault("klingon", ["da", "en"])).toBe("auto");
+    expect(callLanguageDefault(null, [])).toBe("auto");
+  });
+
+  it("says which languages are expected when it is found by itself", () => {
+    expect(autoLanguageText(["da"])).toContain("expects Danish, the language you speak.");
+    expect(autoLanguageText(["da", "en"])).toContain("Danish or English, the languages you speak.");
+    expect(autoLanguageText(["da", "en", "de"])).toContain("Danish, English or German");
+    expect(autoLanguageText([])).toBe("Auto-detect finds the language of each sentence.");
   });
 });
 

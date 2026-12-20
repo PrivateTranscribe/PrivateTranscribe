@@ -1907,7 +1907,8 @@ class WhisperServerManager {
    * One phrase of a live call: a 16 kHz mono WAV cut where somebody speaks, so
    * the conversion and speech detection that `transcribe` runs are skipped. It
    * uses the settings of a long recording's chunk, which keep one phrase from
-   * leaking into the next.
+   * leaking into the next. With the language "auto" the result says which one
+   * was heard, and how likely every other one is.
    */
   async transcribeCallPiece(wavBuffer, { language, durationSeconds } = {}) {
     if (!this.ready || !this.process) {
@@ -1922,6 +1923,7 @@ class WhisperServerManager {
         language,
         durationSeconds,
         longSessionChunk: true,
+        detectLanguage: language === "auto",
       });
     } finally {
       this.activeTranscriptions = Math.max(0, this.activeTranscriptions - 1);

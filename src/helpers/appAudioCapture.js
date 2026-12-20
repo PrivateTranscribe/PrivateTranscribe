@@ -7,6 +7,8 @@
  * (and no other app's). Emits:
  *
  *   "started" { pid }     the copy is running
+ *   "whole-output"        Windows keeps this app's sound out of such a copy, so
+ *                         from here on it is all sound on the same output device
  *   "data"    Buffer      PCM, at a steady rate even while the app is quiet
  *   "ended"   { reason }  the app closed, or stop() was called
  *   "failed"  { step, code }  it never started, or it broke
@@ -64,17 +66,16 @@ class AppAudioCapture extends EventEmitter {
     this._oddByte = null;
   }
 
-  /** @param {{ name?: string, pid?: number }} target the app to listen to */
-  start({ name, pid } = {}) {
+  /** @param {{ pid: number }} target a process of the app to listen to */
+  start({ pid }) {
     const executable = this._resolveExecutable();
     if (!executable) {
       queueMicrotask(() => this._finish("failed", { step: "helper", code: "missing" }));
       return;
     }
-    const target = Number.isInteger(pid) && pid > 0 ? `--pid=${pid}` : `--name=${name}`;
     let child;
     try {
-      child = this._spawn(executable, [target], { windowsHide: true });
+      child = this._spawn(executable, [`--pid=${pid}`], { windowsHide: true });
     } catch (error) {
       queueMicrotask(() => this._finish("failed", { step: "spawn", code: error.code || "error" }));
       return;
@@ -137,6 +138,7 @@ class AppAudioCapture extends EventEmitter {
         continue;
       }
       if (message?.event === "started") this.emit("started", { pid: message.pid });
+      else if (message?.event === "whole-output") this.emit("whole-output");
       else this._lastStatus = message;
     }
   }

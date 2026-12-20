@@ -29,6 +29,19 @@ describe("a phrase of a live call on whisper-server", () => {
       language: "da",
       durationSeconds: 2,
       longSessionChunk: true,
+      detectLanguage: false,
+    });
+  });
+
+  it("asks which language it heard when the call has none", async () => {
+    const server = manager();
+    server.ready = true;
+    server.process = {};
+    server._postInference = vi.fn(async () => ({ text: "hej", language: "danish" }));
+    await server.transcribeCallPiece(Buffer.from("wav"), { language: "auto", durationSeconds: 4 });
+    expect(server._postInference.mock.calls[0][1]).toMatchObject({
+      language: "auto",
+      detectLanguage: true,
     });
   });
 

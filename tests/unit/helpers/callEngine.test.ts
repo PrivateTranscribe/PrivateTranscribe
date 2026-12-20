@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const { CallEngine, raiseLevel, cleanText } = require("../../../src/helpers/callEngine");
+const { CallLanguage } = require("../../../src/helpers/callLanguage");
 
 function engine({
   parakeet = false,
@@ -64,6 +65,13 @@ describe("the engine a call runs on", () => {
     });
   });
 
+  it("finds the language with Whisper, unless the user speaks only English", () => {
+    const plan = (spokenLanguages?: string[]) =>
+      engine(both).engine.plan({ language: "auto", spokenLanguages }).engine;
+    expect([plan(["da", "en"]), plan([]), plan()]).toEqual(["whisper", "whisper", "whisper"]);
+    expect(plan(["en"])).toBe("parakeet");
+  });
+
   it("shares the model dictation already has loaded when it is good enough", () => {
     const { engine: callEngine } = engine({ whisper: ["turbo", "large", "base"] });
     expect(callEngine.plan({ language: "da", dictationModel: "large" }).model).toBe("large");
@@ -78,7 +86,12 @@ describe("the engine a call runs on", () => {
 });
 
 describe("writing one phrase", () => {
-  const danish = { engine: "whisper", model: "turbo", language: "da" };
+  const danish = {
+    engine: "whisper",
+    model: "turbo",
+    language: new CallLanguage("da"),
+    track: "them",
+  };
 
   it("does not send silence to an engine", async () => {
     const { engine: callEngine, whisperManager } = engine();
@@ -94,6 +107,26 @@ describe("writing one phrase", () => {
     expect(options).toEqual({ model: "turbo", language: "da", durationSeconds: 0.5 });
   });
 
+  it("writes a phrase again when it was heard as a language the user does not speak", async () => {
+    const { engine: callEngine, whisperManager } = engine();
+    const write: any = whisperManager.transcribeCallPiece;
+    write.mockImplementation(async (_wav: Buffer, { language }: { language: string }) =>
+      language === "auto"
+        ? {
+            text: "Hva gjør vi",
+            language: "norwegian",
+            language_probabilities: { no: 0.5, da: 0.4 },
+          }
+        : { text: "Hvad gør vi" }
+    );
+    const options = { ...danish, language: new CallLanguage("auto", ["da", "en"]) };
+
+    await expect(callEngine.transcribe(tone(16_000 * 4, 9000), options)).resolves.toBe(
+      "Hvad gør vi"
+    );
+    expect(write.mock.calls.map(([, { language }]: any[]) => language)).toEqual(["auto", "da"]);
+  });
+
   it("knows when dictation keeps another model in Whisper", () => {
     const { engine: calls } = engine();
     expect(calls.hasOtherModel({ engine: "whisper", model: "turbo" })).toBe(true);
@@ -103,7 +136,11 @@ describe("writing one phrase", () => {
 
   it("takes hesitations out of Parakeet's text", async () => {
     const { engine: callEngine, parakeetManager } = engine({ parakeetText: "Uh, so it uh works." });
-    const plan = { engine: "parakeet", model: "parakeet-tdt-0.6b-v3", language: "en" };
+    const plan = {
+      engine: "parakeet",
+      model: "parakeet-tdt-0.6b-v3",
+      language: new CallLanguage("en"),
+    };
     await expect(callEngine.transcribe(tone(16000, 9000), plan)).resolves.toBe("So it works.");
     const [samples] = parakeetManager.engine.transcribeCallPiece.mock.calls[0] as any[];
     expect(samples).toBeInstanceOf(Float32Array);

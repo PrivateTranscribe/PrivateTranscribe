@@ -492,8 +492,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   voiceMuteStatus: () => ipcRenderer.invoke("voice-mute-status"),
   voiceMuteTest: (options) => ipcRenderer.invoke("voice-mute-test", options),
 
-  // Call transcripts (beta feature)
+  // Call transcripts (experimental feature)
   callGetState: () => ipcRenderer.invoke("call-get-state"),
+  callListApps: () => ipcRenderer.invoke("call-apps"),
   callPlan: (options) => ipcRenderer.invoke("call-plan", options),
   callStart: (options) => ipcRenderer.invoke("call-start", options),
   callStop: () => ipcRenderer.invoke("call-stop"),
@@ -503,7 +504,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   callGet: (id) => ipcRenderer.invoke("call-get", id),
   callDelete: (id) => ipcRenderer.invoke("call-delete", id),
   callDeleteSound: (id) => ipcRenderer.invoke("call-delete-sound", id),
-  callFinishText: (id) => ipcRenderer.invoke("call-finish-text", id),
+  callFinishText: (id, options) => ipcRenderer.invoke("call-finish-text", id, options),
   callNameSpeakers: (id, options) => ipcRenderer.invoke("call-name-speakers", id, options),
   callCancelNaming: () => ipcRenderer.invoke("call-cancel-naming"),
   callRenameSpeaker: (id, speaker, name) =>

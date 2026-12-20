@@ -1,5 +1,6 @@
 import type { CallEndReason, CallLine, SavedCall } from "../types/electron";
 import { getParakeetModelInfo, getWhisperModelInfo } from "../models/ModelRegistry";
+import { getLanguageLabel } from "./languages";
 import { isSelectableLanguage } from "./spokenLanguages";
 
 export const CALL_LANGUAGE_KEY = "callLanguage";
@@ -11,10 +12,19 @@ const NAMING_SHARE_OF_SPEECH = 0.26;
 // The same person after a pause this long reads better as a new paragraph.
 const NEW_TURN_AFTER_MS = 30_000;
 
-/** The language the Calls page starts on: the saved one, else the first one spoken. */
+/** The language the Calls page starts on: the saved one, else the only one spoken. */
 export function callLanguageDefault(stored: string | null, spokenLanguages: string[]): string {
-  if (isSelectableLanguage(stored)) return stored;
-  return spokenLanguages[0] ?? "en";
+  if (stored === "auto" || isSelectableLanguage(stored)) return stored;
+  return spokenLanguages.length === 1 ? spokenLanguages[0] : "auto";
+}
+
+/** What Auto-detect listens for. */
+export function autoLanguageText(spokenLanguages: string[]): string {
+  if (!spokenLanguages.length) return "Auto-detect finds the language of each sentence.";
+  const names = spokenLanguages.map(getLanguageLabel);
+  const list = [names.slice(0, -1).join(", "), names[names.length - 1]].filter(Boolean);
+  const yours = names.length > 1 ? "languages you speak" : "language you speak";
+  return `Auto-detect listens to each sentence, and expects ${list.join(" or ")}, the ${yours}.`;
 }
 
 export function speakerLabel(

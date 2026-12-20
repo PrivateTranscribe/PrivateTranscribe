@@ -565,6 +565,7 @@ export type CallEndReason =
 export interface SavedCall {
   id: number;
   app: string;
+  /** A language code, or "auto". */
   language: string;
   engine: "parakeet" | "whisper";
   model: string;
@@ -614,11 +615,24 @@ export interface CallState {
   dictating: boolean;
   micProblem: "blocked" | "missing" | "failed" | null;
   appSilent: boolean;
+  /** Windows hands over only everything on the app's output device together. */
+  wholeOutput: boolean;
   supported: boolean;
-  app: string;
-  appInCall: boolean;
   naming: { callId: number; startedAt: number } | null;
   startRequested: boolean;
+}
+
+/** An app that uses sound now, so a call in it can be written down. */
+export interface CallApp {
+  pid: number;
+  /** The process names its sound comes under. */
+  processes: string[];
+  /** Set for the voice apps the app knows, such as "discord". */
+  id: string | null;
+  label: string;
+  browser: boolean;
+  /** Most likely where the call is. */
+  likely: boolean;
 }
 
 export interface CallPlan {
@@ -1237,27 +1251,36 @@ declare global {
         holdMs?: number;
       }) => Promise<{ ok: boolean; reason?: string }>;
 
-      // Call transcripts (beta feature, Windows only)
+      // Call transcripts (experimental feature, Windows only)
       callGetState?: () => Promise<CallState>;
+      callListApps?: () => Promise<CallApp[]>;
       callPlan?: (options: {
         language: string;
+        spokenLanguages: string[];
         dictationModel: string | null;
       }) => Promise<CallPlan>;
       callStart?: (options: {
+        app: number;
         language: string;
+        spokenLanguages: string[];
         dictationModel: string | null;
       }) => Promise<CallStartResult>;
       callStop?: () => Promise<void>;
-      callTakeStartRequest?: () => Promise<boolean>;
+      /** The pid of the app to start with, once per click on the offer. */
+      callTakeStartRequest?: () => Promise<number | null>;
       callSetOffers?: (enabled: boolean) => Promise<void>;
       callList?: (query?: string) => Promise<CallListItem[]>;
       callGet?: (id: number) => Promise<CallDetail | null>;
       callDelete?: (id: number) => Promise<boolean>;
       callDeleteSound?: (id: number) => Promise<boolean>;
       callFinishText?: (
-        id: number
+        id: number,
+        options: { spokenLanguages: string[] }
       ) => Promise<{ ok: true } | { ok: false; code: "busy" | "model-missing" }>;
-      callNameSpeakers?: (id: number, options: { count?: number }) => Promise<CallNamingResult>;
+      callNameSpeakers?: (
+        id: number,
+        options: { count?: number; spokenLanguages: string[] }
+      ) => Promise<CallNamingResult>;
       callCancelNaming?: () => Promise<void>;
       callRenameSpeaker?: (id: number, speaker: number, name: string) => Promise<SavedCall | null>;
       onCallState?: (callback: (state: CallState) => void) => () => void;

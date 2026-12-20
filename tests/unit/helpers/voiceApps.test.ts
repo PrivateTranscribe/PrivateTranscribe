@@ -56,6 +56,15 @@ describe("findActiveVoiceApps", () => {
     expect(result).toHaveLength(1);
   });
 
+  test("knows Teams by the process it runs its calls in", () => {
+    const result = findActiveVoiceApps([
+      { pid: 20, name: "ms-teams", active: true },
+      { pid: 21, name: "ms-teams_modulehost", active: true },
+    ]);
+    expect(result).toEqual([{ id: "teams", label: "Microsoft Teams", pid: 20, pushToMute: false }]);
+    expect(matchVoiceApp("ms-teams_modulehost")?.id).toBe("teams");
+  });
+
   test("survives junk input", () => {
     expect(findActiveVoiceApps(null)).toEqual([]);
     expect(findActiveVoiceApps([null, undefined, {}])).toEqual([]);

@@ -2,14 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { catchInstance, toggleDictation, type DriveGlobals } from "./fixtures/app-drive";
+import { toggleDictation, type DriveGlobals } from "./fixtures/app-drive";
 import { expect, test } from "./fixtures/electron-app";
 import { evidenceDir } from "./fixtures/evidence";
-import { startFakeCallApp, type FakeCall } from "./fixtures/fake-call-app";
+import { FAKE_CALL_NAME, startFakeCallApp, type FakeCall } from "./fixtures/fake-call-app";
 
 /**
- * A call, written down by the real app: the real capture helper on a stand-in
- * voice app, the real microphone page on a fake microphone, the real engine.
+ * A call, written down by the real app: the real microphone page on a fake
+ * microphone, the real speech detector and the real engine. The voice app is a
+ * stand-in that plays nothing, so the Windows part of it, resources/
+ * windows-app-audio.cs, is not covered here.
  *
  * The others say the start of interview.wav: a host and two guests. The
  * microphone says "I put the banana in my backpack yesterday." every 6 seconds.
@@ -28,6 +30,7 @@ const SHOTS = evidenceDir("call-transcript");
 
 test.skip(process.platform !== "win32", "calls are recorded on Windows only");
 test.use({
+  experimentalFeatures: true,
   fakeAudioCaptureFile: path.join(FIXTURES, "dictation", "banana.wav"),
   appEnv: { PT_LOG_LEVEL: "debug" },
 });
@@ -38,8 +41,8 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 test.beforeEach(() => {
   expect(fs.existsSync(PARAKEET), `Parakeet is not installed at ${PARAKEET}`).toBe(true);
 });
-test.afterEach(async () => {
-  await voiceApp?.close();
+test.afterEach(() => {
+  voiceApp?.close();
   voiceApp = null;
 });
 
@@ -48,33 +51,28 @@ const shoot = (page: Page, name: string) =>
 
 const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { name });
 
-/** Experimental on, an English call, and the recorder pointed at the stand-in app. */
+/** The Calls page, with the stand-in app as the only one that uses sound. */
 async function openCalls(
   app: ElectronApplication,
   controlPanel: Page,
-  say: Parameters<typeof startFakeCallApp>[0]
+  say: Parameters<typeof startFakeCallApp>[2]
 ): Promise<void> {
-  await controlPanel.evaluate(() => {
-    localStorage.setItem("experimentalFeatures", "true");
-    localStorage.setItem("callLanguage", "en");
-  });
-  await catchInstance(app, {
-    key: "calls",
-    modulePath: "src/helpers/callManager.js",
-    exportName: "CallManager",
-    method: "getState",
-  });
-  await controlPanel.reload();
+  await controlPanel.evaluate(() => localStorage.setItem("callLanguage", "en"));
+  voiceApp = await startFakeCallApp(app, controlPanel, say);
   await controlPanel.getByRole("button", { name: "Calls", exact: true }).click();
-  await expect(heading(controlPanel, "Write down a Discord call")).toBeVisible();
+  await expect(heading(controlPanel, "Write down a call")).toBeVisible();
+}
 
-  voiceApp = await startFakeCallApp(say);
-  await app.evaluate((_electron, pid) => {
-    const calls = (globalThis as unknown as DriveGlobals).__ptE2eLive!.calls as {
-      captureTarget: { pid: number };
-    };
-    calls.captureTarget = { pid };
-  }, voiceApp.pid);
+/** The stand-in app is not one the page knows, so nothing is picked before this. */
+async function startCall(controlPanel: Page): Promise<void> {
+  const start = controlPanel.getByRole("button", { name: "Start", exact: true });
+  const apps = controlPanel.getByRole("combobox", { name: "App the call is in" });
+  await expect(apps).toHaveText("Choose an app");
+  await expect(start).toBeDisabled();
+  await apps.click();
+  await controlPanel.getByRole("option", { name: FAKE_CALL_NAME, exact: true }).click();
+  await start.click();
+  await expect(heading(controlPanel, `Writing down the ${FAKE_CALL_NAME} call`)).toBeVisible();
 }
 
 const savedLines = (page: Page) =>
@@ -89,6 +87,8 @@ const savedLines = (page: Page) =>
       speaker: number | null;
     }[];
   });
+
+const savedHeading = new RegExp(`^${FAKE_CALL_NAME} call, `);
 
 const wordsOfThem = (lines: { track: string; text: string }[]) =>
   lines
@@ -119,16 +119,8 @@ test("writes down both sides while the call runs, then says who said what", asyn
     for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
   });
   await overlayWindow.reload({ waitUntil: "load" });
-  await openCalls(electronApp, controlPanel, {
-    wav: INTERVIEW,
-    leadMs: 5000,
-    endMs: 58_000,
-    tailMs: 30_000,
-  });
-  await shoot(controlPanel, "1-start");
-
-  await controlPanel.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(heading(controlPanel, "Writing down the Discord call")).toBeVisible();
+  await openCalls(electronApp, controlPanel, { wav: INTERVIEW, endMs: 58_000 });
+  await startCall(controlPanel);
   const text = controlPanel.getByRole("region", { name: "Text of the call so far" });
 
   // Live: both sides are there long before the call is over.
@@ -159,7 +151,7 @@ test("writes down both sides while the call runs, then says who said what", asyn
   await controlPanel.getByRole("button", { name: "Stop", exact: true }).click();
 
   // The page goes on with the saved call.
-  await expect(heading(controlPanel, /^Discord call, /)).toBeVisible();
+  await expect(heading(controlPanel, savedHeading)).toBeVisible();
   const tell = controlPanel.getByRole("button", { name: "Tell the voices apart" });
   await expect(tell).toBeVisible({ timeout: 30_000 });
   await shoot(controlPanel, "4-saved");
@@ -209,7 +201,7 @@ test("writes down both sides while the call runs, then says who said what", asyn
 
   await controlPanel.getByRole("button", { name: "Delete", exact: true }).click();
   await controlPanel.getByRole("button", { name: "Delete the call" }).click();
-  await expect(heading(controlPanel, "Write down a Discord call")).toBeVisible();
+  await expect(heading(controlPanel, "Write down a call")).toBeVisible();
   await expect(heading(controlPanel, "Saved calls")).toBeHidden();
 });
 
@@ -219,8 +211,8 @@ test("keeps the call when the app closes in the middle, and writes the rest late
   relaunchElectronApp,
 }) => {
   test.setTimeout(180_000);
-  await openCalls(electronApp, controlPanel, { wav: INTERVIEW, leadMs: 4000, endMs: 40_000 });
-  await controlPanel.getByRole("button", { name: "Start", exact: true }).click();
+  await openCalls(electronApp, controlPanel, { wav: INTERVIEW, endMs: 40_000 });
+  await startCall(controlPanel);
   await expect(controlPanel.getByRole("region", { name: "Text of the call so far" })).toContainText(
     "notes in lectures",
     { timeout: 40_000 }
@@ -257,26 +249,39 @@ test("ends the call when the voice app closes, and starts one from the offer", a
   controlPanel,
 }) => {
   test.setTimeout(180_000);
-  await openCalls(electronApp, controlPanel, { wav: INTERVIEW, leadMs: 3000, endMs: 40_000 });
+  await openCalls(electronApp, controlPanel, { wav: INTERVIEW, endMs: 40_000 });
   await controlPanel.getByRole("button", { name: "Home", exact: true }).click();
 
   await electronApp.evaluate(() => {
     const calls = (globalThis as unknown as DriveGlobals).__ptE2eLive!.calls as any;
     // Away from the real microphone watcher: the developer may be in a call.
     calls.micWatcher.off("change", calls._onMicChange);
-    calls._offeredThisCall = false;
-    calls._isAppOnMic = () => true;
+    const meeting = { id: "example", label: "Example Meeting" };
+    calls.micWatcher = { activeApps: [meeting], off() {}, setEnabled() {} };
+    const listOne = calls._listApps;
+    calls._listApps = async () =>
+      (await listOne()).map((app: object) => ({ ...app, ...meeting, likely: true }));
+    calls._isOnMic = () => true;
     calls._notify = ({ onClick }: { onClick: () => void }) => onClick();
     calls._considerOffer();
   });
-  await expect(heading(controlPanel, "Writing down the Discord call")).toBeVisible();
+  await expect(heading(controlPanel, `Writing down the ${FAKE_CALL_NAME} call`)).toBeVisible();
+
+  // Teams and others play call sound in a way Windows does not copy per app.
+  // The real switch would copy all sound on this PC, so only its message is sent.
+  await expect(controlPanel.getByText("Windows does not hand over the sound")).toBeHidden();
+  await electronApp.evaluate(() => {
+    const calls = (globalThis as unknown as DriveGlobals).__ptE2eLive!.calls as any;
+    calls._session._appAudio.emit("whole-output");
+  });
+  await expect(controlPanel.getByText("Windows does not hand over the sound")).toBeVisible();
   await expect(controlPanel.getByRole("region", { name: "Text of the call so far" })).toContainText(
     "notes in lectures",
     { timeout: 40_000 }
   );
 
-  await voiceApp!.close();
+  voiceApp!.close();
   voiceApp = null;
-  await expect(heading(controlPanel, /^Discord call, /)).toBeVisible();
+  await expect(heading(controlPanel, savedHeading)).toBeVisible();
   await expect(controlPanel.getByText("notes in lectures")).toBeVisible();
 });

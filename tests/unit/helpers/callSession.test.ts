@@ -79,7 +79,7 @@ function setup({ live = true, startsWith = "started" as string | object } = {}) 
     call: { id: 5, language: "da", status: "recording" },
     dir: path.join(dir, "5"),
     plan: { engine: "whisper", model: "turbo", live },
-    target: { name: "Fake" },
+    target: { pid: 7 },
     store,
     engine,
     createAppAudio,
@@ -311,6 +311,22 @@ describe("a call that does not go to plan", () => {
     expect(left.session.status).toBe("recording");
     await left.run(66_000, { them: 1 });
     expect(left.store.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ endReason: "left-call" })
+    );
+  });
+
+  it("ends a left call also when music plays on the output it had to copy whole", async () => {
+    const call = setup();
+    call.setOnMic(true);
+    await call.session.start();
+    expect(call.session.getState().wholeOutput).toBe(false);
+    call.apps[0].emit("whole-output");
+    expect(call.session.getState().wholeOutput).toBe(true);
+    await call.run(3000);
+    call.setOnMic(false);
+    await call.run(66_000);
+    expect(call.store.update).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ endReason: "left-call" })
     );

@@ -14,9 +14,9 @@ const NO_LINES: CallLine[] = [];
 
 /** The call that is being written down right now. */
 export function LiveCall({ state, call }: { state: CallState; call: SavedCall }) {
-  const { app } = state;
+  const { app } = call;
   const lines = useCallDetail(call.id)?.lines ?? NO_LINES;
-  const notices = liveNotices(state);
+  const notices = liveNotices(state, app);
 
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -79,8 +79,10 @@ export function LiveCall({ state, call }: { state: CallState; call: SavedCall })
   );
 }
 
-function liveNotices(state: CallState): { text: string; variant: "warning" | "info" }[] {
-  const { app } = state;
+function liveNotices(
+  state: CallState,
+  app: string
+): { text: string; variant: "warning" | "info" }[] {
   const notices: { text: string; variant: "warning" | "info" }[] = [];
   if (state.micProblem) {
     const why = {
@@ -97,6 +99,12 @@ function liveNotices(state: CallState): { text: string; variant: "warning" | "in
     notices.push({
       text: `No sound from ${app} yet. If the others have been talking, press Stop and start again.`,
       variant: "warning",
+    });
+  }
+  if (state.wholeOutput) {
+    notices.push({
+      text: `Windows does not hand over the sound of ${app} alone. Everything on the same headset or speaker is written down under Them, so stop music and videos.`,
+      variant: "info",
     });
   }
   if (state.dictating) {

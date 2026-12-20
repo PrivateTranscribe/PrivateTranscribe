@@ -28,6 +28,10 @@ afterEach(() => {
   fs.rmSync(userData, { recursive: true, force: true });
 });
 
+const DISCORD = { pid: 70, processes: ["discord"], id: "discord", label: "Discord" };
+const CHROME = { pid: 80, processes: ["chrome"], id: null, label: "Google Chrome" };
+const danish = { app: DISCORD.pid, language: "da" };
+
 const recorder = (onStart: (self: any) => void = () => {}) => {
   const self: any = new EventEmitter();
   self.start = vi.fn(() => onStart(self));
@@ -41,6 +45,7 @@ function setup({ plan = {}, appStart = null as any, diarization = {} as any } = 
     process: {},
     readings: 1,
     activeApps: [] as any[],
+    sessions: [] as any[],
     setEnabled: vi.fn(),
   });
   const engine = {
@@ -79,6 +84,7 @@ function setup({ plan = {}, appStart = null as any, diarization = {} as any } = 
     engine,
     createAppAudio: () => app,
     createSpeech: () => speech,
+    listApps: async () => [DISCORD, CHROME],
     isSupported: () => true,
     now: () => now,
     logger: { debug() {}, warn() {}, error() {} },
@@ -117,9 +123,10 @@ describe("recording a call", () => {
   it("saves it, deletes the user's own sound at once and keeps the others' for a day", async () => {
     const { manager, speech, app } = setup();
     manager.init();
-    const { ok, callId } = await manager.start({ language: "da" });
+    const { ok, callId } = await manager.start(danish);
     expect(ok).toBe(true);
-    expect(manager.getState()).toMatchObject({ status: "recording", app: "Discord" });
+    expect(manager.getState()).toMatchObject({ status: "recording", call: { app: "Discord" } });
+    expect(app.start).toHaveBeenCalledWith({ pid: DISCORD.pid });
 
     app.emit("data", Buffer.alloc(32 * 2000, 1));
     speech.emit("speech", { track: "them", start: 0, end: 16_000 });
@@ -149,7 +156,7 @@ describe("recording a call", () => {
       appStart: (self: any) =>
         queueMicrotask(() => self.emit("failed", { step: "find", code: "not-running" })),
     });
-    await expect(notRunning.manager.start({ language: "da" })).resolves.toEqual({
+    await expect(notRunning.manager.start(danish)).resolves.toEqual({
       ok: false,
       code: "app-not-running",
     });
@@ -157,35 +164,54 @@ describe("recording a call", () => {
     expect(notRunning.manager.getState().status).toBe("idle");
 
     const silent = setup();
-    const { callId } = await silent.manager.start({ language: "da" });
+    const { callId } = await silent.manager.start(danish);
     await silent.manager.stop();
     expect(silent.manager.list()).toEqual([]);
     expect(has(callId)).toBe(false);
   });
 
+  it("follows any app that uses sound, and only those", async () => {
+    const { manager, app, micWatcher } = setup();
+    await expect(manager.start({ app: 99, language: "da" })).resolves.toEqual({
+      ok: false,
+      code: "app-not-running",
+    });
+    micWatcher.sessions = [{ pid: 81, name: "chrome.exe", active: true }];
+    const { callId } = await manager.start({ app: CHROME.pid, language: "da" });
+    expect(app.start).toHaveBeenCalledWith({ pid: CHROME.pid });
+    expect(manager.get(callId).call.app).toBe("Google Chrome");
+
+    const { isAppOnMic } = manager._session;
+    expect(isAppOnMic()).toBe(true);
+    micWatcher.sessions = [{ pid: 70, name: "Discord", active: true }];
+    expect(isAppOnMic()).toBe(false);
+    micWatcher.readings = 0;
+    expect(isAppOnMic()).toBeNull();
+  });
+
   it("can start the next call when one could not be opened", async () => {
     const { manager } = setup();
     fs.writeFileSync(callsDir, "a file where the folder should be");
-    await expect(manager.start({ language: "da" })).resolves.toEqual({
+    await expect(manager.start(danish)).resolves.toEqual({
       ok: false,
       code: "capture-failed",
     });
     expect(manager.getState().status).toBe("idle");
     expect(manager.list()).toEqual([]);
     fs.rmSync(callsDir);
-    await expect(manager.start({ language: "da" })).resolves.toMatchObject({ ok: true });
+    await expect(manager.start(danish)).resolves.toMatchObject({ ok: true });
   });
 
   it("says which thing is missing instead of starting", async () => {
     const noModel = setup({ plan: { ready: false } });
-    await expect(noModel.manager.start({ language: "da" })).resolves.toEqual({
+    await expect(noModel.manager.start(danish)).resolves.toEqual({
       ok: false,
       code: "model-missing",
     });
 
     const { manager } = setup();
-    await manager.start({ language: "da" });
-    await expect(manager.start({ language: "da" })).resolves.toEqual({ ok: false, code: "busy" });
+    await manager.start(danish);
+    await expect(manager.start(danish)).resolves.toEqual({ ok: false, code: "busy" });
   });
 });
 
@@ -292,6 +318,17 @@ describe("naming the speakers", () => {
     ]);
   });
 
+  it("hears the whole line first when the language of the call was found by itself", async () => {
+    const { manager, engine } = setup({ diarization: twoPeople });
+    const id = savedCall(manager, lines);
+    manager.store.db.prepare("UPDATE calls SET language = 'auto' WHERE id = ?").run(id);
+    await manager.nameSpeakers(id, { spokenLanguages: ["da", "en"] });
+    const heard = engine.transcribe.mock.calls as any[];
+    expect(heard.map(([pcm]) => pcm.length / 32)).toEqual([4000, expect.any(Number), 2000]);
+    expect(heard[0][1].language.candidates).toEqual(["da", "en"]);
+    expect(heard[1][1].language).toBe(heard[0][1].language);
+  });
+
   it("needs no engine when there was only one other person", async () => {
     const diarizeWavFileInWorker = vi.fn();
     const { manager } = setup({ diarization: { diarizeWavFileInWorker } });
@@ -325,11 +362,12 @@ describe("naming the speakers", () => {
 });
 
 describe("offering to write down a call", () => {
-  const discord = [{ id: "discord", label: "Discord" }];
+  const discord = { id: "discord", label: "Discord" };
+  const zoom = { id: "zoom", label: "Zoom" };
 
-  it("asks once per call, and only while the offer is on", () => {
+  it("asks once per call, and only while the offer is on", async () => {
     const { manager, micWatcher, notify, openCallsPage } = setup();
-    const change = (activeApps: any[]) => {
+    const change = (...activeApps: any[]) => {
       micWatcher.activeApps = activeApps;
       micWatcher.emit("change", { activeApps });
     };
@@ -344,21 +382,45 @@ describe("offering to write down a call", () => {
 
     notify.mock.calls[0][0].onClick();
     expect(openCallsPage).toHaveBeenCalledTimes(1);
-    expect([manager.takeStartRequest(), manager.takeStartRequest()]).toEqual([true, false]);
+    expect(manager.getState().startRequested).toBe(true);
+    await expect(manager.takeStartRequest()).resolves.toBe(DISCORD.pid);
+    await expect(manager.takeStartRequest()).resolves.toBeNull();
 
     // Clicked after the call was over: the page opens and nothing starts.
-    change([]);
+    change();
     notify.mock.calls[0][0].onClick();
     expect(openCallsPage).toHaveBeenCalledTimes(2);
-    expect(manager.takeStartRequest()).toBe(false);
+    await expect(manager.takeStartRequest()).resolves.toBeNull();
 
     change(discord);
     expect(notify).toHaveBeenCalledTimes(2);
 
     manager.setOffers(false);
-    change([]);
+    change();
     change(discord);
     expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the app, and asks about a second one while the first goes on", async () => {
+    const { manager, micWatcher, notify } = setup();
+    manager.setOffers(true);
+    for (const activeApps of [[discord], [discord, zoom], [discord, zoom]]) {
+      micWatcher.activeApps = activeApps;
+      micWatcher.emit("change", { activeApps });
+    }
+    expect(notify.mock.calls.map(([{ title }]: any[]) => title)).toEqual([
+      "You're in a Discord call",
+      "You're in a Zoom call",
+    ]);
+  });
+
+  it("keeps quiet while a call is being written down", async () => {
+    const { manager, micWatcher, notify } = setup();
+    manager.setOffers(true);
+    await manager.start(danish);
+    micWatcher.activeApps = [discord];
+    micWatcher.emit("change", {});
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 
@@ -370,7 +432,7 @@ describe("deleting a call", () => {
     expect(manager.get(id)).toBeNull();
     expect(has(id)).toBe(false);
 
-    const { callId } = await manager.start({ language: "da" });
+    const { callId } = await manager.start(danish);
     expect(manager.delete(callId)).toBe(false);
     expect(manager.get(callId)).not.toBeNull();
   });
@@ -392,7 +454,7 @@ describe("deleting a call", () => {
     const { manager, engine, speech, app } = setup({ plan: { live: false } });
     let finish: (text: string) => void = () => {};
     engine.transcribe.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
-    const { callId } = await manager.start({ language: "da" });
+    const { callId } = await manager.start(danish);
     app.emit("data", Buffer.alloc(32 * 2000, 1));
     speech.emit("speech", { track: "them", start: 0, end: 16_000 });
     await manager.stop();

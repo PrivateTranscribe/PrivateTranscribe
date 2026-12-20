@@ -27,6 +27,7 @@ const OTHER_MODEL_REST_MS = 15_000;
 class CallTextQueue extends EventEmitter {
   /**
    * @param {object} options
+   * @param {import("./callLanguage").CallLanguage} options.language
    * @param {(track: string) => string} options.fileOf the sound file of a side
    * @param {(track: string) => void} [options.beforeRead] puts that sound on disk
    */
@@ -158,7 +159,7 @@ class CallTextQueue extends EventEmitter {
       startMs * SAMPLES_PER_MS,
       endMs * SAMPLES_PER_MS
     );
-    return this.engine.transcribe(pcm, { ...this.plan, language: this.language });
+    return this.engine.transcribe(pcm, { ...this.plan, language: this.language, track });
   }
 
   _save({ id }, text) {

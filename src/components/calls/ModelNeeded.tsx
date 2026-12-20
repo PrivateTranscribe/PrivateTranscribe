@@ -13,7 +13,8 @@ export function ModelNeeded({
   onReady,
 }: {
   plan: CallPlan;
-  language: string;
+  /** Null when the model has to find the language. */
+  language: string | null;
   onReady: () => void;
 }) {
   const { name, size } = callModel(plan);
@@ -44,7 +45,8 @@ export function ModelNeeded({
   return (
     <InfoBox variant="warning" className="flex items-center justify-between gap-4">
       <p className="text-sm text-foreground">
-        Calls in {language} need the {name} model. It is not on this PC yet.
+        {language ? `Calls in ${language} need` : "Auto-detect needs"} the {name} model. It is not
+        on this PC yet.
       </p>
       <Button
         variant="outline"

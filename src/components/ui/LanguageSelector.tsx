@@ -18,8 +18,6 @@ interface LanguageSelectorProps {
    * picker.
    */
   priorityCodes?: string[];
-  /** Set to false where the language has to be known up front. */
-  allowAuto?: boolean;
 }
 
 export default function LanguageSelector({
@@ -27,7 +25,6 @@ export default function LanguageSelector({
   onChange,
   className = "",
   priorityCodes,
-  allowAuto = true,
 }: LanguageSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -36,21 +33,18 @@ export default function LanguageSelector({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const orderedLanguages = useMemo(() => {
-    const options = allowAuto
-      ? LANGUAGE_OPTIONS
-      : LANGUAGE_OPTIONS.filter((option) => option.value !== "auto");
-    if (!priorityCodes || priorityCodes.length === 0) return options;
+    if (!priorityCodes || priorityCodes.length === 0) return LANGUAGE_OPTIONS;
     const seen = new Set<string>();
     const hoisted: typeof LANGUAGE_OPTIONS = [];
     for (const code of priorityCodes) {
-      const option = options.find((candidate) => candidate.value === code);
+      const option = LANGUAGE_OPTIONS.find((candidate) => candidate.value === code);
       if (!option || seen.has(option.value)) continue;
       seen.add(option.value);
       hoisted.push(option);
     }
-    if (hoisted.length === 0) return options;
-    return [...hoisted, ...options.filter((option) => !seen.has(option.value))];
-  }, [priorityCodes, allowAuto]);
+    if (hoisted.length === 0) return LANGUAGE_OPTIONS;
+    return [...hoisted, ...LANGUAGE_OPTIONS.filter((option) => !seen.has(option.value))];
+  }, [priorityCodes]);
 
   const filteredLanguages = orderedLanguages.filter(
     (lang) =>

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Headphones, Mic, Phone, Users } from "lucide-react";
-import type { CallPlan, CallStartResult, CallState } from "../../types/electron";
+import type { CallApp, CallPlan, CallStartResult, CallState } from "../../types/electron";
+import { useCallApps } from "../../hooks/useCallApps";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useSettings } from "../../hooks/useSettings";
 import {
   CALL_LANGUAGE_KEY,
   OFFER_CALLS_KEY,
+  autoLanguageText,
   callLanguageDefault,
   callModel,
 } from "../../utils/callTranscripts";
@@ -13,30 +15,24 @@ import { getLanguageLabel } from "../../utils/languages";
 import { readSpokenLanguages } from "../../utils/spokenLanguages";
 import { Button } from "../ui/button";
 import LanguageSelector from "../ui/LanguageSelector";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
 import { ModelNeeded } from "./ModelNeeded";
 
 type StartError = Extract<CallStartResult, { ok: false }>["code"];
 
-function startErrorText(code: StartError, app: string): string {
-  switch (code) {
-    case "app-not-running":
-      return `${app} is not running. Open it, join the call and press Start again.`;
-    case "busy":
-      return "Another call is being written down already.";
-    case "model-missing":
-      return "The speech model for this language is not on this PC.";
-    case "unsupported":
-      return "This needs Windows 10 version 2004 or newer.";
-    default:
-      return `The sound from ${app} could not be recorded. Restart ${app} and try again.`;
-  }
-}
+const ERROR_TEXT: Record<StartError, string> = {
+  "app-not-running": "That app has closed. Join the call and press Start again.",
+  busy: "Another call is being written down already.",
+  "model-missing": "The speech model for this language is not on this PC.",
+  unsupported: "This needs Windows 10 version 2004 or newer.",
+  "capture-failed": "The app's sound could not be recorded. Restart the app and try again.",
+};
 
 /** Everything that is decided before a call is written down. */
 export function StartCall({ state }: { state: CallState }) {
-  const { app, startRequested } = state;
+  const { startRequested } = state;
   const { useLocalWhisper, localTranscriptionProvider, whisperModel } = useSettings();
   const [spoken] = useState(readSpokenLanguages);
   const [language, setLanguage] = useState(() =>
@@ -49,25 +45,38 @@ export function StartCall({ state }: { state: CallState }) {
   const dictationModel =
     useLocalWhisper && localTranscriptionProvider === "whisper" ? whisperModel : null;
 
+  const apps = useCallApps();
+  const [pickedPid, setPickedPid] = useState<number | null>(null);
+  const app = apps?.find(({ pid }) => pid === pickedPid) ?? apps?.find(({ likely }) => likely);
+
   const loadPlan = useCallback(async () => {
-    setPlan((await window.electronAPI?.callPlan?.({ language, dictationModel })) ?? null);
-  }, [language, dictationModel]);
+    const options = { language, spokenLanguages: spoken, dictationModel };
+    setPlan((await window.electronAPI?.callPlan?.(options)) ?? null);
+  }, [language, spoken, dictationModel]);
 
   useEffect(() => {
     void loadPlan();
   }, [loadPlan]);
 
-  const start = useCallback(async () => {
-    setError(null);
-    const result = await window.electronAPI?.callStart?.({ language, dictationModel });
-    if (result && !result.ok) setError(result.code);
-  }, [language, dictationModel]);
+  const start = useCallback(
+    async (pid: number) => {
+      setError(null);
+      const result = await window.electronAPI?.callStart?.({
+        app: pid,
+        language,
+        spokenLanguages: spoken,
+        dictationModel,
+      });
+      if (result && !result.ok) setError(result.code);
+    },
+    [language, spoken, dictationModel]
+  );
 
   // The notification was clicked. Its answer is used up here, once.
   useEffect(() => {
     if (!startRequested || !plan) return;
-    void window.electronAPI?.callTakeStartRequest?.().then((requested) => {
-      if (requested && plan.ready) void start();
+    void window.electronAPI?.callTakeStartRequest?.().then((pid) => {
+      if (pid && plan.ready) void start(pid);
     });
   }, [startRequested, plan, start]);
 
@@ -83,24 +92,48 @@ export function StartCall({ state }: { state: CallState }) {
     <section className="rounded-xl border border-border-subtle bg-surface-1/40">
       <div className="space-y-5 p-6">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Write down a {app} call</h2>
+          <h2 className="text-lg font-semibold text-foreground">Write down a call</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your microphone and the sound from {app} become two separate sides of one text. It
+            Your microphone and the sound from the app become two separate sides of one text. It
             happens on this PC, and nothing is sent anywhere.
           </p>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-64 space-y-1.5">
+            <p id="call-app" className="text-sm font-medium text-foreground">
+              App the call is in
+            </p>
+            <Select
+              value={app ? String(app.pid) : ""}
+              onValueChange={(pid) => setPickedPid(Number(pid))}
+              disabled={!apps?.length}
+            >
+              <SelectTrigger aria-labelledby="call-app">
+                <SelectValue placeholder={apps?.length ? "Choose an app" : "No app uses sound"} />
+              </SelectTrigger>
+              <SelectContent>
+                {apps?.map(({ pid, label }) => (
+                  <SelectItem key={pid} value={String(pid)}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="w-64 space-y-1.5">
             <p className="text-sm font-medium text-foreground">Language spoken in the call</p>
             <LanguageSelector
               value={language}
               onChange={changeLanguage}
-              priorityCodes={spoken}
-              allowAuto={false}
+              priorityCodes={["auto", ...spoken]}
             />
           </div>
-          <Button size="lg" disabled={!plan?.ready || starting} onClick={() => void start()}>
+          <Button
+            size="lg"
+            disabled={!plan?.ready || !app || starting}
+            onClick={() => app && void start(app.pid)}
+          >
             <Phone size={16} />
             {starting ? "Starting…" : "Start"}
           </Button>
@@ -109,14 +142,18 @@ export function StartCall({ state }: { state: CallState }) {
         {plan && !plan.ready && (
           <ModelNeeded
             plan={plan}
-            language={getLanguageLabel(language)}
+            language={language === "auto" ? null : getLanguageLabel(language)}
             onReady={() => void loadPlan()}
           />
         )}
-        {plan?.ready && <p className="text-xs text-muted-foreground">{engineText(plan)}</p>}
+        <div className="space-y-1 text-xs text-muted-foreground">
+          {apps && <p>{appText(app, apps)}</p>}
+          {plan?.ready && language === "auto" && <p>{autoLanguageText(spoken)}</p>}
+          {plan?.ready && <p>{engineText(plan)}</p>}
+        </div>
         {error && (
           <p role="alert" className="text-sm text-destructive">
-            {startErrorText(error, app)}
+            {ERROR_TEXT[error]}
           </p>
         )}
 
@@ -128,8 +165,8 @@ export function StartCall({ state }: { state: CallState }) {
           </li>
           <li className="flex gap-2.5">
             <Mic size={16} aria-hidden className="mt-0.5 shrink-0 text-muted-foreground" />
-            What you say is written down while you are muted in {app} too. Only your dictations are
-            left out.
+            What you say is written down while you are muted in the call too. Only your dictations
+            are left out.
           </li>
           <li className="flex gap-2.5">
             <Users size={16} aria-hidden className="mt-0.5 shrink-0 text-muted-foreground" />
@@ -140,18 +177,27 @@ export function StartCall({ state }: { state: CallState }) {
 
       <div className="border-t border-border-subtle px-6 py-4">
         <SettingsRow
-          label={`Ask when a ${app} call starts`}
-          description={`Shows a notification when ${app} starts using your microphone.`}
+          label="Ask when a call starts"
+          description="Shows a notification when Discord, Teams, Zoom or Slack starts using your microphone. For a meeting in the browser, press Start yourself."
         >
-          <Toggle
-            aria-label={`Ask when a ${app} call starts`}
-            checked={offers}
-            onChange={setOffers}
-          />
+          <Toggle checked={offers} onChange={setOffers} />
         </SettingsRow>
       </div>
     </section>
   );
+}
+
+function appText(app: CallApp | undefined, apps: CallApp[]): string {
+  if (!apps.length) return "Join the call first. The app shows up here once it uses sound.";
+  if (!app) return "Choose the app you hear the others in.";
+  if (app.browser) {
+    return `Writes down the sound of every tab in ${app.label}, so stop other videos and music in it.`;
+  }
+  // See windows-app-audio.cs: Teams marks its sound as a call.
+  if (app.id?.startsWith("teams")) {
+    return `Windows may not hand over the sound of ${app.label} alone. Then everything on the same headset or speaker is written down, so stop music and videos.`;
+  }
+  return `Writes down the sound from ${app.label}.`;
 }
 
 function engineText(plan: CallPlan): string {

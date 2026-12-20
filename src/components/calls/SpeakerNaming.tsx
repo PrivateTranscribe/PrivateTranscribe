@@ -3,6 +3,7 @@ import { Download, Loader2, Users } from "lucide-react";
 import type { CallLine, CallNamingResult, CallState, SavedCall } from "../../types/electron";
 import { useSpeakerModels } from "../../hooks/useSpeakerModels";
 import { formatMinutes, namingEstimateMs, speakerColor } from "../../utils/callTranscripts";
+import { readSpokenLanguages } from "../../utils/spokenLanguages";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Progress } from "../ui/progress";
@@ -45,6 +46,7 @@ export function SpeakerNaming({
     setError(null);
     const result = await window.electronAPI?.callNameSpeakers?.(call.id, {
       count: count === NOT_SURE ? undefined : Number(count),
+      spokenLanguages: readSpokenLanguages(),
     });
     if (result && !result.ok) setError(result.code);
   };

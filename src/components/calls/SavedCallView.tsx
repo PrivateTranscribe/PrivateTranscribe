@@ -12,6 +12,7 @@ import {
   formatMinutes,
 } from "../../utils/callTranscripts";
 import { getLanguageLabel } from "../../utils/languages";
+import { readSpokenLanguages } from "../../utils/spokenLanguages";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/dialog";
 import { InfoBox } from "../ui/InfoBox";
@@ -100,7 +101,9 @@ export function SavedCallView({
 
   const finish = async () => {
     setFinishError(null);
-    const result = await window.electronAPI?.callFinishText?.(id);
+    const result = await window.electronAPI?.callFinishText?.(id, {
+      spokenLanguages: readSpokenLanguages(),
+    });
     if (result && !result.ok) {
       setFinishError(
         result.code === "busy"
@@ -226,9 +229,11 @@ function summary(call: SavedCall): string {
   return [
     callTime(call.startedAt),
     formatMinutes(call.durationMs),
-    getLanguageLabel(call.language),
+    call.language !== "auto" && getLanguageLabel(call.language),
     callModel(call).name,
-  ].join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function soundDay(at: number): string {
