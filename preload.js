@@ -513,6 +513,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // CUDA binary download
   getCudaBinaryStatus: () => ipcRenderer.invoke("get-cuda-binary-status"),
+  getLatestCudaVersion: () => ipcRenderer.invoke("get-latest-cuda-version"),
   downloadCudaBinary: () => ipcRenderer.invoke("download-cuda-binary"),
   cancelCudaBinaryDownload: () => ipcRenderer.invoke("cancel-cuda-binary-download"),
   onCudaBinaryDownloadProgress: registerListener("cuda-binary-download-progress"),

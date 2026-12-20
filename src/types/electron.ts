@@ -1341,8 +1341,6 @@ declare global {
         version: string | null;
         upToDate: boolean;
         expectedVersion: string;
-        /** Newest engine on the update CDN; null when offline/unknown. Installs stay pinned to expectedVersion. */
-        latestAvailableVersion?: string | null;
         forceCpu: boolean;
         engineStatus?: {
           desiredMode?: "cpu" | "gpu";
@@ -1361,6 +1359,11 @@ declare global {
         } | null;
         cudaAutoUpdateFailed?: boolean;
       }>;
+      /**
+       * Newest engine on the update CDN; null when offline/unknown. Installs stay
+       * pinned to expectedVersion. Goes online, so only the GPU engine card asks.
+       */
+      getLatestCudaVersion?: () => Promise<string | null>;
       downloadCudaBinary?: () => Promise<{ success: boolean; error?: string }>;
       cancelCudaBinaryDownload?: () => Promise<{ success: boolean }>;
       setWhisperForceCpu?: (value: boolean) => Promise<{ success: boolean; error?: string }>;

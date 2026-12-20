@@ -41,11 +41,9 @@ const MAX_GAP_MS = 250;
 const CONTROL_URL = "https://example.com/";
 /**
  * Startup settles before the dictation, as it does for anyone who opens the
- * app and then speaks. At startup the Dashboard asks our update server for the
- * GPU engine's newest version number (at most once an hour), and that
- * connection stays open for a few seconds. It is reported in the session
- * window, which covers launch to quit; the dictation window is the dictation
- * itself.
+ * app and then speaks. Anything the app connects to while it starts is reported
+ * in the session window, which covers launch to quit; the dictation window is
+ * the dictation itself.
  */
 const SETTLE_MS = 15_000;
 

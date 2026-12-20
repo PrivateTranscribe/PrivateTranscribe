@@ -328,7 +328,6 @@ type CudaBinaryStatus = {
   version?: string | null;
   upToDate?: boolean;
   expectedVersion?: string;
-  latestAvailableVersion?: string | null;
   /** Set when a download is running right now, including one this window never started. */
   activeDownload?: {
     phase?: string;
@@ -365,6 +364,15 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const [downloadBytes, setDownloadBytes] = useState<{ downloaded?: number; total?: number }>({});
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadPhase, setDownloadPhase] = useState<string>("downloading");
+  const [latestPublished, setLatestPublished] = useState<string | null>(null);
+
+  // The only place that shows the newest published engine, so the only one that
+  // asks the update server for it. Kept apart from the status, which must not
+  // wait for the network.
+  const refreshLatestPublished = useCallback(async () => {
+    const latest = await window.electronAPI?.getLatestCudaVersion?.().catch(() => null);
+    setLatestPublished(latest || null);
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -390,7 +398,8 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => {
     refreshStatus();
-  }, [refreshStatus]);
+    refreshLatestPublished();
+  }, [refreshStatus, refreshLatestPublished]);
 
   // The same hardware check the Dashboard's GPU card reads. The detector caches
   // its answer, so a visit reads it once; "Refresh status" clears the cache and
@@ -433,9 +442,12 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   }, [detectHardware]);
 
   useEffect(() => {
-    const interval = setInterval(refreshStatus, 30000);
+    const interval = setInterval(() => {
+      refreshStatus();
+      refreshLatestPublished();
+    }, 30000);
     return () => clearInterval(interval);
-  }, [refreshStatus]);
+  }, [refreshStatus, refreshLatestPublished]);
 
   useEffect(() => {
     const cleanup = window.electronAPI?.onCudaBinaryDownloadProgress?.((_event, data) => {
@@ -499,7 +511,6 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
   const expectedVersion = cudaStatus?.expectedVersion || "latest";
   // A newer engine can exist on the update server than this app build is
   // pinned to; it only installs together with the next app update.
-  const latestPublished = cudaStatus?.latestAvailableVersion || null;
   const newerEnginePublished =
     isUpToDate && isNewerVersion(latestPublished, cudaStatus?.expectedVersion);
   const engine = cudaStatus?.engineStatus?.effectiveEngine;
@@ -692,6 +703,7 @@ function CudaEngineUpdateCard({ compact = false }: { compact?: boolean }) {
             <Button
               onClick={() => {
                 refreshStatus();
+                refreshLatestPublished();
                 detectHardware(true);
               }}
               variant="ghost"
