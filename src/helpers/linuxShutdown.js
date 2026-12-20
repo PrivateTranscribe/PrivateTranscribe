@@ -125,43 +125,52 @@ async function quitWhenGnomeAsks({
     bus.connection.on("error", (error) => {
       logger?.debug("The session's D-Bus connection failed", { error: error?.message });
     });
-    const call = (message) =>
+    const call = (message, onReply = () => {}) =>
       new Promise((resolve, reject) => {
-        bus.invoke({ destination: SESSION_MANAGER, ...message }, (error, value) =>
-          error ? reject(new Error(String(error.message ?? error))) : resolve(value)
-        );
+        bus.invoke({ destination: SESSION_MANAGER, ...message }, (error, value) => {
+          if (error) return reject(new Error(String(error.message ?? error)));
+          onReply(value);
+          resolve();
+        });
       });
+    const listen = (client) => {
+      const on = (signal, listener) =>
+        bus.signals.on(bus.mangle(client, SESSION_CLIENT, signal), listener);
+      const agree = () =>
+        call({
+          path: client,
+          interface: SESSION_CLIENT,
+          member: "EndSessionResponse",
+          signature: "bs",
+          body: [true, ""],
+        }).catch((error) => logger?.debug("GNOME took no answer", { error: error.message }));
+
+      on("QueryEndSession", agree);
+      on("EndSession", () => {
+        logger?.debug("Quit: GNOME ends the session");
+        // The end of the app is the answer GNOME waits for.
+        setTimeout(agree, ANSWER_MS).unref?.();
+        quit();
+      });
+    };
     await new Promise((resolve, reject) => {
       bus.addMatch(
         `type='signal',sender='${SESSION_MANAGER}',interface='${SESSION_CLIENT}'`,
         (e) => (e ? reject(new Error(String(e.message ?? e))) : resolve())
       );
     });
-    const client = await call({
-      path: SESSION_MANAGER_PATH,
-      interface: SESSION_MANAGER,
-      member: "RegisterClient",
-      signature: "ss",
-      body: ["privatetranscribe", ""],
-    });
-    const on = (signal, listener) =>
-      bus.signals.on(bus.mangle(client, SESSION_CLIENT, signal), listener);
-    const agree = () =>
-      call({
-        path: client,
-        interface: SESSION_CLIENT,
-        member: "EndSessionResponse",
-        signature: "bs",
-        body: [true, ""],
-      }).catch((error) => logger?.debug("GNOME took no answer", { error: error.message }));
-
-    on("QueryEndSession", agree);
-    on("EndSession", () => {
-      logger?.debug("Quit: GNOME ends the session");
-      // The end of the app is the answer GNOME waits for.
-      setTimeout(agree, ANSWER_MS).unref?.();
-      quit();
-    });
+    // Listening starts in the reply itself. A signal right behind it would be
+    // gone by the time something that waits for the reply runs.
+    await call(
+      {
+        path: SESSION_MANAGER_PATH,
+        interface: SESSION_MANAGER,
+        member: "RegisterClient",
+        signature: "ss",
+        body: ["privatetranscribe", ""],
+      },
+      listen
+    );
     logger?.debug("GNOME will tell the app when the session ends");
   } catch (error) {
     // Another desktop, or no desktop: quitAfterLogOut and endWithTheScreen are left.

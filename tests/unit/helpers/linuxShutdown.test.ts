@@ -62,7 +62,7 @@ describe("quitWhenGnomeAsks (#241)", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  function gnomeSetUp({ gnome = true, platform = "linux" } = {}) {
+  function gnomeSetUp({ gnome = true, platform = "linux", endsAtOnce = false } = {}) {
     const calls: { member: string; body: unknown[]; path: string }[] = [];
     const bus = {
       connection: new EventEmitter(),
@@ -76,13 +76,15 @@ describe("quitWhenGnomeAsks (#241)", () => {
         if (!gnome) return done(new Error("ServiceUnknown"));
         calls.push(message);
         done(null, "/client7");
+        // Two messages in one packet: nothing waiting runs between them.
+        if (endsAtOnce && message.member === "RegisterClient") ask("EndSession");
       },
     };
+    const ask = (signal: string) =>
+      bus.signals.emit(`/client7 org.gnome.SessionManager.ClientPrivate ${signal}`, [0]);
     const app = Object.assign(new EventEmitter(), { quit: vi.fn() });
     const loadDbus = vi.fn(() => ({ sessionBus: () => bus }));
     const ready = quitWhenGnomeAsks({ app, platform, loadDbus });
-    const ask = (signal: string) =>
-      bus.signals.emit(`/client7 org.gnome.SessionManager.ClientPrivate ${signal}`, [0]);
     const answers = () => calls.filter((call) => call.member === "EndSessionResponse");
     return { app, ready, ask, answers, calls, loadDbus };
   }
@@ -96,6 +98,12 @@ describe("quitWhenGnomeAsks (#241)", () => {
     ask("EndSession");
     expect(app.quit).toHaveBeenCalledTimes(1);
     expect(answers()).toHaveLength(1);
+  });
+
+  it("hears a session that ends right behind the sign-up", async () => {
+    const { app, ready } = gnomeSetUp({ endsAtOnce: true });
+    await ready;
+    expect(app.quit).toHaveBeenCalledTimes(1);
   });
 
   it("does not start a second quit when the shutdown was announced first", async () => {
