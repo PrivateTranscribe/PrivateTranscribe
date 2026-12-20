@@ -46,6 +46,8 @@ Voice triggers work only while **Experimental features** and **Beta features** a
 
 **Voice call mute (off by default).** While you dictate, the app holds the push-to-mute key you set for your voice app, and only when a known voice app is using the microphone. To know that, `windows-mic-watch.exe` runs whenever the app does and checks once a second which programs hold a microphone session. It reads process names, never window titles.
 
+**Call transcripts (beta, off by default).** Recording starts when you press Start on the Calls page or click the notification that offers it, and at no other time. `windows-app-audio.exe` asks Windows for the sound that Discord plays, and gets no other program's. A hidden window opens your microphone, also while you are muted in Discord. Both sides are saved as plain sound files in the app's data folder, and the text in its local database. Neither is encrypted. The speech engines for calls always run on your PC, also when your dictation uses a cloud service. Your own sound is deleted as soon as its text is written. The others' sound is deleted 24 hours after the call, or the next time the app runs after that. The text stays until you delete the call. While **Beta features** and **Ask when a Discord call starts** are on, `windows-mic-watch.exe` runs as described above, so the app can see that a call began.
+
 **Local servers.** The app starts these only when a feature needs them:
 
 - `whisper-server` (local Whisper) listens on 127.0.0.1, on a port from 8178 to 8199. It has no password option, so every route sits under a random path the app picks at each start, and any other address returns 404.

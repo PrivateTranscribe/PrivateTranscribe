@@ -35,10 +35,11 @@ There is no `typecheck` script.
 Playwright drives the real Electron app (`playwright.config.ts`, specs and fixture in `tests/e2e/`).
 
 - `tests/e2e/global-setup.ts` rebuilds `src/dist` when it is older than `src/`; specs load that built bundle, so no Vite server runs. `PT_E2E_SKIP_BUILD=1` reuses the current build.
-- `tests/e2e/fixtures/electron-app.ts` gives each test a throwaway `--user-data-dir`, blanks every `*_API_KEY` so a run never reaches a paid provider, pre-denies analytics, and sets `PRIVATETRANSCRIBE_DIAG_DISABLE_*` flags for the global shortcut, key listener, tray, audio ducking, analytics and the first-run start-at-login default, so no run writes the HKCU Run key or counts as an install. A script that starts an official build outside the fixture sets `PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS=1` itself.
+- `tests/e2e/fixtures/electron-app.ts` gives each test a throwaway `--user-data-dir`, blanks every `*_API_KEY` so a run never reaches a paid provider, pre-denies analytics, and sets `PRIVATETRANSCRIBE_DIAG_DISABLE_*` flags for the global shortcut, key listener, tray, audio ducking, call offers, analytics and the first-run start-at-login default, so no run writes the HKCU Run key or counts as an install. A script that starts an official build outside the fixture sets `PRIVATETRANSCRIBE_DIAG_DISABLE_ANALYTICS=1` itself.
 - Windows open at opacity 0, click-through and inactive, so a run never steals focus; an app-launch spec asserts this. Some specs still use the clipboard and send keys.
 - A spec overrides `completeOnboarding` (default `true`) or `appEnv` with `test.use({ ... })`.
 - To drive a fix in the running app, use `tests/e2e/fixtures/app-drive.ts` (records pastes, catches a manager's live instance, taps the main log) and `local-stub-server.ts` (a stand-in engine or custom endpoint). Put the fault where a user meets it, then see the spec go red with the fix reversed: `git diff <fix>^ <fix> -- src preload.js | git apply -R`.
+- A call spec records the stand-in voice app from `tests/e2e/fixtures/fake-call-app.ts` by process id. The real Discord may be in a private call on this PC.
 - Specs that run a real engine need `resources/bin`, which git ignores: `npm run download:whisper-cpp` and `npm run download:llama-server` fill it.
 - Before a release, `PT_E2E_EXECUTABLE=<out>\win-unpacked\PrivateTranscribe.exe` runs the specs against a packaged build, which catches what only the installer ships: asar paths, unpacked native modules, bundled DLLs. Build one with `npm run pack -- --config.directories.output=<out>`, so a copy Kristian runs from `dist\win-unpacked` stays untouched.
 
@@ -68,6 +69,7 @@ Playwright drives the real Electron app (`playwright.config.ts`, specs and fixtu
 | Paste                               | `src/helpers/clipboard.js`                                                                                                                                                                                                               |
 | Hotkeys                             | `src/helpers/hotkeyManager.js`; Windows push-to-talk `src/helpers/windowsKeyManager.js` + `resources/windows-key-listener.c`                                                                                                             |
 | Read Aloud in-place highlight       | `src/helpers/readAloudHighlight.js`, `resources/readaloud-highlight-worker.ps1`                                                                                                                                                          |
+| Call transcripts (beta)             | `src/helpers/callManager.js` (entry), `callSession.js` (one call), `callEngine.js` (engine per language); sound from `appAudioCapture.js` + `resources/windows-app-audio.cs` and the hidden `src/call-mic.html`                          |
 | Database                            | `src/helpers/database.js`                                                                                                                                                                                                                |
 | Auto-updater                        | `src/updater.js`, `src/hooks/useUpdater.ts`                                                                                                                                                                                              |
 | Logging                             | `src/helpers/debugLogger.js`, `src/utils/logger.ts`                                                                                                                                                                                      |
@@ -84,6 +86,7 @@ Each sidebar page is a component in `src/components/pages/`, routed by page id i
 | `transcribe`                      | `TranscribePage.tsx`                                                             |
 | `dictation`                       | `DictationPage.tsx`, which renders the `dictation` section of `SettingsPage.tsx` |
 | `history`                         | `HistoryPage.tsx`                                                                |
+| `calls`                           | `CallsPage.tsx`, parts in `src/components/calls/`                                |
 | `dictionary`, `correction-memory` | `DictionaryPage.tsx`; the second embeds `CorrectionMemoryPage.tsx`               |
 | `read-aloud`                      | `ReadAloudPage.tsx`                                                              |
 | `ai-enhancement`                  | `AIEnhancementPage.tsx`                                                          |
@@ -104,6 +107,7 @@ Each sidebar page is a component in `src/components/pages/`, routed by page id i
 
 - **API keys:** `src/helpers/environment.js` encrypts them with Electron `safeStorage` into `keys.enc` in `userData`. The `.env` in `userData` holds non-secret settings only; on load the app moves any clear-text key it finds there into `keys.enc`.
 - **Renderer settings:** localStorage, through `useSettings.ts`.
+- **Calls:** text in the `calls` and `call_segments` tables of the history database, sound in `calls/<id>/` (`calls-dev/` in development) in `userData`, deleted 24 hours after the call.
 - **History and stats:** `transcriptions.db` (`transcriptions-dev.db` in development) in `userData`; the tables are created in `src/helpers/database.js`.
 - **Models:** `~/.cache/PrivateTranscribe/whisper-models/` and `~/.cache/PrivateTranscribe/parakeet-models/`; `modelDirUtils.js` migrates the old `~/.cache/Privoca/` on first run.
 - **Debug logs:** start with `--log-level=debug` or set `PT_LOG_LEVEL=debug`.
