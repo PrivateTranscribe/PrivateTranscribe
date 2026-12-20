@@ -115,7 +115,14 @@ test.describe("when GNOME ends the session", () => {
   const APP = "privatetranscribe";
   const CLIENT = `/org/gnome/SessionManager/${APP}`;
   const CLIENT_INTERFACE = "org.gnome.SessionManager.ClientPrivate";
-  let gnome: { signedUp: string[]; answers: unknown[][]; send: (signal: string) => void };
+  type Gnome = {
+    signedUp: string[];
+    answers: unknown[][];
+    /** Ends the session for the app that signed up as number `nth`. */
+    send: (signal: string, nth?: number) => void;
+    onSignUp?: (nth: number) => void;
+  };
+  let gnome: Gnome;
   test.use({
     tracing: false,
     appEnv: async ({}, use) => {
@@ -131,14 +138,18 @@ test.describe("when GNOME ends the session", () => {
       gnome = {
         signedUp: [],
         answers: [],
-        send: (signal) => bus.sendSignal(CLIENT, CLIENT_INTERFACE, signal, "u", [0]),
+        send: (signal, nth = 1) =>
+          bus.sendSignal(`${CLIENT}${nth}`, CLIENT_INTERFACE, signal, "u", [0]),
       };
       bus.exportInterface(
         {
           // Services the app needs sign up here too.
           RegisterClient: (id: string) => {
             gnome.signedUp.push(id);
-            return id === APP ? CLIENT : "/org/gnome/SessionManager/Other";
+            if (id !== APP) return "/org/gnome/SessionManager/Other";
+            const nth = gnome.signedUp.filter((name) => name === APP).length;
+            gnome.onSignUp?.(nth);
+            return `${CLIENT}${nth}`;
           },
         },
         "/org/gnome/SessionManager",
@@ -149,7 +160,7 @@ test.describe("when GNOME ends the session", () => {
           EndSessionResponse: (ok: boolean, reason: string) =>
             void gnome.answers.push([ok, reason]),
         },
-        CLIENT,
+        `${CLIENT}1`,
         { name: CLIENT_INTERFACE, methods: { EndSessionResponse: ["bs", ""] } }
       );
       await use({ DBUS_SESSION_BUS_ADDRESS: busAddress });
@@ -169,6 +180,35 @@ test.describe("when GNOME ends the session", () => {
     gnome.send("EndSession");
     expect(await exited).toEqual({ code: 0, signal: null });
   });
+
+  // The quit closed the windows there were, and the start then made one more.
+  for (const afterMs of [0, 110, 300]) {
+    test(`an app that is still starting quits too, ${afterMs} ms after it signed up`, async ({
+      electronApp,
+    }, testInfo) => {
+      await expect.poll(() => gnome.signedUp).toContain(APP);
+      gnome.onSignUp = (nth) => void setTimeout(() => gnome.send("EndSession", nth), afterMs);
+      // A second copy, which the running one starts: the fixture waits for its own
+      // to be ready.
+      const exit = await electronApp.evaluate(
+        (_electron, dir) =>
+          new Promise((resolve) => {
+            const args = process.argv.slice(1).filter((arg) => !arg.startsWith("--user-data-dir"));
+            const { spawn } = process.getBuiltinModule("child_process");
+            const copy = spawn(process.execPath, [...args, `--user-data-dir=${dir}`], {
+              stdio: "ignore",
+            });
+            const tooLong = setTimeout(() => copy.kill("SIGKILL"), 15_000);
+            copy.once("exit", (code, signal) => {
+              clearTimeout(tooLong);
+              resolve({ code, signal });
+            });
+          }),
+        testInfo.outputPath("starting")
+      );
+      expect(exit).toEqual({ code: 0, signal: null });
+    });
+  }
 });
 
 /**

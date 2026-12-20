@@ -7,6 +7,7 @@ const {
   quitWhenGnomeAsks,
   quitAfterLogOut,
   endWithTheScreen,
+  finishQuit,
 } = require("../../../src/helpers/linuxShutdown");
 
 function setUp(platform: string) {
@@ -109,7 +110,7 @@ describe("quitWhenGnomeAsks (#241)", () => {
     const { ready, ask, answers } = gnomeSetUp();
     await ready;
     ask("EndSession");
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(5000);
     expect(answers()).toHaveLength(1);
   });
 
@@ -276,5 +277,28 @@ describe("endWithTheScreen (#241)", () => {
     for (const platform of ["win32", "darwin"]) {
       expect(screenSetUp({ platform }).app.eventNames()).toEqual([]);
     }
+  });
+});
+
+describe("finishQuit (#241)", () => {
+  const ended = (options: { sessionHasEnded: boolean; startupDone: boolean; platform: string }) => {
+    const app = { quit: vi.fn(), exit: vi.fn() };
+    finishQuit({ app, ...options });
+    return app.exit.mock.calls.length ? "exit" : app.quit.mock.calls.length && "quit";
+  };
+
+  it("closes the windows on a normal quit", () => {
+    const normal = { sessionHasEnded: false, startupDone: true };
+    expect(ended({ ...normal, platform: "linux" })).toBe("quit");
+    expect(ended({ ...normal, platform: "win32" })).toBe("quit");
+  });
+
+  it("waits for no window on Linux after a log-out or while the app starts", () => {
+    expect(ended({ sessionHasEnded: true, startupDone: true, platform: "linux" })).toBe("exit");
+    expect(ended({ sessionHasEnded: false, startupDone: false, platform: "linux" })).toBe("exit");
+  });
+
+  it("changes nothing on Windows while the app starts", () => {
+    expect(ended({ sessionHasEnded: false, startupDone: false, platform: "win32" })).toBe("quit");
   });
 });

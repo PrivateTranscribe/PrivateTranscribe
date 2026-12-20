@@ -173,6 +173,7 @@ const {
   quitWhenGnomeAsks,
   quitAfterLogOut,
   endWithTheScreen,
+  finishQuit,
 } = require("./src/helpers/linuxShutdown");
 const { createApiKeySaveFlush } = require("./src/helpers/apiKeySaveFlush");
 
@@ -196,6 +197,7 @@ let benchmarkManager = null;
 let ipcHandlers = null;
 let flushApiKeySaves = null;
 let sessionHasEnded = () => false;
+let startupDone = false;
 let globeKeyAlertShown = false;
 let cudaAutoUpdateFailed = false;
 let cudaAutoUpdateError = null;
@@ -1167,7 +1169,10 @@ if (gotSingleInstanceLock) {
       });
     }
 
-    startApp().catch((error) => {
+    const started = () => {
+      startupDone = true;
+    };
+    startApp().then(started, (error) => {
       logMainError("Failed to start app:", error);
       if (isShuttingDown) {
         app.exit(0);
@@ -1239,9 +1244,8 @@ if (gotSingleInstanceLock) {
   app.on(
     "before-quit",
     createBeforeQuitHandler({
-      // quit() fires before-quit again, and the handler lets it through. After a
-      // log-out there is no page left to close, and quit() would wait for one.
-      quit: () => (sessionHasEnded() ? app.exit(0) : app.quit()),
+      // quit() fires before-quit again, and the handler lets it through.
+      quit: () => finishQuit({ app, sessionHasEnded: sessionHasEnded(), startupDone }),
       isInstalling: () => Boolean(updateManager && updateManager.isInstalling),
       logError: logMainError,
       logDebug: (...args) => debugLogger && debugLogger.debug(...args),

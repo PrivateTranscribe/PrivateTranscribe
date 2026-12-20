@@ -41,8 +41,12 @@ const GPU_LIMIT_OFF = "disable-gpu-process-crash-limit";
 const LOG_OUT_MS = 1000;
 /** Chromium forgets a lost graphics process after this time. */
 const FORGET_MS = 5 * 60 * 1000;
-/** What Chromium gets to write the settings when the screen is gone. */
-const SAVE_MS = 200;
+/**
+ * What Chromium gets to write the settings when the screen is gone. GNOME stops
+ * the session's D-Bus about 150 ms after the screen, and Chromium crashes on
+ * purpose when that goes.
+ */
+const SAVE_MS = 50;
 
 /**
  * On Linux, quit the app when the user logs out.
@@ -94,8 +98,11 @@ function quitAfterLogOut({ app, platform = process.platform, logger }) {
 const SESSION_MANAGER = "org.gnome.SessionManager";
 const SESSION_MANAGER_PATH = "/org/gnome/SessionManager";
 const SESSION_CLIENT = "org.gnome.SessionManager.ClientPrivate";
-/** GNOME waits 10 to 90 s for an answer. A quit that hangs must not hold the user up. */
-const ANSWER_MS = 8000;
+/**
+ * GNOME waits 10 to 90 s for an answer. A quit that hangs must not hold the user
+ * up, so it gets the 5 s it has when the PC shuts down.
+ */
+const ANSWER_MS = 5000;
 
 /**
  * On GNOME, sign the app up for the end of the session, so that a log-out, or a
@@ -198,7 +205,7 @@ function endWithTheScreen({
   app.on("will-quit", () => (quitNormally = true));
   app.on("quit", () => {
     if (quitNormally) return;
-    logger?.debug("Quit: the screen is gone, ending every helper");
+    logger?.debug("Quit: not a normal one, ending every helper");
     try {
       saveSettings();
       // Chromium writes them on a thread of its own, which the app would not
@@ -223,9 +230,23 @@ function endWithTheScreen({
   });
 }
 
+/**
+ * End the app, once the engines have stopped. `app.quit` closes the windows and
+ * waits for them, which on Linux can take for ever:
+ *
+ * - After a log-out there is no page left to close.
+ * - While the app still starts, the start makes one more window after the others
+ *   were closed. A log-out then waited until `ANSWER_MS` was over.
+ */
+function finishQuit({ app, sessionHasEnded, startupDone, platform = process.platform }) {
+  if (platform === "linux" && (sessionHasEnded || !startupDone)) app.exit(0);
+  else app.quit();
+}
+
 module.exports = {
   quitBeforeShutdown,
   quitWhenGnomeAsks,
   quitAfterLogOut,
   endWithTheScreen,
+  finishQuit,
 };
