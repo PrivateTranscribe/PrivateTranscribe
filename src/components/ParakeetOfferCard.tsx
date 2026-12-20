@@ -3,7 +3,11 @@ import { Gauge } from "lucide-react";
 import { Button } from "./ui/button";
 import { IconTile } from "./ui/IconTile";
 import { useParakeetSetup, PARAKEET_OFFER_DISMISSED_KEY } from "../hooks/useParakeetSetup";
-import { PARAKEET_DOWNLOAD_MB, recommendsParakeet } from "../utils/parakeetLanguages";
+import {
+  PARAKEET_DOWNLOAD_MB,
+  recommendsParakeet,
+  speedTestKeepsParakeet,
+} from "../utils/parakeetLanguages";
 import type { LocalTranscriptionProvider } from "../types/electron";
 
 interface ParakeetOfferCardProps {
@@ -50,6 +54,8 @@ export default function ParakeetOfferCard({
     useLocalWhisper &&
     localTranscriptionProvider === "whisper" &&
     !testedAndFailed &&
+    // The text depends on whether the model is on disk, so wait for that answer.
+    parakeet.modelDownloaded !== null &&
     recommendsParakeet(parakeet.fit, whisperModel);
   if (!visible) return null;
 
@@ -61,6 +67,14 @@ export default function ParakeetOfferCard({
     }
     setDismissed(true);
   };
+
+  // What a click on Try Parakeet does from here: a download only when the model
+  // is missing, and no new speed test when this PC has already passed it.
+  const nextStep = !parakeet.modelDownloaded
+    ? `It is a ${PARAKEET_DOWNLOAD_MB} MB download followed by a short speed test. If your PC is too slow for it, you stay on Whisper.`
+    : speedTestKeepsParakeet(parakeet.lastResult)
+      ? "The model is already on this PC and has passed its speed test, so you can switch right away."
+      : "The model is already on this PC, so only a short speed test runs. If your PC is too slow for it, you stay on Whisper.";
 
   return (
     <div
@@ -77,8 +91,7 @@ export default function ParakeetOfferCard({
             {parakeet.fit?.isCudaPc
               ? "Your graphics card only has room for a small Whisper model. Parakeet runs on the processor instead and makes fewer mistakes,"
               : "On a PC without an NVIDIA graphics card, Parakeet transcribes about twice as fast as Whisper Base with fewer mistakes,"}{" "}
-            and it covers the languages you speak. It is a {PARAKEET_DOWNLOAD_MB} MB download
-            followed by a short speed test. If your PC is too slow for it, you stay on Whisper.
+            and it covers the languages you speak. {nextStep}
           </p>
         </div>
         <div className="flex items-center gap-2">
