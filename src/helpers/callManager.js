@@ -334,6 +334,7 @@ class CallManager extends EventEmitter {
 
   /** Everything about a call except the one being recorded, also one still being written. */
   delete(id) {
+    if (!this._isSaved(id)) return false;
     if (this._session?.call.id === id) {
       if (this.isRecording()) return false;
       this._session.shutdown();
@@ -343,6 +344,10 @@ class CallManager extends EventEmitter {
     const removed = this._removeCall(id);
     this.emit("calls");
     return removed;
+  }
+
+  _isSaved(id) {
+    return Number.isSafeInteger(id) && Boolean(this.store.get(id));
   }
 
   _removeCall(id) {
@@ -420,9 +425,10 @@ class CallManager extends EventEmitter {
    */
   async nameSpeakers(id, { count } = {}) {
     if (this._naming) return { ok: false, code: "busy" };
+    if (!this._isSaved(id)) return { ok: false, code: "sound-deleted" };
     const call = this.store.get(id);
     const trackFile = path.join(this._dirOf(id), "them.pcm");
-    if (!call || !fs.existsSync(trackFile)) return { ok: false, code: "sound-deleted" };
+    if (!fs.existsSync(trackFile)) return { ok: false, code: "sound-deleted" };
     const lines = this.store.segments(id).filter(({ track }) => track === "them");
     if (!lines.length) return { ok: false, code: "no-speech" };
     const expected =
@@ -526,6 +532,7 @@ class CallManager extends EventEmitter {
 
   /** Deletes the sound of a saved call now instead of after 24 hours. */
   deleteSound(id) {
+    if (!this._isSaved(id)) return false;
     if (this._session?.call.id === id || this._naming?.callId === id) return false;
     if (this._finishing?.callId === id) this._stopFinishing();
     this._forgetSound(id);
@@ -570,7 +577,9 @@ class CallManager extends EventEmitter {
     removeQuietly(this._dirOf(id), this.logger);
   }
 
+  // A page sends the id and the folder is deleted, so it may only be a call's number.
   _dirOf(id) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new TypeError("Not a call id");
     return path.join(this.callsDir, String(id));
   }
 }

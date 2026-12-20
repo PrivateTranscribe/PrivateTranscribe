@@ -375,6 +375,19 @@ describe("deleting a call", () => {
     expect(manager.get(callId)).not.toBeNull();
   });
 
+  it("deletes nothing for anything but the number of a saved call", async () => {
+    const { manager } = setup();
+    const id = savedCall(manager, [{ startMs: 0, text: "Hej" }]);
+    for (const other of ["", ".", "..", `${id}/..`, String(id), -1, 0.5, null, undefined, {}]) {
+      expect(manager.delete(other)).toBe(false);
+      expect(manager.deleteSound(other)).toBe(false);
+      expect(await manager.nameSpeakers(other)).toEqual({ ok: false, code: "sound-deleted" });
+    }
+    expect(manager.delete(id + 1)).toBe(false);
+    expect(has(id, "them.pcm")).toBe(true);
+    expect(manager.list()).toHaveLength(1);
+  });
+
   it("also stops the writing of a call that is over", async () => {
     const { manager, engine, speech, app } = setup({ plan: { live: false } });
     let finish: (text: string) => void = () => {};
