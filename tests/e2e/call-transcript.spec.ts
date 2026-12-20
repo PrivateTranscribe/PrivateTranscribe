@@ -48,14 +48,14 @@ const shoot = (page: Page, name: string) =>
 
 const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { name });
 
-/** Beta on, an English call, and the recorder pointed at the stand-in app. */
+/** Experimental on, an English call, and the recorder pointed at the stand-in app. */
 async function openCalls(
   app: ElectronApplication,
   controlPanel: Page,
   say: Parameters<typeof startFakeCallApp>[0]
 ): Promise<void> {
   await controlPanel.evaluate(() => {
-    localStorage.setItem("betaFeaturesEnabled", "true");
+    localStorage.setItem("experimentalFeatures", "true");
     localStorage.setItem("callLanguage", "en");
   });
   await catchInstance(app, {

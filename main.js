@@ -343,7 +343,7 @@ async function initializeManagers() {
     hardwareDetector
   );
 
-  // Call transcripts (beta). Nothing listens until a call is started.
+  // Call transcripts (experimental). Nothing listens until a call is started.
   callManager = new CallManager({
     databaseManager,
     whisperManager,

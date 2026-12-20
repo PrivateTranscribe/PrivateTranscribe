@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, Phone, Search } from "lucide-react";
+import { Phone, Search } from "lucide-react";
 import type { CallListItem } from "../../types/electron";
 import { useCallState } from "../../hooks/useCallState";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
-import { isBetaFeature, useBetaFeaturesEnabled } from "../../utils/betaFeatures";
 import { callDay, callTime, formatMinutes } from "../../utils/callTranscripts";
 import { LiveCall } from "../calls/LiveCall";
 import { SavedCallView } from "../calls/SavedCallView";
 import { StartCall } from "../calls/StartCall";
 import { Badge } from "../ui/badge";
-import { BetaAccessLink } from "../ui/BetaAccessLink";
-import { BetaBadge } from "../ui/BetaBadge";
 import { InfoBox } from "../ui/InfoBox";
 import { Input } from "../ui/input";
 import { SectionLabel } from "../ui/SectionLabel";
@@ -18,41 +15,24 @@ import { highlightText } from "../ui/TranscriptionItem";
 
 /** Calls written down on this PC: the one that is running, and the saved ones. */
 export default function CallsPage() {
-  const [betaOn] = useBetaFeaturesEnabled();
-  const isUnlocked = betaOn || !isBetaFeature("calls");
-
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-8">
-      {isUnlocked ? (
-        <Calls />
-      ) : (
-        <>
-          <Header locked />
-          <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-6 text-center">
-            <Lock size={20} aria-hidden className="mx-auto text-primary" />
-            <p className="text-sm font-medium text-foreground">Calls are in beta</p>
-            <p className="text-sm text-muted-foreground">
-              We are still building it, so it can change between updates.
-            </p>
-            <BetaAccessLink className="text-sm" />
-          </div>
-        </>
-      )}
+      <Calls />
     </div>
   );
 }
 
-function Header({ locked = false }: { locked?: boolean }) {
+function Header() {
   return (
     <div>
       <div className="flex items-center gap-3">
         <h1 className="brand-heading text-3xl font-semibold tracking-tight text-foreground">
           Calls
         </h1>
-        <BetaBadge locked={locked} />
+        <Badge variant="outline">Experimental</Badge>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        Follow a Discord call as text, and search it afterwards.
+        Follow a call or a meeting as text, and search it afterwards.
       </p>
     </div>
   );
@@ -198,6 +178,7 @@ function CallRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2.5 text-sm font-medium text-foreground">
           {callDay(call.startedAt)}, {callTime(call.startedAt)}
+          <span className="font-normal text-muted-foreground">{call.app}</span>
           {call.status === "finishing" && <Badge variant="info">Writing</Badge>}
           {call.status === "interrupted" && <Badge variant="warning">Not finished</Badge>}
         </span>

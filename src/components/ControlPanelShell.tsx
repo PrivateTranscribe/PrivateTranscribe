@@ -15,7 +15,6 @@ import {
 import { LOCAL_STORAGE_CHANGE_EVENT, useLocalStorage } from "../hooks/useLocalStorage";
 import { useUpdater } from "../hooks/useUpdater";
 import { trackAnalyticsEvent } from "../utils/analytics";
-import { useBetaFeaturesEnabled } from "../utils/betaFeatures";
 import { OFFER_CALLS_KEY } from "../utils/callTranscripts";
 import { resolveExperimentalPage, useExperimentalFeatures } from "../utils/experimentalFeatures";
 
@@ -109,15 +108,14 @@ export default function ControlPanelShell() {
     });
   }, []);
 
-  // With Beta off, nothing about calls runs: no offers, and no recording.
-  const [betaFeaturesEnabled] = useBetaFeaturesEnabled();
+  // With experimental features off, nothing about calls runs: no offers, and no recording.
   const [offerCalls] = useLocalStorage(OFFER_CALLS_KEY, true);
   useEffect(() => {
-    void window.electronAPI?.callSetOffers?.(betaFeaturesEnabled && offerCalls);
-  }, [betaFeaturesEnabled, offerCalls]);
+    void window.electronAPI?.callSetOffers?.(experimentalFeaturesEnabled && offerCalls);
+  }, [experimentalFeaturesEnabled, offerCalls]);
   useEffect(() => {
-    if (!betaFeaturesEnabled) void window.electronAPI?.callStop?.();
-  }, [betaFeaturesEnabled]);
+    if (!experimentalFeaturesEnabled) void window.electronAPI?.callStop?.();
+  }, [experimentalFeaturesEnabled]);
 
   useEffect(() => {
     window.electronAPI?.analyticsNeedsConsent?.().then((needs: boolean) => {

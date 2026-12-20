@@ -48,19 +48,19 @@ describe("experimental features switch", () => {
 });
 
 describe("sidebar", () => {
-  it("hides Converse and the Action Engine while the switch is off, beta or not", () => {
+  it("hides Calls, Converse and the Action Engine while the switch is off, beta or not", () => {
     for (const betaOn of [false, true]) {
       const ids = pageIds(betaOn, false);
+      expect(ids).not.toContain("calls");
       expect(ids).not.toContain("converse");
       expect(ids).not.toContain("action-engine");
       expect(ids).toContain("ai-enhancement");
     }
   });
 
-  it("lists Calls on Windows, once beta features are on", () => {
-    expect(pageIds(true, false)).toContain("calls");
-    expect(pageIds(false, false)).not.toContain("calls");
-    expect(pageIds(true, false, false)).not.toContain("calls");
+  it("lists Calls only on Windows, without beta features", () => {
+    expect(pageIds(false, true)).toContain("calls");
+    expect(pageIds(true, true, false)).not.toContain("calls");
   });
 
   it("drops the group a hidden page leaves empty", () => {
@@ -80,7 +80,8 @@ describe("sidebar", () => {
 });
 
 describe("page routing", () => {
-  it("sends a stale Converse or Action Engine id to the dashboard while off", () => {
+  it("sends a stale Calls, Converse or Action Engine id to the dashboard while off", () => {
+    expect(resolveExperimentalPage("calls", false)).toBe("home");
     expect(resolveExperimentalPage("converse", false)).toBe("home");
     expect(resolveExperimentalPage("action-engine", false)).toBe("home");
   });

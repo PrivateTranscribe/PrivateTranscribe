@@ -9,7 +9,6 @@ const BETA_FEATURES = new Set([
   "smart-context",
   "action-engine",
   "ai-enhancement",
-  "calls",
 ]);
 
 // Module-level so useLocalStorage's listener effect does not re-subscribe on

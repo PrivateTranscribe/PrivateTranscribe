@@ -285,8 +285,6 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
       "correction memory",
       "smart context",
       "action engine",
-      "calls",
-      "discord",
     ],
   },
   {
@@ -294,7 +292,17 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     group: "Beta features",
     page: "settings",
     section: "beta",
-    keywords: ["experimental", "converse", "agent mode", "action engine", "voice commands"],
+    keywords: [
+      "experimental",
+      "calls",
+      "meeting",
+      "discord",
+      "teams",
+      "converse",
+      "agent mode",
+      "action engine",
+      "voice commands",
+    ],
   },
 
   // ── Settings › Permissions ────────────────────────────────────────────────

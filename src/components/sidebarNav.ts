@@ -27,9 +27,9 @@ export interface NavGroup {
 
 /**
  * Every feature the app has. Beta pages are listed only while beta features are
- * on, except AI Enhancement: its coding prompt shortcuts are not beta. Converse
- * and the Action Engine also wait for experimental features, and Calls only works
- * on Windows.
+ * on, except AI Enhancement: its coding prompt shortcuts are not beta. Calls,
+ * Converse and the Action Engine wait for experimental features, and Calls only
+ * works on Windows.
  */
 export const navGroups: NavGroup[] = [
   {

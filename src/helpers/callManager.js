@@ -294,7 +294,7 @@ class CallManager extends EventEmitter {
   async readOffersFrom(page) {
     if (!this.supported || !page) return;
     const wanted = await page.executeJavaScript(
-      `localStorage.getItem("betaFeaturesEnabled") === "true" && localStorage.getItem("offerCallTranscript") !== "false"`
+      `localStorage.getItem("experimentalFeatures") === "true" && localStorage.getItem("offerCallTranscript") !== "false"`
     );
     this.setOffers(wanted === true);
   }
