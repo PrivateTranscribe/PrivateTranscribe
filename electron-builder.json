@@ -248,6 +248,10 @@
     "afterRemove": "resources/linux/after-remove.sh",
     "appArmorProfile": "resources/linux/apparmor-profile.tpl",
     "fpm": [
+      "--depends",
+      "libasound2t64 | libasound2",
+      "--depends",
+      "libgomp1",
       "--deb-recommends",
       "xdotool",
       "--deb-recommends",

@@ -92,3 +92,23 @@ describe("files packed into app.asar", () => {
     );
   });
 });
+
+/**
+ * The app does not start without the sound library, and whisper-server and
+ * llama-server do not without libgomp. electron-builder asks for neither. A
+ * normal Ubuntu desktop has both, so only a slim one shows that they are missing.
+ */
+describe("libraries the .deb asks for", () => {
+  const { fpm, depends } = config.deb;
+  const asked = (fpm as string[]).filter((_, i) => fpm[i - 1] === "--depends");
+
+  test("the app's sound library and the engines' libgomp are installed with it", () => {
+    // Ubuntu 24.04 renamed libasound2. The new name comes first, since the old one
+    // is also offered by another package there.
+    expect(asked).toEqual(["libasound2t64 | libasound2", "libgomp1"]);
+  });
+
+  test("they are added to electron-builder's own list, not put in its place", () => {
+    expect(depends).toBeUndefined();
+  });
+});
