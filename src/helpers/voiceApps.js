@@ -18,6 +18,8 @@
 const VOICE_APPS = [
   { id: "discord", label: "Discord", process: "discord", pushToMute: true },
   { id: "teams", label: "Microsoft Teams", process: "ms-teams", pushToMute: false },
+  // Since late 2025 Teams runs its calls in this process of its own.
+  { id: "teams", label: "Microsoft Teams", process: "ms-teams_modulehost", pushToMute: false },
   { id: "teams-classic", label: "Microsoft Teams (classic)", process: "teams", pushToMute: false },
   { id: "zoom", label: "Zoom", process: "zoom", pushToMute: false },
   { id: "slack", label: "Slack", process: "slack", pushToMute: false },

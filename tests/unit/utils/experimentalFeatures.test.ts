@@ -21,8 +21,8 @@ beforeEach(() => {
   });
 });
 
-const pageIds = (betaOn: boolean, experimentalOn: boolean) =>
-  visibleNavGroups(navGroups, { betaOn, experimentalOn }).flatMap((group) =>
+const pageIds = (betaOn: boolean, experimentalOn: boolean, onWindows = true) =>
+  visibleNavGroups(navGroups, { betaOn, experimentalOn, onWindows }).flatMap((group) =>
     group.items.map((item) => item.id)
   );
 
@@ -48,19 +48,27 @@ describe("experimental features switch", () => {
 });
 
 describe("sidebar", () => {
-  it("hides Converse and the Action Engine while the switch is off, beta or not", () => {
+  it("hides Calls, Converse and the Action Engine while the switch is off, beta or not", () => {
     for (const betaOn of [false, true]) {
       const ids = pageIds(betaOn, false);
+      expect(ids).not.toContain("calls");
       expect(ids).not.toContain("converse");
       expect(ids).not.toContain("action-engine");
       expect(ids).toContain("ai-enhancement");
     }
   });
 
+  it("lists Calls only on Windows, without beta features", () => {
+    expect(pageIds(false, true)).toContain("calls");
+    expect(pageIds(true, true, false)).not.toContain("calls");
+  });
+
   it("drops the group a hidden page leaves empty", () => {
-    const labels = visibleNavGroups(navGroups, { betaOn: true, experimentalOn: false }).map(
-      (group) => group.label
-    );
+    const labels = visibleNavGroups(navGroups, {
+      betaOn: true,
+      experimentalOn: false,
+      onWindows: true,
+    }).map((group) => group.label);
     expect(labels).not.toContain("ADVANCED");
   });
 
@@ -72,7 +80,8 @@ describe("sidebar", () => {
 });
 
 describe("page routing", () => {
-  it("sends a stale Converse or Action Engine id to the dashboard while off", () => {
+  it("sends a stale Calls, Converse or Action Engine id to the dashboard while off", () => {
+    expect(resolveExperimentalPage("calls", false)).toBe("home");
     expect(resolveExperimentalPage("converse", false)).toBe("home");
     expect(resolveExperimentalPage("action-engine", false)).toBe("home");
   });

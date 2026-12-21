@@ -14,7 +14,7 @@ import { expect } from "./electron-app";
 
 export type PasteCall = { text: string };
 
-type DriveGlobals = {
+export type DriveGlobals = {
   __ptE2ePastes?: PasteCall[];
   __ptE2eRequire?: (relativePath: string) => any;
   __ptE2eLive?: Record<string, any>;
@@ -60,8 +60,9 @@ export function sendToOverlay(
 ): Promise<void> {
   return app.evaluate(
     ({ BrowserWindow }, payload) => {
+      // While a call is written down there is a third window, for its microphone.
       const win = BrowserWindow.getAllWindows().find(
-        (w) => !w.isDestroyed() && !w.webContents.getURL().includes("panel=true")
+        (w) => !w.isDestroyed() && !/panel=true|call-mic\.html/.test(w.webContents.getURL())
       );
       if (!win) throw new Error("no dictation overlay window");
       win.webContents.send(payload.channel, ...payload.args);
@@ -152,13 +153,13 @@ export async function installAppRequire(app: ElectronApplication): Promise<void>
  */
 export async function catchInstance(
   app: ElectronApplication,
-  options: { key: string; modulePath: string; method: string }
+  options: { key: string; modulePath: string; method: string; exportName?: string }
 ): Promise<void> {
   await installAppRequire(app);
-  await app.evaluate((_electron, { key, modulePath, method }) => {
+  await app.evaluate((_electron, { key, modulePath, method, exportName = "default" }) => {
     const g = globalThis as unknown as DriveGlobals;
     const exported = g.__ptE2eRequire!(modulePath);
-    const proto = (exported.default ?? exported).prototype;
+    const proto = (exported[exportName] ?? exported).prototype;
     const original = proto[method];
     if (typeof original !== "function") {
       throw new Error(`${modulePath} has no method ${method} to catch an instance on`);

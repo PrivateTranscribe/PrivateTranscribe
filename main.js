@@ -4,6 +4,7 @@ const {
   BrowserWindow,
   dialog,
   ipcMain,
+  Notification,
   powerMonitor,
   session,
 } = require("electron");
@@ -147,6 +148,8 @@ const SelectionCapture = require("./src/helpers/selectionCapture");
 const ReadAloudHighlight = require("./src/helpers/readAloudHighlight");
 const TrayManager = require("./src/helpers/tray");
 const IPCHandlers = require("./src/helpers/ipcHandlers");
+const { CallManager } = require("./src/helpers/callManager");
+const { CallMic } = require("./src/helpers/callMic");
 const UpdateManager = require("./src/updater");
 const GlobeKeyManager = require("./src/helpers/globeKeyManager");
 const WindowsKeyManager = require("./src/helpers/windowsKeyManager");
@@ -194,6 +197,7 @@ let globeKeyManager = null;
 let windowsKeyManager = null;
 let actionEngineManager = null;
 let benchmarkManager = null;
+let callManager = null;
 let ipcHandlers = null;
 let flushApiKeySaves = null;
 let sessionHasEnded = () => false;
@@ -325,6 +329,7 @@ async function initializeManagers() {
   trayManager = new TrayManager();
   updateManager = new UpdateManager();
   updateManager.setBeforeQuitAndInstall(async () => {
+    callManager?.shutdown();
     await Promise.allSettled([
       flushApiKeySaves ? flushApiKeySaves() : Promise.resolve(),
       whisperManager ? whisperManager.stopServer() : Promise.resolve(),
@@ -344,6 +349,30 @@ async function initializeManagers() {
     parakeetManager,
     hardwareDetector
   );
+
+  // Call transcripts (experimental). Nothing listens until a call is started.
+  callManager = new CallManager({
+    databaseManager,
+    whisperManager,
+    parakeetManager,
+    micWatcher,
+    // Development has its own history database, and sound without a call in the
+    // database is deleted, so it needs its own sound too.
+    callsDir: path.join(
+      app.getPath("userData"),
+      process.env.NODE_ENV === "development" ? "calls-dev" : "calls"
+    ),
+    createMic: () =>
+      new CallMic({
+        ipcMain,
+        createWindow: () => windowManager.createCallMicWindow(),
+        loadPage: (window, page) => windowManager.loadCallMicPage(window, page),
+      }),
+    notify: showCallOffer,
+    openCallsPage: () => windowManager.openControlPanel({ page: "calls" }),
+  });
+  callManager.init();
+  powerMonitor.on("suspend", () => callManager.stop("suspended"));
 
   // Set up Globe key error handler on macOS
   if (process.platform === "darwin") {
@@ -393,6 +422,7 @@ async function initializeManagers() {
     windowsKeyManager,
     actionEngineManager,
     benchmarkManager,
+    callManager,
     getCudaAutoUpdateState: () => ({
       failed: cudaAutoUpdateFailed,
       error: cudaAutoUpdateError,
@@ -402,6 +432,19 @@ async function initializeManagers() {
       cudaAutoUpdateError = null;
     },
   });
+}
+
+let callOffer = null;
+
+/** Windows drops a notification's click when nothing holds on to it. */
+function showCallOffer({ title, body, onClick }) {
+  // A test run must not react to a call the developer is in.
+  if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_CALL_OFFERS")) return;
+  if (!Notification.isSupported()) return;
+  callOffer?.close();
+  callOffer = new Notification({ title, body });
+  callOffer.on("click", onClick);
+  callOffer.show();
 }
 
 async function autoUpdateCudaBinaryIfNeeded() {
@@ -798,6 +841,9 @@ async function startApp() {
   micWatcher.startIfVoiceMuteOn(windowManager.getHotkeyHostWindow()?.webContents).catch((err) => {
     debugLogger.debug("mic watcher failed to start (non-fatal)", { error: err.message });
   });
+  callManager.readOffersFrom(windowManager.getHotkeyHostWindow()?.webContents).catch((err) => {
+    debugLogger.debug("could not read whether to offer call transcripts", { error: err.message });
+  });
 
   // If a user previously installed CUDA, keep it in sync silently after app updates.
   autoUpdateCudaBinaryIfNeeded().catch((error) => {
@@ -814,6 +860,7 @@ async function startApp() {
   // Set up tray
   trayManager.setWindows(windowManager.mainWindow, windowManager.controlPanelWindow);
   trayManager.setWindowManager(windowManager);
+  trayManager.setCallManager(callManager);
   trayManager.setCreateControlPanelCallback(() => windowManager.createControlPanelWindow());
   windowManager.setTrayAvailabilityCheck(() => trayManager.canHideToTray());
   if (isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_TRAY")) {
@@ -1262,6 +1309,7 @@ if (gotSingleInstanceLock) {
           () =>
             ipcHandlers && ipcHandlers.agentModeHotkey && ipcHandlers.agentModeHotkey.unregister(),
         ],
+        ["call transcript", () => callManager && callManager.shutdown()],
         ["selection capture", () => selectionCapture && selectionCapture.stop()],
         ["Read Aloud highlight", () => readAloudHighlight && readAloudHighlight.stop()],
         ["update manager", () => updateManager && updateManager.cleanup()],

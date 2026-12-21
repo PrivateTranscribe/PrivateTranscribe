@@ -550,9 +550,116 @@ export interface OverlayState {
   snoozeUntil: number | null;
 }
 
+/** Why a call stopped being written down. "stopped" is the user's own Stop. */
+export type CallEndReason =
+  | "stopped"
+  | "app-closed"
+  | "left-call"
+  | "nobody-spoke"
+  | "sound-lost"
+  | "detector-failed"
+  | "disk-full"
+  | "suspended"
+  | "app-quit";
+
+export interface SavedCall {
+  id: number;
+  app: string;
+  /** A language code, or "auto". */
+  language: string;
+  engine: "parakeet" | "whisper";
+  model: string;
+  status: "recording" | "finishing" | "interrupted" | "done";
+  /** Epoch ms. */
+  startedAt: number;
+  durationMs: number;
+  endReason: CallEndReason | null;
+  /** Names the user gave, by speaker number. */
+  speakerNames: Record<number, string>;
+  /** How many others were told apart; null until that has run. */
+  speakerCount: number | null;
+  /** Epoch ms the sound is deleted, or null when it is gone. */
+  soundUntil: number | null;
+}
+
+export interface CallListItem extends SavedCall {
+  excerpt: string | null;
+  /** How many lines match the search; absent without one. */
+  matches?: number;
+}
+
+export interface CallLine {
+  id: number;
+  callId: number;
+  track: "you" | "them";
+  startMs: number;
+  endMs: number;
+  text: string;
+  speaker: number | null;
+}
+
+export interface CallDetail {
+  call: SavedCall;
+  lines: CallLine[];
+  /** Lines that were heard but have no text yet. */
+  unfinished: number;
+}
+
+export interface CallState {
+  status: "idle" | "starting" | "recording" | "finishing";
+  call: SavedCall | null;
+  /** False when the text is written after the call. */
+  live: boolean;
+  waiting: number;
+  behindMs: number;
+  dictating: boolean;
+  micProblem: "blocked" | "missing" | "failed" | null;
+  appSilent: boolean;
+  /** Windows hands over only everything on the app's output device together. */
+  wholeOutput: boolean;
+  supported: boolean;
+  naming: { callId: number; startedAt: number } | null;
+  startRequested: boolean;
+}
+
+/** An app that uses sound now, so a call in it can be written down. */
+export interface CallApp {
+  pid: number;
+  /** The process names its sound comes under. */
+  processes: string[];
+  /** Set for the voice apps the app knows, such as "discord". */
+  id: string | null;
+  label: string;
+  browser: boolean;
+  /** Most likely where the call is. */
+  likely: boolean;
+}
+
+export interface CallPlan {
+  ready: boolean;
+  engine: "parakeet" | "whisper";
+  model: string;
+  live?: boolean;
+}
+
+export type CallStartResult =
+  | { ok: true; callId: number }
+  | {
+      ok: false;
+      code: "unsupported" | "busy" | "model-missing" | "app-not-running" | "capture-failed";
+    };
+
+export type CallNamingResult =
+  | { ok: true; speakerCount: number }
+  | {
+      ok: false;
+      code: "busy" | "sound-deleted" | "no-speech" | "model-missing" | "cancelled" | "failed";
+    };
+
 export type ControlPanelPage =
   | "home"
   | "history"
+  | "calls"
   | "transcribe"
   | "dictation"
   | "dictionary"
@@ -606,6 +713,7 @@ declare global {
       getOverlaySnapToTaskbar?: () => Promise<{ enabled: boolean }>;
       notifyDictationOverlayReady?: () => Promise<{ success: boolean }>;
       setOverlayRecording?: (active: boolean) => void;
+      setDictationState?: (state: { recording: boolean; processing: boolean }) => void;
       openControlPanel?: (destination?: ControlPanelDestination) => Promise<{ success: boolean }>;
       /** Shown and not minimised. The document's visibilityState cannot tell. */
       isControlPanelShown?: () => Promise<boolean>;
@@ -1142,6 +1250,45 @@ declare global {
         key: string;
         holdMs?: number;
       }) => Promise<{ ok: boolean; reason?: string }>;
+
+      // Call transcripts (experimental feature, Windows only)
+      callGetState?: () => Promise<CallState>;
+      callListApps?: () => Promise<CallApp[]>;
+      callPlan?: (options: {
+        language: string;
+        spokenLanguages: string[];
+        dictationModel: string | null;
+      }) => Promise<CallPlan>;
+      callStart?: (options: {
+        app: number;
+        language: string;
+        spokenLanguages: string[];
+        dictationModel: string | null;
+      }) => Promise<CallStartResult>;
+      callStop?: () => Promise<void>;
+      /** The pid of the app to start with, once per click on the offer. */
+      callTakeStartRequest?: () => Promise<number | null>;
+      callSetOffers?: (enabled: boolean) => Promise<void>;
+      callList?: (query?: string) => Promise<CallListItem[]>;
+      callGet?: (id: number) => Promise<CallDetail | null>;
+      callDelete?: (id: number) => Promise<boolean>;
+      callDeleteSound?: (id: number) => Promise<boolean>;
+      callFinishText?: (
+        id: number,
+        options: { spokenLanguages: string[] }
+      ) => Promise<{ ok: true } | { ok: false; code: "busy" | "model-missing" }>;
+      callNameSpeakers?: (
+        id: number,
+        options: { count?: number; spokenLanguages: string[] }
+      ) => Promise<CallNamingResult>;
+      callCancelNaming?: () => Promise<void>;
+      callRenameSpeaker?: (id: number, speaker: number, name: string) => Promise<SavedCall | null>;
+      onCallState?: (callback: (state: CallState) => void) => () => void;
+      onCallLevels?: (callback: (levels: { you: number; them: number }) => void) => () => void;
+      onCallLine?: (callback: (line: CallLine) => void) => () => void;
+      onCallsChanged?: (callback: () => void) => () => void;
+      sendCallMicChunk: (chunk: ArrayBuffer) => void;
+      reportCallMicProblem: (code: string) => void;
 
       // Globe key listener for hotkey capture (macOS only)
       onGlobeKeyPressed?: (callback: () => void) => () => void;

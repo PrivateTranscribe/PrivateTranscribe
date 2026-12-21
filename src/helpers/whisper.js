@@ -296,6 +296,29 @@ class WhisperManager {
     }
   }
 
+  /** Whether dictation and calls run on the graphics card here. */
+  usesGraphicsCard() {
+    return this.serverManager.usesGraphicsCard();
+  }
+
+  /** Loads a model for a call that is starting, unless the server already has it. */
+  async loadModelForCall(model) {
+    const server = this.serverManager;
+    if (server.ready && !server.stoppedDueToIdle && this.currentServerModel === model) return;
+    await server.start(this.getModelPath(model), { printRealtime: false, fileMode: false });
+    this.currentServerModel = model;
+  }
+
+  hasOtherModelLoaded(model) {
+    return this.serverManager.ready && this.currentServerModel !== model;
+  }
+
+  /** One phrase of a live call. See WhisperServerManager.transcribeCallPiece. */
+  async transcribeCallPiece(wavBuffer, { model, language, durationSeconds }) {
+    await this.loadModelForCall(model);
+    return this.serverManager.transcribeCallPiece(wavBuffer, { language, durationSeconds });
+  }
+
   async stopServer() {
     // Callers stop it to quit or install an update, so a start in progress
     // must not launch a server after this.

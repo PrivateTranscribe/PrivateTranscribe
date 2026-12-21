@@ -286,6 +286,37 @@ class DatabaseManager {
         )
       `);
 
+    // Call transcripts. CRUD is handled by CallStore. `text` is NULL from the
+    // moment a phrase is heard until the engine has written it. Times in
+    // call_segments are milliseconds since the call started, the others are
+    // milliseconds since 1970. `sound_until` is NULL once the sound is deleted.
+    this.db.exec(`
+        CREATE TABLE IF NOT EXISTS calls (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          app TEXT NOT NULL,
+          language TEXT NOT NULL,
+          engine TEXT NOT NULL,
+          model TEXT NOT NULL,
+          status TEXT NOT NULL,
+          started_at INTEGER NOT NULL,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          end_reason TEXT,
+          speaker_names TEXT NOT NULL DEFAULT '{}',
+          speaker_count INTEGER,
+          sound_until INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS call_segments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          call_id INTEGER NOT NULL,
+          track TEXT NOT NULL,
+          start_ms INTEGER NOT NULL,
+          end_ms INTEGER NOT NULL,
+          text TEXT,
+          speaker INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS call_segments_by_call ON call_segments (call_id, start_ms)
+      `);
+
     // Ensure stats row exists
     this.db.exec(`
         INSERT OR IGNORE INTO stats (id, total_words, total_transcriptions, total_seconds, average_wpm)

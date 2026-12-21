@@ -1,6 +1,7 @@
 const VALID_CONTROL_PANEL_PAGES = new Set([
   "home",
   "history",
+  "calls",
   "transcribe",
   "dictation",
   "dictionary",

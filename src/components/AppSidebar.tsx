@@ -3,6 +3,7 @@ import { MessageSquare, Settings, FlaskConical } from "lucide-react";
 import { useBetaFeaturesEnabled } from "../utils/betaFeatures";
 import { useExperimentalFeatures } from "../utils/experimentalFeatures";
 import { navGroups, visibleNavGroups } from "./sidebarNav";
+import { useCallState } from "../hooks/useCallState";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { formatHotkeyLabel } from "../utils/hotkeys";
 import FeedbackDialog from "./FeedbackDialog";
@@ -10,6 +11,7 @@ import FeedbackDialog from "./FeedbackDialog";
 export type PageId =
   | "home"
   | "history"
+  | "calls"
   | "transcribe"
   | "dictation"
   | "dictionary"
@@ -71,7 +73,9 @@ export default function AppSidebar({
   const visibleGroups = visibleNavGroups(navGroups, {
     betaOn: betaFeaturesEnabled,
     experimentalOn: experimentalFeaturesEnabled,
+    onWindows: window.electronAPI?.getPlatform?.() === "win32",
   });
+  const writingCall = useCallState()?.status === "recording";
 
   return (
     <div
@@ -158,6 +162,13 @@ export default function AppSidebar({
                     }}
                   />
                   <span style={{ flex: 1 }}>{item.label}</span>
+                  {item.id === "calls" && writingCall && (
+                    <span
+                      role="img"
+                      aria-label="Writing down a call"
+                      className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-destructive"
+                    />
+                  )}
                 </button>
               );
             })}

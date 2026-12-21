@@ -23,6 +23,7 @@ const MIC_WATCH_EXECUTABLE = "windows-mic-watch.exe";
 const DEFAULT_POLL_MS = 1000;
 const RESTART_DELAY_MS = 5000;
 const MAX_RESTARTS = 5;
+const VOICE_MUTE_OWNER = "voice-mute";
 
 /**
  * Candidate locations for the compiled helper, in priority order: the packaged
@@ -77,6 +78,8 @@ class MicWatcher extends EventEmitter {
     this.gaveUp = false;
     // Session lists the helper has printed since it last started.
     this.readings = 0;
+    // Who needs the helper. It stops when the last of them is done with it.
+    this._owners = new Set();
   }
 
   /**
@@ -108,24 +111,30 @@ class MicWatcher extends EventEmitter {
       debugLogger.debug("micWatcher: not started, muting a call while dictating is off");
       return false;
     }
+    this._owners.add(VOICE_MUTE_OWNER);
     this.ensureStarted();
     return true;
   }
 
   /**
-   * Follows the setting while the app runs: on starts the helper at once, and
+   * Follows a setting while the app runs: on starts the helper at once, and
    * a helper given up on gets a fresh try; off stops it, and nothing starts it
    * again until the setting is back on.
+   *
+   * Muting a call and writing one down both need the helper, so each turns it
+   * on and off under its own name and it runs while one of them wants it.
    */
-  setEnabled(enabled) {
+  setEnabled(enabled, owner = VOICE_MUTE_OWNER) {
     if (!this.isSupported) return;
     if (enabled) {
+      this._owners.add(owner);
       this.isStopping = false;
       this.gaveUp = false;
       this.restartCount = 0;
       this.ensureStarted();
     } else {
-      this.stop();
+      this._owners.delete(owner);
+      if (this._owners.size === 0) this.stop();
     }
   }
 

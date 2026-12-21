@@ -3568,7 +3568,7 @@ export default function SettingsPage({ activeSection = "general", onNavigate }: 
                 <SettingsPanelRow>
                   <SettingsRow
                     label="Experimental features"
-                    description="Converse, Agent Mode and the Action Engine. Less tested; may change or go away."
+                    description={`${platform === "win32" ? "Calls, " : ""}Converse, Agent Mode and the Action Engine. Less tested; may change or go away.`}
                   >
                     <Toggle
                       aria-label="Experimental features"

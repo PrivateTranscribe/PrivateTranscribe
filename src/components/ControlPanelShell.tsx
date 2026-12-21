@@ -12,13 +12,15 @@ import {
   describeRetiredModelMove,
   takeRetiredModelMoves,
 } from "../utils/retiredModelNotice";
-import { LOCAL_STORAGE_CHANGE_EVENT } from "../hooks/useLocalStorage";
+import { LOCAL_STORAGE_CHANGE_EVENT, useLocalStorage } from "../hooks/useLocalStorage";
 import { useUpdater } from "../hooks/useUpdater";
 import { trackAnalyticsEvent } from "../utils/analytics";
+import { OFFER_CALLS_KEY } from "../utils/callTranscripts";
 import { resolveExperimentalPage, useExperimentalFeatures } from "../utils/experimentalFeatures";
 
 import DashboardPage from "./pages/DashboardPage";
 import HistoryPage from "./pages/HistoryPage";
+import CallsPage from "./pages/CallsPage";
 import TranscribePage from "./pages/TranscribePage";
 import DictionaryPage from "./pages/DictionaryPage";
 import ReadAloudPage from "./pages/ReadAloudPage";
@@ -74,6 +76,7 @@ export default function ControlPanelShell() {
     const validPages: PageId[] = [
       "home",
       "history",
+      "calls",
       "transcribe",
       "dictation",
       "dictionary",
@@ -104,6 +107,15 @@ export default function ControlPanelShell() {
       }
     });
   }, []);
+
+  // With experimental features off, nothing about calls runs: no offers, and no recording.
+  const [offerCalls] = useLocalStorage(OFFER_CALLS_KEY, true);
+  useEffect(() => {
+    void window.electronAPI?.callSetOffers?.(experimentalFeaturesEnabled && offerCalls);
+  }, [experimentalFeaturesEnabled, offerCalls]);
+  useEffect(() => {
+    if (!experimentalFeaturesEnabled) void window.electronAPI?.callStop?.();
+  }, [experimentalFeaturesEnabled]);
 
   useEffect(() => {
     window.electronAPI?.analyticsNeedsConsent?.().then((needs: boolean) => {
@@ -352,6 +364,8 @@ export default function ControlPanelShell() {
         return <DashboardPage onNavigate={setActivePage} />;
       case "history":
         return <HistoryPage />;
+      case "calls":
+        return <CallsPage />;
       case "transcribe":
         return <TranscribePage onOpenModelSettings={() => setActivePage("dictation")} />;
       case "dictation":

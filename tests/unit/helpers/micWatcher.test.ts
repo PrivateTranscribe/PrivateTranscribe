@@ -77,6 +77,23 @@ describe("starting the mic-watch helper", () => {
     expect(start).toHaveBeenCalledTimes(2);
   });
 
+  it("runs while muting a call or writing one down still needs it", async () => {
+    const { w, start } = watcher();
+
+    await w.startIfVoiceMuteOn(page("true"));
+    w.setEnabled(true, "call");
+    w.setEnabled(false, "call");
+    expect(w.process).not.toBeNull();
+
+    w.setEnabled(true, "call");
+    w.setEnabled(false);
+    expect(w.process).not.toBeNull();
+
+    w.setEnabled(false, "call");
+    expect(w.process).toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it("gives a helper it had given up on a fresh try when the setting is turned on", () => {
     const { w, start } = watcher();
     w.gaveUp = true;

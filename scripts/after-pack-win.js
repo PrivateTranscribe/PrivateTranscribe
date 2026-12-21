@@ -105,6 +105,15 @@ module.exports = async function afterPack(context) {
     );
   }
 
+  // Its build script only warns without a C# compiler, and the Calls page would
+  // then blame the user's version of Windows.
+  if (!existsSync(path.join(binDir, "windows-app-audio.exe"))) {
+    throw new Error(
+      "[after-pack-win] resources/bin lacks windows-app-audio.exe, which call transcripts " +
+        "record with. Run npm run compile:appaudio and read its warning."
+    );
+  }
+
   const appInfo = context.packager.appInfo;
   const productFilename = appInfo.productFilename;
   const exePath = path.join(context.appOutDir, `${productFilename}.exe`);

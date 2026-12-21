@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   Clock,
+  Phone,
   Upload,
   Mic,
   BookOpen,
@@ -26,8 +27,9 @@ export interface NavGroup {
 
 /**
  * Every feature the app has. Beta pages are listed only while beta features are
- * on, except AI Enhancement: its coding prompt shortcuts are not beta. Converse
- * and the Action Engine also wait for experimental features.
+ * on, except AI Enhancement: its coding prompt shortcuts are not beta. Calls,
+ * Converse and the Action Engine wait for experimental features, and Calls only
+ * works on Windows.
  */
 export const navGroups: NavGroup[] = [
   {
@@ -35,6 +37,7 @@ export const navGroups: NavGroup[] = [
       { id: "home", label: "Home", icon: LayoutDashboard },
       { id: "history", label: "History", icon: Clock },
       { id: "transcribe", label: "Transcribe File", icon: Upload },
+      { id: "calls", label: "Calls", icon: Phone },
     ],
   },
   {
@@ -60,7 +63,11 @@ export const navGroups: NavGroup[] = [
 
 export function visibleNavGroups(
   groups: NavGroup[],
-  { betaOn, experimentalOn }: { betaOn: boolean; experimentalOn: boolean }
+  {
+    betaOn,
+    experimentalOn,
+    onWindows,
+  }: { betaOn: boolean; experimentalOn: boolean; onWindows: boolean }
 ): NavGroup[] {
   return groups
     .map((group) => ({
@@ -68,6 +75,7 @@ export function visibleNavGroups(
       items: group.items.filter(
         (item) =>
           (experimentalOn || !isExperimentalPage(item.id)) &&
+          (onWindows || item.id !== "calls") &&
           (item.id === "ai-enhancement" || betaOn || !isBetaFeature(item.id))
       ),
     }))

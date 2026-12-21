@@ -67,6 +67,7 @@ const SHIPPED_BIN = [
   "vcruntime140_1.dll",
   "whisper-server-win32-x64.exe",
   "whisper.dll",
+  "windows-app-audio.exe",
   "windows-fast-paste.exe",
   "windows-hold-key.exe",
   "windows-key-listener.exe",

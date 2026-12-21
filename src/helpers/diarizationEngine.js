@@ -24,6 +24,9 @@ const DEFAULT_BUNDLE_ID = "sherpa-onnx-multilingual-v1";
 // scripts/speaker-benchmark.
 const DEFAULT_MIN_CLUSTER_SECONDS = 4;
 const DEFAULT_MIN_CLUSTER_SHARE = 0.05;
+// How many more voices to ask for when fewer than the asked number came back.
+// Each try hears the whole recording again.
+const MAX_MORE_SPEAKERS = 2;
 // Longest audio embedded per representative segment; bounds the extra work.
 const MAX_EMBED_SECONDS = 6;
 const DEFAULT_SEGMENTATION_RELATIVE_PATH = path.join(
@@ -40,6 +43,10 @@ function copyFloat32Samples(samples) {
     return copy;
   }
   return Float32Array.from(samples || []);
+}
+
+function countSpeakers(segments) {
+  return new Set(segments.map((seg) => seg.speaker ?? seg.label ?? seg.speakerLabel)).size;
 }
 
 function toFiniteNumber(value, fallback) {
@@ -241,9 +248,7 @@ class DiarizationEngine {
       // Recluster by voice similarity, never by who happened to speak nearby.
       // Reuse this instance: constructing a second native diarizer can crash.
       if (config.clustering.numClusters <= 0 && Array.isArray(rawSegments)) {
-        const uniqueCount = new Set(
-          rawSegments.map((seg) => seg.speaker ?? seg.label ?? seg.speakerLabel)
-        ).size;
+        const uniqueCount = countSpeakers(rawSegments);
         if (uniqueCount > maxAutoSpeakers) {
           this.logger.info("Diarization auto-detect exceeded max speakers, reclustering", {
             detectedSpeakers: uniqueCount,
@@ -264,7 +269,18 @@ class DiarizationEngine {
           options
         );
         rawSegments = smallClusters.segments;
+      }
 
+      // A cough or a click can take one of the asked voices. It is then too short to
+      // be in the answer, and two people have shared a voice to make room for it.
+      const wanted = config.clustering.numClusters;
+      for (let more = 1; wanted > 1 && more <= MAX_MORE_SPEAKERS; more += 1) {
+        if (!Array.isArray(rawSegments) || countSpeakers(rawSegments) >= wanted) break;
+        diarizer.setConfig({ clustering: { ...config.clustering, numClusters: wanted + more } });
+        rawSegments = diarizer.process(samples);
+      }
+
+      if (Array.isArray(rawSegments)) {
         // Renumber speaker IDs sequentially (0, 1, 2, ...) so output labels are
         // "Speaker 1", "Speaker 2", etc. instead of confusing original cluster IDs.
         const seenIds = [];

@@ -337,3 +337,42 @@ describe("ParakeetClient.speedTest", () => {
     });
   });
 });
+
+describe("ParakeetClient.transcribeCallPiece", () => {
+  it("lets a dictation that comes later go before the phrases of a call", async () => {
+    let answer: Array<() => void> = [];
+    const { client, hosts } = makeClient((message) => {
+      if (message.op === "load") return loadReply(message);
+      answer.push(() =>
+        hosts[0].emit("message", {
+          id: message.id,
+          ok: true,
+          result: { text: `decoded ${message.args.samples[0]}` },
+        })
+      );
+      return null;
+    });
+    await client.start(MODEL);
+
+    const finished: string[] = [];
+    const piece = (value: number) =>
+      client
+        .transcribeCallPiece(Float32Array.of(value), { model: MODEL })
+        .then((text: string) => finished.push(text));
+    const pieces = [piece(1), piece(2), piece(3)];
+    await vi.waitFor(() => expect(client.queue).toHaveLength(2));
+    const dictation = client
+      ._call("decode", { samples: Float32Array.of(9), sampleRate: 16000 })
+      .then(({ text }: { text: string }) => finished.push(text));
+
+    while (finished.length < 4) {
+      const next = answer;
+      answer = [];
+      for (const reply of next) reply();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all([...pieces, dictation]);
+    // The first phrase was already running. Nothing can stop it, but it is short.
+    expect(finished).toEqual(["decoded 1", "decoded 9", "decoded 2", "decoded 3"]);
+  });
+});

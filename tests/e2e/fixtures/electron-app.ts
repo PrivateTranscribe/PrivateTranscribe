@@ -45,6 +45,8 @@ const DEFAULT_DIAG_FLAGS: Record<string, string> = {
   // exercised: the module counts the calls it would have made and reports them
   // through the playback-active reply.
   PRIVATETRANSCRIBE_DIAG_DISABLE_AUDIO_DUCKING: "1",
+  // No "You're in a Discord call" while the developer is in one.
+  PRIVATETRANSCRIBE_DIAG_DISABLE_CALL_OFFERS: "1",
   // Agent Mode rewrites through the developer's own Claude Code login. A test
   // run must never spend that subscription; the one spec that needs a rewrite
   // points the spawn at tests/e2e/fixtures/claude-print-stub.cjs instead.
@@ -361,20 +363,20 @@ async function retryOnPromiseGc<T>(label: string, run: () => Promise<T>): Promis
  * setters the app re-asserts during startup are then stubbed out so it cannot
  * undo any of it.
  *
- * `muteAudio` additionally mutes every window's output, for specs that play
- * real audio. Muting only silences the output device — WebAudio's clock keeps
+ * Every window is muted too: whoever is at this PC hears even a quiet voice on a
+ * headset. Muting only silences the output device — WebAudio's clock keeps
  * running, so playback state and timing assertions are unaffected.
  *
- * With the `revealNewWindows` option, windows created after startup are left
- * exactly as the app makes them (see launchApp).
+ * With the `revealNewWindows` option, windows created after startup are muted and
+ * otherwise left exactly as the app makes them (see launchApp).
  *
  * Safe to run twice, which a retry after a lost reply does: a second pass
  * would otherwise bind the stubs as the "real" setters and register a second
  * window listener.
  */
-async function silenceWindows(app: ElectronApplication, muteAudio = false): Promise<void> {
+async function silenceWindows(app: ElectronApplication): Promise<void> {
   await retryOnPromiseGc("silenceWindows", () =>
-    app.evaluate(({ app: electronApp, BrowserWindow }, shouldMute) => {
+    app.evaluate(({ app: electronApp, BrowserWindow }) => {
       // Lives on the main process's global so a second evaluate sees the first.
       type SilenceState = {
         windows: WeakSet<Electron.BrowserWindow>;
@@ -387,6 +389,7 @@ async function silenceWindows(app: ElectronApplication, muteAudio = false): Prom
       const silence = (win: Electron.BrowserWindow) => {
         if (!win || win.isDestroyed() || state.windows.has(win)) return;
         state.windows.add(win);
+        win.webContents.setAudioMuted(true);
         if (state.revealNew) return;
 
         // Keep working references before the public setters are stubbed out.
@@ -404,7 +407,6 @@ async function silenceWindows(app: ElectronApplication, muteAudio = false): Prom
             real.setSkipTaskbar(true);
             real.setOpacity(0);
             real.setIgnoreMouseEvents(true);
-            if (shouldMute) win.webContents.setAudioMuted(true);
           } catch {
             // Some setters are platform-specific; losing one is not fatal here.
           }
@@ -434,7 +436,7 @@ async function silenceWindows(app: ElectronApplication, muteAudio = false): Prom
         state.listening = true;
         electronApp.on("browser-window-created", (_event, win) => silence(win));
       }
-    }, muteAudio)
+    })
   );
 }
 
@@ -477,7 +479,6 @@ type LaunchInputs = {
   userDataDir: string;
   fakeHomeDir: string | null;
   consoleMessages: ConsoleEntry[];
-  muteAudio: boolean;
   fakeAudioCaptureFile: string;
   appArgs: string[];
   revealNewWindows: boolean;
@@ -497,7 +498,6 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     userDataDir,
     fakeHomeDir,
     consoleMessages,
-    muteAudio,
     fakeAudioCaptureFile,
     appArgs,
     revealNewWindows,
@@ -548,7 +548,7 @@ async function launchApp(inputs: LaunchInputs): Promise<ElectronApplication> {
     ...(packagedExe ? { executablePath: packagedExe } : {}),
   });
 
-  await silenceWindows(app, muteAudio);
+  await silenceWindows(app);
 
   // The model cache resolves under app.getPath("home"), which Chromium reads
   // from the OS rather than USERPROFILE/HOME — so redirecting it has to
@@ -960,7 +960,6 @@ export const test = base.extend<
       userDataDir,
       fakeHomeDir,
       consoleMessages,
-      muteAudio: seedKokoroModel,
       fakeAudioCaptureFile,
       appArgs,
       revealNewWindows,

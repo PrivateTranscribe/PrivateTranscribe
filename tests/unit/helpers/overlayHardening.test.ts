@@ -393,7 +393,7 @@ describe("tray.js — menu layout and overlay toggle", () => {
   test("Open PrivateTranscribe is first, Exit is last", () => {
     const idx = trayJs.indexOf("buildContextMenuTemplate()");
     expect(idx).toBeGreaterThan(-1);
-    const block = trayJs.slice(idx, idx + 2500);
+    const block = trayJs.slice(idx, trayJs.indexOf("canHideToTray()", idx));
     const openIdx = block.indexOf('"Open PrivateTranscribe"');
     const showIdx = block.indexOf('"Show overlay"');
     const exitIdx = block.indexOf('"Exit PrivateTranscribe"');

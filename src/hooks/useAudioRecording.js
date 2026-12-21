@@ -342,6 +342,9 @@ export const useAudioRecording = (toast, options = {}) => {
       });
     };
 
+    // Also after this page crashed in the middle of a dictation and was loaded again.
+    window.electronAPI?.setDictationState?.({ recording: false, processing: false });
+
     manager.setCallbacks({
       onNoAudioDetected: handleNoAudioDetected,
       onNotice: (notice) => {
@@ -368,6 +371,12 @@ export const useAudioRecording = (toast, options = {}) => {
         } else if (!isProcessing) {
           clearColdStartTimer();
         }
+        // A call that is being written down leaves this dictation out of it and
+        // lets it have the speech engine first.
+        window.electronAPI?.setDictationState?.({
+          recording: isRecording,
+          processing: isProcessing,
+        });
         setIsRecording(isRecording);
         setIsProcessing(isProcessing);
         setLongSession(longSession || { active: false });

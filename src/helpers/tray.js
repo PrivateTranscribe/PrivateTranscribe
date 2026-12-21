@@ -25,6 +25,17 @@ class TrayManager {
     this.updateTrayMenu?.();
   }
 
+  /** Shows in the tray that a call is being written down, with a way to stop it. */
+  setCallManager(callManager) {
+    this.callManager = callManager;
+    let wasRecording = false;
+    callManager.on("state", () => {
+      if (callManager.isRecording() === wasRecording) return;
+      wasRecording = !wasRecording;
+      this.updateTrayMenu();
+    });
+  }
+
   setWindowManager(windowManager) {
     this.windowManager = windowManager;
     this.windowManager?.setOverlayStateChangeCallback?.((mainWindow) => {
@@ -269,6 +280,9 @@ class TrayManager {
           await this.showControlPanelFromTray();
         },
       },
+      ...(this.callManager?.isRecording()
+        ? [{ label: "Stop writing down the call", click: () => void this.callManager.stop() }]
+        : []),
       { type: "separator" },
       ...snoozeInfo,
       {
@@ -330,7 +344,11 @@ class TrayManager {
     if (!this.tray) return;
 
     const contextMenu = Menu.buildFromTemplate(this.buildContextMenuTemplate());
-    this.tray.setToolTip("PrivateTranscribe");
+    this.tray.setToolTip(
+      this.callManager?.isRecording()
+        ? "PrivateTranscribe is writing down a call"
+        : "PrivateTranscribe"
+    );
     this.tray.setContextMenu(contextMenu);
   }
 
