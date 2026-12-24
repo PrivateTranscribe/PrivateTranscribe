@@ -2,8 +2,9 @@
 /**
  * Generate app icons from SVG source
  * Generates every platform's app icon from icon.svg, so one logo ships everywhere:
- * icon.png and icon.ico (Windows), icon.icns and iconTemplate@3x.png (macOS), and
- * the sized PNGs in resources/linux/icons (Linux).
+ * icon.png and icon.ico (Windows), icon.icns and iconTemplate@3x.png (macOS), the
+ * sized PNGs in resources/linux/icons (Linux), and the Microsoft Store's square
+ * box art in docs/assets/store.
  */
 
 const sharp = require("sharp");
@@ -27,6 +28,10 @@ const LINUX_SIZES = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512];
 const LINUX_MARGIN = 8 / 128;
 // The macOS menu bar draws a 16 pt icon; this file is its 3x version.
 const MAC_TRAY_SIZE = 48;
+
+const STORE_DIR = path.join(__dirname, "..", "docs", "assets", "store");
+// The two sizes the Store takes for 1:1 box art.
+const STORE_SIZES = [1080, 2160];
 
 const renderPng = (size, svg = SVG_SOURCE) =>
   sharp(svg)
@@ -65,6 +70,19 @@ async function generateLinuxIcons() {
     fs.writeFileSync(path.join(LINUX_ICONS_DIR, `${size}x${size}.png`), png);
   }
   console.log(`  ✓ Created ${LINUX_SIZES.length} sizes in ${LINUX_ICONS_DIR}`);
+}
+
+/** The logo to the edges of the square: the Store shows see-through corners on its own colour. */
+async function generateStoreArt() {
+  const svg = fs.readFileSync(SVG_SOURCE, "utf8");
+  const square = svg.replace(' clip-path="url(#squircle)"', "");
+  if (square === svg) throw new Error("icon.svg has no squircle clip to open up");
+  fs.mkdirSync(STORE_DIR, { recursive: true });
+  for (const size of STORE_SIZES) {
+    const png = await sharp(Buffer.from(square)).resize(size, size).removeAlpha().png().toBuffer();
+    fs.writeFileSync(path.join(STORE_DIR, `box-art-${size}.png`), png);
+  }
+  console.log(`  ✓ Created ${STORE_SIZES.length} sizes in ${STORE_DIR}`);
 }
 
 async function generateMacIcons() {
@@ -138,6 +156,7 @@ async function generateIcons() {
     fs.rmSync(tempDir, { recursive: true, force: true });
 
     await generateMacIcons();
+    await generateStoreArt();
     await generateLinuxIcons();
 
     console.log("✨ Icon generation complete!");
