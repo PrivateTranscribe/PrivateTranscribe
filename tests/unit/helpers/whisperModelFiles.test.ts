@@ -133,6 +133,28 @@ describe("Whisper model removal", () => {
     expect(fs.readdirSync(modelsDir)).toEqual(["notes.txt"]);
   });
 
+  it("says which model it could not delete, and still deletes the others", async () => {
+    placeModel(TINY_FILE, 1024 * 1024);
+    placeModel("ggml-base.bin", 1024 * 1024);
+    const unlink = fs.promises.unlink;
+    vi.spyOn(fs.promises, "unlink").mockImplementation(async (file) => {
+      if (String(file).endsWith("ggml-base.bin")) throw new Error("EBUSY: file in use");
+      return unlink(file);
+    });
+
+    const result = await manager.deleteAllWhisperModels();
+    vi.restoreAllMocks();
+
+    expect(result).toEqual({
+      success: false,
+      error: "Could not delete ggml-base.bin (EBUSY: file in use)",
+      deleted_count: 1,
+      freed_bytes: 1024 * 1024,
+      freed_mb: 1,
+    });
+    expect(fs.readdirSync(modelsDir)).toEqual(["ggml-base.bin"]);
+  });
+
   it("treats a missing models folder as nothing to clear", async () => {
     fs.rmSync(modelsDir, { recursive: true, force: true });
 

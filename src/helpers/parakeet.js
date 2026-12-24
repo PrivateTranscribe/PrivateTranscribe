@@ -10,7 +10,7 @@ const {
 } = require("./downloadUtils");
 const ParakeetClient = require("./parakeetClient");
 const { isModelDirComplete } = ParakeetClient;
-const { getModelsDirForService } = require("./modelDirUtils");
+const { deletedModelsResult, getModelsDirForService } = require("./modelDirUtils");
 
 const modelRegistryData = require("../models/modelRegistryData.json");
 
@@ -350,6 +350,7 @@ class ParakeetManager {
 
   async deleteAllParakeetModels() {
     const modelsDir = this.getModelsDir();
+    const failures = [];
     let totalFreed = 0;
     let deletedCount = 0;
 
@@ -366,25 +367,19 @@ class ParakeetManager {
           try {
             // Estimate size from encoder file
             const encoderPath = path.join(dirPath, "encoder.int8.onnx");
-            if (fs.existsSync(encoderPath)) {
-              const stats = fs.statSync(encoderPath);
-              totalFreed += stats.size;
-            }
+            const size = fs.existsSync(encoderPath) ? fs.statSync(encoderPath).size : 0;
 
             await fs.promises.rm(dirPath, { recursive: true, force: true });
+            totalFreed += size;
             deletedCount++;
-          } catch {
+          } catch (error) {
             // Continue with other models if one fails
+            failures.push({ name: entry.name, error });
           }
         }
       }
 
-      return {
-        success: true,
-        deleted_count: deletedCount,
-        freed_bytes: totalFreed,
-        freed_mb: Math.round(totalFreed / (1024 * 1024)),
-      };
+      return deletedModelsResult({ deletedCount, freedBytes: totalFreed, failures });
     } catch (error) {
       return { success: false, error: error.message };
     }

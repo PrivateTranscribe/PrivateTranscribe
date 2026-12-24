@@ -5,7 +5,7 @@ const debugLogger = require("./debugLogger");
 const { downloadFile, createDownloadSignal } = require("./downloadUtils");
 const WhisperServerManager = require("./whisperServer");
 const GpuBinaryManager = require("./gpuBinaryManager");
-const { getModelsDirForService } = require("./modelDirUtils");
+const { deletedModelsResult, getModelsDirForService } = require("./modelDirUtils");
 const { DiarizationManager } = require("./diarizationManager");
 const { assignSpeakersToSegments } = require("./diarizationMerge");
 const { normalizeTranscriptText } = require("../utils/textNormalization");
@@ -1119,6 +1119,7 @@ class WhisperManager {
 
   async deleteAllWhisperModels() {
     const modelsDir = this.getModelsDir();
+    const failures = [];
     let totalFreed = 0;
     let deletedCount = 0;
 
@@ -1136,18 +1137,14 @@ class WhisperManager {
             await fsPromises.unlink(filePath);
             totalFreed += stats.size;
             deletedCount++;
-          } catch {
+          } catch (error) {
             // Continue with other files if one fails
+            failures.push({ name: file, error });
           }
         }
       }
 
-      return {
-        success: true,
-        deleted_count: deletedCount,
-        freed_bytes: totalFreed,
-        freed_mb: Math.round(totalFreed / (1024 * 1024)),
-      };
+      return deletedModelsResult({ deletedCount, freedBytes: totalFreed, failures });
     } catch (error) {
       return { success: false, error: error.message };
     }

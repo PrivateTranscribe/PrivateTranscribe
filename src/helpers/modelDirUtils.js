@@ -54,4 +54,22 @@ function getModelsDirForService(service) {
   return path.join(homeDir, ".cache", NEW_CACHE_DIR, `${service}-models`);
 }
 
-module.exports = { getModelsDirForService, migrateModelDirIfNeeded };
+/**
+ * What deleting every model of an engine came to. One that could not be deleted
+ * makes the whole a failure, so the user is not told that all of them are gone.
+ *
+ * @param {Array<{ name: string, error: Error }>} failures
+ */
+function deletedModelsResult({ deletedCount, freedBytes, failures }) {
+  return {
+    success: failures.length === 0,
+    ...(failures.length > 0 && {
+      error: `Could not delete ${failures.map(({ name }) => name).join(", ")} (${failures[0].error.message})`,
+    }),
+    deleted_count: deletedCount,
+    freed_bytes: freedBytes,
+    freed_mb: Math.round(freedBytes / (1024 * 1024)),
+  };
+}
+
+module.exports = { deletedModelsResult, getModelsDirForService, migrateModelDirIfNeeded };
