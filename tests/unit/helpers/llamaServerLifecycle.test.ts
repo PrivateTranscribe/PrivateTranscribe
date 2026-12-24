@@ -130,6 +130,42 @@ describe("llama-server asked for a new model by two callers at once", () => {
   });
 });
 
+describe("llama-server asked for another model while one is still loading", () => {
+  // The second caller was handed the first one's model, and the app then took it
+  // for the model it had asked for until the server was stopped.
+  it("loads the other model next", async () => {
+    const { manager, children } = managerWithFakeSpawn();
+    const modelAtReturn: string[] = [];
+    const start = (model: string) =>
+      manager.start(model).then(() => modelAtReturn.push(manager.modelPath));
+
+    await Promise.all([start(modelA), start(modelB), start(modelB)]);
+
+    expect(modelAtReturn).toEqual([modelA, modelB, modelB]);
+    expect(children).toHaveLength(2);
+    expect(children[0].killed).toBe(true);
+    expect(manager.process).toBe(children[1]);
+    expect(manager.startupPromise).toBeNull();
+  });
+
+  it("ends on the model that was asked for last", async () => {
+    const { manager } = managerWithFakeSpawn();
+    await Promise.all([manager.start(modelA), manager.start(modelB), manager.start(modelA)]);
+    expect(manager.modelPath).toBe(modelA);
+    expect(manager.ready).toBe(true);
+  });
+
+  it("loads it even when the first model could not be loaded", async () => {
+    const { manager, children } = managerWithFakeSpawn();
+    const missing = manager.start(path.join(tmpDir, "missing.gguf"));
+    const other = manager.start(modelB);
+    await expect(missing).rejects.toThrow(/not found/);
+    await other;
+    expect(children).toHaveLength(1);
+    expect(manager.modelPath).toBe(modelB);
+  });
+});
+
 describe("llama-server that never answers its readiness check", () => {
   // A start that timed out left the process running, not ready and with no
   // idle timer, so it held its model in memory until the next cleanup or quit.

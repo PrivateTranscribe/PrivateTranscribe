@@ -68,6 +68,7 @@ class LlamaServerManager {
     this.contextSize = null;
     this.apiKey = null;
     this.startupPromise = null;
+    this.startupModelPath = null; // the model that startupPromise loads
     this.healthCheckInterval = null;
     this.healthCheckFailures = 0;
     this.cachedServerBinaryPath = null;
@@ -143,27 +144,34 @@ class LlamaServerManager {
   }
 
   async start(modelPath, options = {}) {
-    if (this.startupPromise) return this.startupPromise;
+    // Only a load of the same model is shared. Another one waits its turn, so
+    // nobody gets text from a model they did not ask for.
+    const loading = this.startupPromise;
+    if (loading && this.startupModelPath === modelPath) return loading;
 
-    if (this.ready && this.modelPath === modelPath) {
+    if (!loading && this.ready && this.modelPath === modelPath) {
       // Whoever asks for the model is about to use it. Without this, the idle
       // check could unload it between a recording's start and its cleanup.
       this.lastUsedTime = Date.now();
       return;
     }
 
-    // The slot is taken before the stop is awaited, so a second caller that
+    // The slot is taken before anything is awaited, so a second caller that
     // arrives meanwhile shares this start instead of launching its own server.
-    this.startupPromise = (async () => {
+    this.startupModelPath = modelPath;
+    const startup = (async () => {
+      if (loading) await loading.catch(() => {});
       if (this.process) {
         await this.stop();
       }
       await this._doStart(modelPath, options);
     })();
+    this.startupPromise = startup;
     try {
-      await this.startupPromise;
+      await startup;
     } finally {
-      this.startupPromise = null;
+      // A start for another model can have taken the slot since.
+      if (this.startupPromise === startup) this.startupPromise = null;
     }
   }
 
