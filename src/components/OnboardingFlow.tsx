@@ -1377,9 +1377,15 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               <div className="p-4 border-t border-border-subtle flex items-center justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <SectionLabel as="span">Startup</SectionLabel>
-                  <p className="text-xs text-muted-foreground/70 mt-0.5">
-                    Launch PrivateTranscribe automatically when you start your computer, so your
-                    dictation hotkey works right away.
+                  <p id="onboarding-startup-question" className="text-sm text-foreground mt-0.5">
+                    Launch PrivateTranscribe when you start your computer?
+                  </p>
+                  <p
+                    id="onboarding-startup-help"
+                    className="text-xs text-muted-foreground/70 mt-0.5"
+                  >
+                    Your dictation hotkey then works right away. You can change this later in
+                    Settings.
                   </p>
                   {autoStartError && (
                     <p className="text-xs text-destructive mt-1">{autoStartError}</p>
@@ -1389,6 +1395,8 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   checked={autoStartEnabled}
                   onChange={(checked: boolean) => void handleAutoStartChange(checked)}
                   disabled={autoStartLoading}
+                  aria-labelledby="onboarding-startup-question"
+                  aria-describedby="onboarding-startup-help"
                 />
               </div>
             </div>

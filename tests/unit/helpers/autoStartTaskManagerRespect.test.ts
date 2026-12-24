@@ -39,49 +39,13 @@ describe("auto-start respects the Windows Task Manager state", () => {
     expect(source).toContain("canRegisterAutoStart({");
   });
 
-  it("keeps the first-run default from overruling an existing user decision", () => {
+  // The Microsoft Store wants consent before an app changes a Windows setting
+  // (policy 10.2.8). Up to 0.29.0 the first launch turned this on by itself. Now
+  // setup asks, and only the user's own switch writes the entry.
+  it("never turns start at login on by itself", () => {
     const source = read("main.js");
 
-    expect(source).toContain("getAutoStartApprovalState");
-    expect(source).toContain("} else if (existingApproval === null) {");
-  });
-
-  // Every copy of the app writes the same Run value name. A packaged test build started
-  // with a fresh profile took login away from the installed app on 2026-10-19.
-  it("keeps the first-run default off another copy's Run value", () => {
-    const source = read("main.js");
-
-    expect(source).toContain(
-      "findOtherRunValueOwner({ execPath: process.execPath, valueName: APP_ID })"
-    );
-    expect(source).toMatch(/let defaultApplied = true;\s*if \(otherRunValueOwner\) \{/);
-  });
-
-  // Dev runs launch node_modules/electron/dist/electron.exe against the checkout. Letting
-  // the first-run default register that path makes Windows start the dev copy at login,
-  // and burns the shared marker file so the real install never registers itself.
-  it("skips the first-run default outside packaged builds", () => {
-    const source = read("main.js");
-
-    expect(source).toMatch(/if \(\s*app\.isPackaged &&[^{]*!fs\.existsSync\(flagPath\)\s*\) \{/);
-    expect(source).not.toContain("if (!fs.existsSync(flagPath)) {");
-  });
-
-  // PT_E2E_EXECUTABLE runs the specs against a packaged build with a throwaway profile,
-  // which is a first run every time. Without the switch each release check rewrote the
-  // developer's own Run entry to point at the test build.
-  it("lets an e2e run skip the first-run default", () => {
-    const main = read("main.js");
-    const fixture = read("tests", "e2e", "fixtures", "electron-app.ts");
-    const flag = "PRIVATETRANSCRIBE_DIAG_DISABLE_FIRST_RUN_AUTO_START";
-
-    expect(main.replace(/\s+/g, " ")).toContain(
-      `if ( app.isPackaged && !isDiagFlagEnabled("${flag}") && !fs.existsSync(flagPath) ) {`
-    );
-    const defaults = fixture.slice(
-      fixture.indexOf("const DEFAULT_DIAG_FLAGS"),
-      fixture.indexOf("};", fixture.indexOf("const DEFAULT_DIAG_FLAGS"))
-    );
-    expect(defaults).toContain(`${flag}: "1"`);
+    expect(source).not.toContain("setLoginItemSettings");
+    expect(source).not.toContain("setAutostartEnabled");
   });
 });

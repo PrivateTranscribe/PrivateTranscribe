@@ -10,7 +10,6 @@ const {
   resolveLoginLaunchMode,
   isEphemeralAppPath,
   findAutoStartLaunchItem,
-  getAutoStartApprovalState,
   resolveAutoStartEnabled,
 } = require("../../../src/helpers/autoStartLoginItemSettings");
 
@@ -300,28 +299,5 @@ describe("resolveAutoStartEnabled", () => {
     expect(resolveAutoStartEnabled({ openAtLogin: true }, "darwin")).toBe(true);
     expect(resolveAutoStartEnabled({ openAtLogin: false }, "linux")).toBe(false);
     expect(resolveAutoStartEnabled(null, "darwin")).toBe(false);
-  });
-});
-
-describe("getAutoStartApprovalState", () => {
-  const launchItems = [
-    { name: "OtherApp", path: "C:\\Program Files\\OtherApp\\other.exe", enabled: true },
-    { name: "PrivateTranscribe", path: WIN_EXE.replace(/\//g, "\\"), enabled: false },
-  ];
-
-  it("matches our executable regardless of slash direction and casing", () => {
-    expect(getAutoStartApprovalState({ launchItems }, WIN_EXE.toUpperCase())).toBe(false);
-  });
-
-  it("returns true when the entry is startup approved", () => {
-    expect(
-      getAutoStartApprovalState({ launchItems: [{ path: WIN_EXE, enabled: true }] }, WIN_EXE)
-    ).toBe(true);
-  });
-
-  it("returns null when this executable has no registry entry", () => {
-    expect(getAutoStartApprovalState({ launchItems }, "C:/somewhere/else.exe")).toBeNull();
-    expect(getAutoStartApprovalState({}, WIN_EXE)).toBeNull();
-    expect(findAutoStartLaunchItem(undefined, WIN_EXE)).toBeNull();
   });
 });

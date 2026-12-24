@@ -10,10 +10,6 @@ const { normalizeAutoStartLaunchMode } = require("./autoStartLoginItemSettings")
 
 const ENTRY_FILE_NAME = "privatetranscribe.desktop";
 
-// Whether the first packaged launch on Linux turns start at login on, as Windows does.
-// Off until that is decided: nothing writes an autostart entry the user did not ask for.
-const FIRST_RUN_DEFAULT_ENABLED = false;
-
 function autostartDir(env = process.env, homedir = os.homedir()) {
   const configHome =
     env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
@@ -125,7 +121,6 @@ function setAutostartEnabled(enabled, { launchMode, command, ...options } = {}) 
 
 module.exports = {
   ENTRY_FILE_NAME,
-  FIRST_RUN_DEFAULT_ENABLED,
   autostartDir,
   autostartEntryPath,
   launchCommand,

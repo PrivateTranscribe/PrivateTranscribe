@@ -185,16 +185,6 @@ function findAutoStartLaunchItem(loginItemSettings, execPath = process.execPath)
 }
 
 /**
- * Windows startup approval state for this executable:
- * true = registered and approved, false = registered but disabled in Task Manager,
- * null = no registry entry at all (no user decision recorded yet).
- */
-function getAutoStartApprovalState(loginItemSettings, execPath = process.execPath) {
-  const item = findAutoStartLaunchItem(loginItemSettings, execPath);
-  return item ? Boolean(item.enabled) : null;
-}
-
-/**
  * Whether the OS will actually launch the app at login.
  *
  * This is the fallback path. Windows callers should prefer readAutoStartRegistryState in
@@ -225,6 +215,5 @@ module.exports = {
   canRegisterAutoStart,
   isEphemeralAppPath,
   findAutoStartLaunchItem,
-  getAutoStartApprovalState,
   resolveAutoStartEnabled,
 };

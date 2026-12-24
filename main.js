@@ -14,17 +14,7 @@ const {
   normalizeAutoStartLaunchMode,
   canStartMinimized,
   resolveLoginLaunchMode,
-  buildAutoStartLaunchOptions,
-  buildAutoStartSetOptions,
-  getAutoStartApprovalState,
-  resolveAutoStartEnabled,
 } = require("./src/helpers/autoStartLoginItemSettings");
-const {
-  readAutoStartRegistryState,
-  findOtherRunValueOwner,
-  registryAutoStartEnabled,
-} = require("./src/helpers/windowsAutoStartRegistry");
-const linuxAutoStart = require("./src/helpers/linuxAutoStart");
 const { waitForLinuxTrayHost } = require("./src/helpers/linuxTrayHost");
 const { ensureStartMenuShortcut } = require("./src/helpers/startMenuShortcut");
 const APP_NAME = "PrivateTranscribe";
@@ -489,137 +479,7 @@ async function startApp() {
     logger: debugLogger,
   });
 
-  const autoStartLaunchMode = readAutoStartLaunchMode();
   const loginLaunchMode = getLoginLaunchMode();
-
-  // Set auto-start on first run (default: enabled, tray-only at login).
-  // Packaged builds only. `npm run dev` runs bare electron.exe out of node_modules, so
-  // registering here points the Run key at the checkout: Windows then launches the dev
-  // copy at login with the Electron atom icon and whatever version is on disk. Dev shares
-  // userData with the install, so the marker file has to stay unwritten too — otherwise
-  // the first dev run consumes the install's one shot at the default.
-  // PRIVATETRANSCRIBE_DIAG_DISABLE_FIRST_RUN_AUTO_START skips it, so an e2e run against a
-  // packaged build with a throwaway profile never reads or writes the user's Run key.
-  try {
-    const flagPath = path.join(app.getPath("userData"), ".autostart-initialized");
-    if (
-      app.isPackaged &&
-      !isDiagFlagEnabled("PRIVATETRANSCRIBE_DIAG_DISABLE_FIRST_RUN_AUTO_START") &&
-      !fs.existsSync(flagPath)
-    ) {
-      const autoStartLaunchOptions = buildAutoStartLaunchOptions({
-        platform: process.platform,
-        isPackaged: app.isPackaged,
-        execPath: process.execPath,
-        appPath: app.getAppPath(),
-        launchMode: autoStartLaunchMode,
-      });
-
-      // What the OS will really do with this executable at login. On Windows that has to
-      // come from the registry: getLoginItemSettings reports executableWillLaunchAtLogin
-      // true with no Run entry present, and launchItems omits quoted paths entirely — so
-      // both of Electron's answers about our own entry are wrong.
-      const readAutoStartState = () => {
-        // Linux has no login item in Electron; the app's own XDG autostart file is the
-        // state. An entry the desktop switched off counts as the user's decision.
-        if (process.platform === "linux") {
-          const state = linuxAutoStart.readAutostartState();
-          return { approval: state.registered ? state.enabled : null, enabled: state.enabled };
-        }
-        if (process.platform === "win32") {
-          const state = readAutoStartRegistryState({ execPath: process.execPath });
-          if (state) {
-            return {
-              approval: state.registered ? state.approved : null,
-              enabled: registryAutoStartEnabled(state),
-            };
-          }
-        }
-        const loginSettings = app.getLoginItemSettings(autoStartLaunchOptions);
-        return {
-          approval: getAutoStartApprovalState(loginSettings, process.execPath),
-          enabled: resolveAutoStartEnabled(loginSettings, process.platform),
-        };
-      };
-
-      // Never overrule a decision the user already made in Task Manager or Windows
-      // Settings. An existing Run entry — approved or disabled — means this machine has
-      // been set up before, even if our marker file was lost (reinstall, data reset).
-      const existingApproval = readAutoStartState().approval;
-
-      // Another copy of the app that still owns our Run value keeps it: a test build or a
-      // second install must not take login away from the copy the user actually starts.
-      // The machine already starts PrivateTranscribe at login, so the default counts as done.
-      const otherRunValueOwner =
-        process.platform === "win32" && existingApproval === null
-          ? findOtherRunValueOwner({ execPath: process.execPath, valueName: APP_ID })
-          : null;
-
-      let defaultApplied = true;
-      if (otherRunValueOwner) {
-        debugLogger.debug("Skipping first-run auto-start default: another copy owns login", {
-          owner: otherRunValueOwner,
-        });
-      } else if (
-        existingApproval === null &&
-        process.platform === "linux" &&
-        !linuxAutoStart.FIRST_RUN_DEFAULT_ENABLED
-      ) {
-        // Recorded as done, so the one-shot runs once and logs nothing.
-        debugLogger.debug("First-run auto-start default is off on Linux");
-      } else if (existingApproval === null && process.platform === "linux") {
-        linuxAutoStart.setAutostartEnabled(true, {
-          launchMode: autoStartLaunchMode,
-          command: linuxAutoStart.launchCommand({
-            execPath: process.execPath,
-            isPackaged: app.isPackaged,
-            appPath: app.getAppPath(),
-          }),
-        });
-        defaultApplied = readAutoStartState().enabled;
-        if (!defaultApplied) {
-          debugLogger.warn("First-run auto-start default did not stick", {
-            launchMode: autoStartLaunchMode,
-          });
-        }
-      } else if (existingApproval === null) {
-        app.setLoginItemSettings(
-          buildAutoStartSetOptions({
-            enabled: true,
-            startupApproved: true,
-            platform: process.platform,
-            isPackaged: app.isPackaged,
-            execPath: process.execPath,
-            appPath: app.getAppPath(),
-            launchMode: autoStartLaunchMode,
-          })
-        );
-
-        // setLoginItemSettings is fire-and-forget: it never reports a rejected registry
-        // write, and security software routinely blocks unsigned apps from touching the
-        // Run key. Read the state back — the marker is a one-shot, so writing it after a
-        // failed write means the app silently never starts at login and never retries.
-        defaultApplied = readAutoStartState().enabled;
-        if (!defaultApplied) {
-          debugLogger.warn("First-run auto-start default did not stick", {
-            launchMode: autoStartLaunchMode,
-          });
-        }
-      } else {
-        debugLogger.debug("Skipping first-run auto-start default", {
-          existingApproval,
-        });
-      }
-
-      // Only burn the one-shot once the default is actually recorded, so a blocked write
-      // is retried on the next launch instead of being mistaken for a user's choice.
-      if (defaultApplied) {
-        fs.writeFileSync(flagPath, "1");
-      }
-    }
-  } catch {
-    // Non-fatal — skip if userData isn't ready yet
-  }
 
   // Claim the per-user Start Menu shortcut before the first toast notification, otherwise
   // Windows writes its own and drops the last character of the name. Packaged only: in dev
