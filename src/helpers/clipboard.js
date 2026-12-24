@@ -43,10 +43,9 @@ const getLinuxSessionInfo = () => {
 // Each platform has different timing requirements based on their paste mechanism
 const PASTE_DELAYS = {
   darwin: 50, // macOS: AppleScript keystroke is async, needs time for clipboard to settle
-  // Windows native helper: none. The clipboard write has finished when its
-  // promise resolves, and the helper takes tens of ms to start before it
-  // sends Ctrl+V, so a wait here only delayed every paste.
-  win32_fastpaste: 0,
+  // Windows has no entry: the clipboard write has finished when its promise
+  // resolves, so the native helper starts at once. Even a 0 ms timer costs
+  // about 15 ms there. See WINDOWS_CLIPBOARD_FLOOR_MS for what Ctrl+V waits on.
   linux: 50, // Linux: Allow time for focus to return to target window on X11
 };
 
@@ -468,7 +467,6 @@ class ClipboardManager {
 
   async pasteWithFastPaste(fastPastePath, originalClipboard, options = {}) {
     return new Promise((resolve, reject) => {
-      const pasteDelay = PASTE_DELAYS.win32_fastpaste;
       // The helper compares the target against the text it is given on stdin
       // rather than reading the clipboard back, which saves it a clipboard
       // open and a Windows Forms load before Ctrl+V. The clipboard still holds
@@ -485,158 +483,156 @@ class ClipboardManager {
         return Math.max(0, Math.min(WINDOWS_CLIPBOARD_FLOOR_MS, Math.ceil(left)));
       };
 
-      setTimeout(() => {
-        let hasTimedOut = false;
-        let stdout = "";
-        let stderr = "";
-        const startTime = Date.now();
-        let stage = "unknown";
-        let recorded = false;
-        const record = (outcome, details = {}) => {
-          if (recorded) return;
-          recorded = true;
-          this.pasteDiagnostics.record({
-            ...details,
-            outcome,
-            stage,
-            elapsedMs: Date.now() - startTime,
-            dispatched:
-              details.dispatched === true || stage === "dispatched" || stage === "observed"
-                ? true
-                : details.dispatched === false
-                  ? false
-                  : null,
-          });
-        };
-        // A helper that hangs or crashes after it sent the paste chord has
-        // still pasted, so it reports an unconfirmed dispatch instead of
-        // telling the user to paste again.
-        const helperFailure = (message) => {
-          const error = new Error(message);
-          if (stage === "dispatched" || stage === "observed") {
-            error.code = "WINDOWS_PASTE_NOT_CONFIRMED";
-            error.dispatched = true;
-            error.evidence = PASTE_EVIDENCE_NONE;
-            error.enterSent = false;
-          }
-          return error;
-        };
+      let hasTimedOut = false;
+      let stdout = "";
+      let stderr = "";
+      const startTime = Date.now();
+      let stage = "unknown";
+      let recorded = false;
+      const record = (outcome, details = {}) => {
+        if (recorded) return;
+        recorded = true;
+        this.pasteDiagnostics.record({
+          ...details,
+          outcome,
+          stage,
+          elapsedMs: Date.now() - startTime,
+          dispatched:
+            details.dispatched === true || stage === "dispatched" || stage === "observed"
+              ? true
+              : details.dispatched === false
+                ? false
+                : null,
+        });
+      };
+      // A helper that hangs or crashes after it sent the paste chord has
+      // still pasted, so it reports an unconfirmed dispatch instead of
+      // telling the user to paste again.
+      const helperFailure = (message) => {
+        const error = new Error(message);
+        if (stage === "dispatched" || stage === "observed") {
+          error.code = "WINDOWS_PASTE_NOT_CONFIRMED";
+          error.dispatched = true;
+          error.evidence = PASTE_EVIDENCE_NONE;
+          error.enterSent = false;
+        }
+        return error;
+      };
 
-        this.safeLog(`⚡ Fast paste starting (delay: ${pasteDelay}ms)`, { helperArgs });
+      this.safeLog(`⚡ Fast paste starting`, { helperArgs });
 
-        let pasteProcess;
-        const marks = options?.marks || {};
-        marks.helperStarted = performance.now();
+      let pasteProcess;
+      const marks = options?.marks || {};
+      marks.helperStarted = performance.now();
+      try {
+        pasteProcess = this._spawnFastPaste(fastPastePath, [
+          ...helperArgs,
+          "--min-delay-ms",
+          String(floorLeftMs()),
+        ]);
+      } catch (error) {
+        record("start-error");
+        reject(new Error(`Fast paste helper could not start: ${error.message}`));
+        return;
+      }
+
+      if (pasteProcess.stdin) {
+        // A helper that exits before reading (no foreground window) closes
+        // the pipe; an unhandled EPIPE here would take down the main process.
+        pasteProcess.stdin.on("error", () => {});
         try {
-          pasteProcess = this._spawnFastPaste(fastPastePath, [
-            ...helperArgs,
-            "--min-delay-ms",
-            String(floorLeftMs()),
-          ]);
-        } catch (error) {
-          record("start-error");
-          reject(new Error(`Fast paste helper could not start: ${error.message}`));
+          pasteProcess.stdin.end(
+            textForHelper !== null ? Buffer.from(textForHelper, "utf8") : undefined
+          );
+        } catch (_) {
+          // Same: the helper is already gone, and its exit is handled below.
+        }
+      }
+
+      pasteProcess.stdout?.on("data", (data) => {
+        if (stdout.length < 4096) stdout += data.toString();
+      });
+
+      let stageBuffer = "";
+      pasteProcess.stderr?.on("data", (data) => {
+        if (stderr.length < 4096) stderr += data.toString();
+        stageBuffer = (stageBuffer + data.toString()).slice(-4096);
+        const lines = stageBuffer.split(/\r?\n/);
+        stageBuffer = lines.pop();
+        for (const line of lines) {
+          const candidate = line.replace(/^PT_PASTE_STAGE /, "");
+          if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) {
+            stage = candidate;
+            const stageMark = `helper:${candidate}`;
+            if (!marks[stageMark]) marks[stageMark] = performance.now();
+          }
+          if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
+            marks.ctrlVSent = performance.now();
+        }
+      });
+
+      pasteProcess.on("close", (code) => {
+        if (hasTimedOut) return;
+        clearTimeout(timeoutId);
+        marks.helperExited = performance.now();
+
+        const elapsed = Date.now() - startTime;
+
+        if (code !== 0) {
+          record("exit-error", { exitCode: code });
+          reject(
+            helperFailure(
+              `Fast paste helper exited with code ${code}${stderr ? `: ${stderr.trim()}` : ""}`
+            )
+          );
           return;
         }
 
-        if (pasteProcess.stdin) {
-          // A helper that exits before reading (no foreground window) closes
-          // the pipe; an unhandled EPIPE here would take down the main process.
-          pasteProcess.stdin.on("error", () => {});
-          try {
-            pasteProcess.stdin.end(
-              textForHelper !== null ? Buffer.from(textForHelper, "utf8") : undefined
-            );
-          } catch (_) {
-            // Same: the helper is already gone, and its exit is handled below.
-          }
+        let result;
+        try {
+          result = assertWindowsFastPasteSucceeded(stdout);
+        } catch (error) {
+          record("unconfirmed", { ...parseWindowsFastPasteOutput(stdout), exitCode: code });
+          reject(error);
+          return;
         }
+        record("confirmed", { ...result, evidence: "inserted", exitCode: code });
+        const restoreDelay = result.isTerminal
+          ? RESTORE_DELAYS.win32_terminal
+          : RESTORE_DELAYS.win32_fastpaste;
 
-        pasteProcess.stdout?.on("data", (data) => {
-          if (stdout.length < 4096) stdout += data.toString();
+        this.safeLog(`✅ Fast paste success`, {
+          elapsedMs: elapsed,
+          isTerminal: result.isTerminal,
+          windowClass: result.windowClass || "unknown",
+          processName: result.processName || "unknown",
+          restoreDelayMs: restoreDelay,
+          enterSent: result.enterSent,
         });
 
-        let stageBuffer = "";
-        pasteProcess.stderr?.on("data", (data) => {
-          if (stderr.length < 4096) stderr += data.toString();
-          stageBuffer = (stageBuffer + data.toString()).slice(-4096);
-          const lines = stageBuffer.split(/\r?\n/);
-          stageBuffer = lines.pop();
-          for (const line of lines) {
-            const candidate = line.replace(/^PT_PASTE_STAGE /, "");
-            if (line.startsWith("PT_PASTE_STAGE ") && STAGES.has(candidate)) {
-              stage = candidate;
-              const stageMark = `helper:${candidate}`;
-              if (!marks[stageMark]) marks[stageMark] = performance.now();
-            }
-            if ((stage === "dispatched" || stage === "observed") && !marks.ctrlVSent)
-              marks.ctrlVSent = performance.now();
-          }
-        });
+        this._restoreClipboardAfter(originalClipboard, restoreDelay).then(() =>
+          resolve({
+            delivered: true,
+            method: "windows-fast-paste",
+            enterSent: result.enterSent === true,
+          })
+        );
+      });
 
-        pasteProcess.on("close", (code) => {
-          if (hasTimedOut) return;
-          clearTimeout(timeoutId);
-          marks.helperExited = performance.now();
+      pasteProcess.on("error", (error) => {
+        if (hasTimedOut) return;
+        clearTimeout(timeoutId);
+        record("start-error");
+        reject(new Error(`Fast paste helper failed: ${error.message}`));
+      });
 
-          const elapsed = Date.now() - startTime;
-
-          if (code !== 0) {
-            record("exit-error", { exitCode: code });
-            reject(
-              helperFailure(
-                `Fast paste helper exited with code ${code}${stderr ? `: ${stderr.trim()}` : ""}`
-              )
-            );
-            return;
-          }
-
-          let result;
-          try {
-            result = assertWindowsFastPasteSucceeded(stdout);
-          } catch (error) {
-            record("unconfirmed", { ...parseWindowsFastPasteOutput(stdout), exitCode: code });
-            reject(error);
-            return;
-          }
-          record("confirmed", { ...result, evidence: "inserted", exitCode: code });
-          const restoreDelay = result.isTerminal
-            ? RESTORE_DELAYS.win32_terminal
-            : RESTORE_DELAYS.win32_fastpaste;
-
-          this.safeLog(`✅ Fast paste success`, {
-            elapsedMs: elapsed,
-            isTerminal: result.isTerminal,
-            windowClass: result.windowClass || "unknown",
-            processName: result.processName || "unknown",
-            restoreDelayMs: restoreDelay,
-            enterSent: result.enterSent,
-          });
-
-          this._restoreClipboardAfter(originalClipboard, restoreDelay).then(() =>
-            resolve({
-              delivered: true,
-              method: "windows-fast-paste",
-              enterSent: result.enterSent === true,
-            })
-          );
-        });
-
-        pasteProcess.on("error", (error) => {
-          if (hasTimedOut) return;
-          clearTimeout(timeoutId);
-          record("start-error");
-          reject(new Error(`Fast paste helper failed: ${error.message}`));
-        });
-
-        const timeoutId = setTimeout(() => {
-          hasTimedOut = true;
-          record("timeout");
-          killProcess(pasteProcess, "SIGKILL");
-          pasteProcess.removeAllListeners();
-          reject(helperFailure("Fast paste helper timed out"));
-        }, 2500);
-      }, pasteDelay);
+      const timeoutId = setTimeout(() => {
+        hasTimedOut = true;
+        record("timeout");
+        killProcess(pasteProcess, "SIGKILL");
+        pasteProcess.removeAllListeners();
+        reject(helperFailure("Fast paste helper timed out"));
+      }, 2500);
     });
   }
 
