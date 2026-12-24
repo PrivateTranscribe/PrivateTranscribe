@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * top of the overlay, every write re-rendered the whole overlay, and each of
  * those renders read the button's layout for the menu position. Held here,
  * only the components that draw the level subscribe, so a frame re-renders
- * the five bars, the halo and the ring and nothing else.
+ * the five bars and the halo and nothing else.
  */
 export function createLevelSignal(initial = 0) {
   let value = initial;

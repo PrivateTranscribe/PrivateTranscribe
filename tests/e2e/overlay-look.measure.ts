@@ -37,8 +37,7 @@ test("overlay look idle and recording", async ({ electronApp, overlayWindow }) =
   await toggleDictation(electronApp);
   await expect(overlayWindow.locator('div[style*="scaleY("]')).toHaveCount(5);
   await overlayWindow.waitForTimeout(1500);
-  // The ring pulses on a CSS animation; pause every animation at its start so
-  // two runs capture the same frame.
+  // Pause every animation at its start, so two runs capture the same frame.
   await overlayWindow.evaluate(() => {
     for (const animation of document.getAnimations()) {
       animation.pause();

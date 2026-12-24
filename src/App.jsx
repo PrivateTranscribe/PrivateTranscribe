@@ -404,23 +404,6 @@ const ReadAloudVoiceBars = ({ readLevel, speaking }) => {
  */
 const MicVoiceBars = ({ micLevel }) => <VoiceBars level={useLevelSignal(micLevel)} />;
 
-/** The mint ring inside the recording button; it brightens with the voice. */
-const MicRing = ({ micLevel }) => {
-  const level = useLevelSignal(micLevel);
-  return (
-    <div
-      className="absolute inset-0 rounded-full"
-      style={{
-        border: `1.5px solid rgba(112,255,186,${0.25 + level * 0.4})`,
-        // Subtle scale-pulse at baseline; the level adds static lift on top
-        animation: "ring-pulse 2.4s ease-in-out infinite",
-        // Translate ring-pulse scale relative to current halo scale
-        transformOrigin: "center",
-      }}
-    />
-  );
-};
-
 /**
  * MicHalo - the outer ambient glow rendered *around* (not inside) the button.
  *
@@ -1425,7 +1408,6 @@ export default function App() {
       // Only a hover waits before opening; everything else, and every close,
       // happens at once.
       transitionDelay: micState === "hover" ? `${OVERLAY_HOVER_OPEN_DELAY_MS}ms` : "0ms",
-      backdropFilter: "blur(12px)",
       pointerEvents: "none",
     };
 
@@ -1769,8 +1751,6 @@ export default function App() {
                     <VoiceWaveIndicator isListening={false} />
                   )}
                 </div>
-
-                {micState === "recording" && <MicRing micLevel={micLevel} />}
 
                 {micState === "processing" && (
                   <div className="absolute inset-0 rounded-full border border-primary/15" />

@@ -98,8 +98,6 @@ test("where a recording's CPU goes", async ({ electronApp, overlayWindow }) => {
   await electronApp.context().tracing.start({ screenshots: false, snapshots: false });
   await window("recording, as shipped", electronApp, overlayWindow);
 
-  const ring = '[style*="ring-pulse"] { animation: none !important; }';
-  const blur = ".overlay-shell { backdrop-filter: none !important; }";
   const setOverride = (css: string) =>
     overlayWindow.evaluate((content) => {
       let tag = document.getElementById("pt-breakdown");
@@ -111,13 +109,6 @@ test("where a recording's CPU goes", async ({ electronApp, overlayWindow }) => {
       tag.textContent = content;
     }, css);
 
-  await setOverride(ring);
-  await window("recording, ring pulse off", electronApp, overlayWindow);
-  await setOverride(blur);
-  await window("recording, backdrop blur off", electronApp, overlayWindow);
-  await setOverride(`${ring}
-${blur}`);
-  await window("recording, ring pulse and blur off", electronApp, overlayWindow);
   await setOverride("* { animation: none !important; transition: none !important; }");
   await window("recording, every CSS animation and transition off", electronApp, overlayWindow);
   await setOverride("");
