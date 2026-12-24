@@ -367,15 +367,12 @@ class LinuxGlobalShortcutsPortal {
   }
 
   // GNOME sends no Deactivated for a key held while the screen locks, so the
-  // key would stay down and swallow the next press. The held press is
-  // reported as "locked", which discards it, as a lock does on Windows.
+  // key would stay down and swallow the next press. It is only forgotten here:
+  // discardDictationOnLinuxLock ends the dictation, held or not.
   async _watchScreenLock(bus) {
     const signal = bus.mangle(SCREENSAVER_PATH, SCREENSAVER_INTERFACE, "ActiveChanged");
     bus.signals.on(signal, ([active]) => {
-      if (this.bus !== bus || !active || !this.keyDown) return;
-      this.keyDown = false;
-      this.logger.log("[GlobalShortcutsPortal] The screen locked while the key was held");
-      this.callback?.(undefined, "locked");
+      if (this.bus === bus && active) this.keyDown = false;
     });
     try {
       await this._addMatch(SCREEN_LOCK_MATCH);

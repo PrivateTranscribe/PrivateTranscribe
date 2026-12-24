@@ -387,25 +387,16 @@ describe("losing the key while it is held", () => {
     expect(phases).toEqual(["down", "up"]);
   });
 
-  it("discards a key held while the screen locks, and takes the next press", async () => {
+  it("forgets a key held while the screen locks, and takes the next press", async () => {
     const { bus, phases } = await boundPortal();
     const lock = bus.mangle("/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged");
     bus.signals.emit(lock, [true]);
-    // GNOME sends no Deactivated for it, measured on Ubuntu 26.04.
-    expect(phases).toEqual(["down", "locked"]);
+    // GNOME sends no Deactivated for it, measured on Ubuntu 26.04. No key-up
+    // either: that would stop the recording and paste it.
+    expect(phases).toEqual(["down"]);
     bus.signals.emit(lock, [false]);
     bus.signals.emit(shortcutSignal(bus, "Activated"), [SESSION, "dictation"]);
-    expect(phases).toEqual(["down", "locked", "down"]);
-  });
-
-  it("ignores a lock while no key is held", async () => {
-    const { bus, phases } = await boundPortal();
-    bus.signals.emit(shortcutSignal(bus, "Deactivated"), [SESSION, "dictation"]);
-    bus.signals.emit(
-      bus.mangle("/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged"),
-      [true]
-    );
-    expect(phases).toEqual(["down", "up"]);
+    expect(phases).toEqual(["down", "down"]);
   });
 
   it("lets go of the held key when the app unbinds it", async () => {

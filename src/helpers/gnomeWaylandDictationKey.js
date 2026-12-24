@@ -138,8 +138,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 class GnomeWaylandDictationKey {
   /**
    * @param {object} [options]
-   * @param {(phase: "down"|"up"|"locked") => void} [options.onKey] the portal
-   *   reported the key; "locked" is a held key the screen lock interrupted
+   * @param {(phase: "down"|"up") => void} [options.onKey] the portal reported
+   *   the key
    * @param {GnomeShortcutManager} [options.tap] the custom-shortcut binder
    * @param {(onLost: Function) => LinuxGlobalShortcutsPortal} [options.createPortal]
    */
