@@ -297,20 +297,11 @@ class HotkeyManager {
     this.gnomeHoldHandler = handler;
   }
 
-  /** GNOME locked the screen while the held key was down. */
-  setGnomeLockHandler(handler) {
-    this.gnomeLockHandler = handler;
-  }
-
   // GNOME on Wayland, in a hold mode: the portal reports the key going down
   // and up. A key-up always goes through, so a press that started before the
   // key was paused cannot leave a hold running.
   _handleGnomeHoldKey(phase) {
     const handler = this.gnomeHoldHandler;
-    if (phase === "locked") {
-      this.gnomeLockHandler?.();
-      return;
-    }
     if (phase === "up") {
       handler?.keyUp();
       return;

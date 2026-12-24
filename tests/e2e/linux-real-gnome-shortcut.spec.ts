@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { installAppRequire, recordingHalo } from "./fixtures/app-drive";
+import { installAppRequire, readPastes, recordingHalo, recordPastes } from "./fixtures/app-drive";
 import type { ElectronApplication } from "@playwright/test";
 import { test, expect } from "./fixtures/electron-app";
 
@@ -499,6 +499,55 @@ test("a held key the screen lock interrupts is discarded, and the next press wor
       { timeout: 5_000 }
     )
     .toEqual(["start-dictation", "stop-dictation"]);
+});
+
+test("a hands-free dictation ends at the screen lock, and the next tap starts a new one", async ({
+  userDataDir,
+  controlPanel,
+  relaunchElectronApp,
+}) => {
+  test.setTimeout(120_000);
+  // Tap mode never opens the portal, which was the only part that heard a lock.
+  await controlPanel.evaluate(() => localStorage.setItem("activationMode", "tap"));
+  shareGnomeSettings(userDataDir);
+  const { electronApp: app, overlayWindow } = await relaunchElectronApp();
+  await expect
+    .poll(customKeybindings, { timeout: 30_000 })
+    .toContain("/custom-keybindings/PrivateTranscribe/'");
+
+  await allowMicrophone(app);
+  await recordPastes(app);
+  const sends = await recordSends(app);
+  const dictation = async () =>
+    (await sends())
+      .filter((m) => /^(start|stop|toggle|cancel|discard)-dictation$/.test(m.channel))
+      .map((m) => m.channel);
+  const session = graphicalSession();
+
+  pressKeys("tap", "ctrl+space");
+  await expect(recordingHalo(overlayWindow)).toBeVisible({ timeout: 5_000 });
+  // No key is down any more. Only the lock itself can end this recording.
+  await pause(1_000);
+  try {
+    execFileSync("sudo", ["-n", "loginctl", "lock-session", session]);
+    await expect
+      .poll(dictation, { timeout: 5_000 })
+      .toEqual(["toggle-dictation", "discard-dictation"]);
+    await expect(recordingHalo(overlayWindow)).toBeHidden({ timeout: 10_000 });
+  } finally {
+    execFileSync("sudo", ["-n", "loginctl", "unlock-session", session]);
+  }
+  await expect.poll(screenLocked, { timeout: 10_000 }).toBe(false);
+  await pause(3_000); // The recording the lock ended finishes.
+  expect(await dictation()).toEqual(["toggle-dictation", "discard-dictation"]);
+  expect(await readPastes(app)).toEqual([]);
+
+  // The next tap starts a recording. It used to stop the one from before the lock.
+  pressKeys("tap", "ctrl+space");
+  await expect(recordingHalo(overlayWindow)).toBeVisible({ timeout: 5_000 });
+  expect(await dictation()).toEqual(["toggle-dictation", "discard-dictation", "toggle-dictation"]);
+  pressKeys("tap", "ctrl+space");
+  await expect(recordingHalo(overlayWindow)).toBeHidden({ timeout: 10_000 });
 });
 
 test("a declined GNOME window keeps the key on tap until the user asks again", async ({
