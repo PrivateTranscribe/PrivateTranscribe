@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.29.0 - 2026-12-24
+
+### Added
+
+- PrivateTranscribe for Ubuntu 24.04 and 26.04, as a .deb package. Local dictation, pasting into other apps, Read Aloud and AI cleanup work on GNOME, with Wayland or X11. After the first install, new versions arrive through Ubuntu's Software Updater. On Ubuntu 26.04 with Wayland you can hold the dictation key to talk. On 24.04, and with X11, you tap to start and stop. Muting your voice call while you dictate, and highlighting the sentence in the app you read from, are still Windows only. If text goes missing in an app with a menu bar, pick a dictation key without Alt.
+
+### Changed
+
+- A saved GPT-4.1 or GPT-4.1 Mini moves to GPT-6 Luna on 14 January 2027, the day OpenAI stops them, and the app tells you once.
+- An API key is saved once you stop typing, press Enter or leave the field, instead of on every keystroke. Quitting or installing an update right after waits up to 3 seconds for the save.
+- Clear Cache deletes the Parakeet model as well as the Whisper models, and says so before it does.
+- The app asks our server for the newest GPU engine version only when the GPU engine card in General settings is open. Before, every launch asked.
+- The Try Parakeet card says when the model is already on your PC, instead of naming a 670 MB download.
+- On Windows the installed app takes about 137 MB less disk space. It no longer carries the macOS and Linux files of one of its libraries.
+
+### Fixed
+
+- Every setup step opens at its top. Before, a step after a long one opened scrolled down, with its heading out of sight.
+- Quitting during setup's Parakeet speed test no longer deletes the model you just downloaded, and setup never deletes a Parakeet model that was there before.
+- The Control Panel fits a screen smaller than its usual size, so the Next button in setup stays in view.
+
+### Security
+
+- Every .dll and .node file the app installs on Windows is signed, not only its programs.
+
 ## 0.28.3 - 2026-12-13
 
 ### Fixed
