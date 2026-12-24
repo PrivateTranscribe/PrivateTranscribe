@@ -481,7 +481,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DEB: ${{ steps.repo.outputs.deb }}
-        run: gh release upload "v$VERSION" "$DEB"
+        # A rerun builds the deb again and has already replaced it in the apt
+        # repository, so the copy here is replaced too.
+        run: gh release upload "v$VERSION" "$DEB" --clobber
 
       - name: Verify the live apt repository
         run: |
