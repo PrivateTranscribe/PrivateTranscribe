@@ -40,7 +40,12 @@ const recorder = (onStart: (self: any) => void = () => {}) => {
   return self;
 };
 
-function setup({ plan = {}, appStart = null as any, diarization = {} as any } = {}) {
+function setup({
+  plan = {},
+  appStart = null as any,
+  diarization = {} as any,
+  apps = [DISCORD, CHROME],
+} = {}) {
   const micWatcher: any = Object.assign(new EventEmitter(), {
     process: {},
     readings: 1,
@@ -84,7 +89,7 @@ function setup({ plan = {}, appStart = null as any, diarization = {} as any } = 
     engine,
     createAppAudio: () => app,
     createSpeech: () => speech,
-    listApps: async () => [DISCORD, CHROME],
+    listApps: async () => apps,
     isSupported: () => true,
     now: () => now,
     logger: { debug() {}, warn() {}, error() {} },
@@ -187,6 +192,21 @@ describe("recording a call", () => {
     expect(isAppOnMic()).toBe(false);
     micWatcher.readings = 0;
     expect(isAppOnMic()).toBeNull();
+  });
+
+  it("knows the call is over when Teams was picked before it opened its call process", async () => {
+    // Only the names Teams plays sound under at Start are in `processes`.
+    const teams = { pid: 90, processes: ["ms-teams"], id: "teams", label: "Microsoft Teams" };
+    const { manager, micWatcher } = setup({ apps: [teams] });
+    await manager.start({ ...danish, app: teams.pid });
+    const { isAppOnMic } = manager._session;
+    micWatcher.sessions = [{ pid: 91, name: "ms-teams_modulehost", active: true }];
+    expect(isAppOnMic()).toBe(true);
+    micWatcher.sessions = [
+      { pid: 91, name: "ms-teams_modulehost", active: false },
+      { pid: 70, name: "Discord", active: true },
+    ];
+    expect(isAppOnMic()).toBe(false);
   });
 
   it("can start the next call when one could not be opened", async () => {

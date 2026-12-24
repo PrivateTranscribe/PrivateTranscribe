@@ -25,7 +25,7 @@ const { CallSpeech } = require("./callSpeech");
 const { CallLanguage } = require("./callLanguage");
 const { AppAudioCapture, resolveAppAudioExecutable } = require("./appAudioCapture");
 const { listCallApps } = require("./callApps");
-const { normalizeProcessName } = require("./voiceApps");
+const { matchVoiceApp, normalizeProcessName } = require("./voiceApps");
 const { writeSpeechOnlyWav, matchSpeakers, splitText } = require("./callSpeakers");
 const { readTrackPcm, SAMPLES_PER_MS } = require("./callTrack");
 
@@ -287,10 +287,15 @@ class CallManager extends EventEmitter {
   }
 
   /** True, false, or null when the microphone watcher cannot tell. */
-  _isOnMic({ processes }) {
+  _isOnMic({ id, processes }) {
     if (!this.micWatcher.process || this.micWatcher.readings === 0) return null;
+    // `processes` is from the moment Start was pressed. Teams opens the process
+    // that holds the microphone when the call begins, so its id is asked too.
     return this.micWatcher.sessions.some(
-      ({ active, name }) => active && processes.includes(normalizeProcessName(name))
+      ({ active, name }) =>
+        active &&
+        (processes.includes(normalizeProcessName(name)) ||
+          (id !== null && matchVoiceApp(name)?.id === id))
     );
   }
 
