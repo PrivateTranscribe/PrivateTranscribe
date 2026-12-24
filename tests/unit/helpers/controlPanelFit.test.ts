@@ -150,6 +150,27 @@ describe("the Control Panel on a small screen", () => {
     expect(win.minimum).toEqual({ width: 900, height: 560 });
   });
 
+  // Ubuntu's work area at 1024x768 is 2 px narrower than the usual minimum.
+  it("fits again when the resolution goes from small to large and back", () => {
+    const { win, screen, setDisplay } = setup(
+      { x: 100, y: 40, width: 960, height: 640 },
+      UBUNTU,
+      1,
+      "linux"
+    );
+    const changeTo = (next: typeof SMALL, at: Partial<Rect>) => {
+      setDisplay(next);
+      win.bounds = { ...win.bounds, ...at };
+      screen.emit("display-metrics-changed");
+      vi.advanceTimersByTime(SETTLE_MS);
+    };
+    changeTo({ id: 5, workArea: { x: 66, y: 32, width: 1854, height: 1048 } }, {});
+    expect(win.minimum).toEqual(MINIMUM);
+    // The desktop grows the window to that minimum, and moves it as the screen shrinks.
+    changeTo(UBUNTU, { x: 50, width: MINIMUM.width });
+    expect(win.bounds).toEqual({ x: 66, y: 40, width: 958, height: 640 });
+  });
+
   // GNOME leaves a maximised window at its old size, past the edges, for as long as
   // its minimum is larger than the screen (Ubuntu at 1024x768, 15 December).
   it("lowers the minimum of a maximised window when the screen gets too small", () => {

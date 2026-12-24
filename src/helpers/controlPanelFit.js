@@ -46,8 +46,8 @@ function fitToWorkArea({ bounds, wanted, workArea }) {
 const sameSize = (a, b) =>
   Math.abs(a.width - b.width) <= ROUNDING_PX && Math.abs(a.height - b.height) <= ROUNDING_PX;
 
-const holds = (area, size) =>
-  size.width <= area.width + ROUNDING_PX && size.height <= area.height + ROUNDING_PX;
+const holds = (area, size, tolerance = 0) =>
+  size.width <= area.width + tolerance && size.height <= area.height + tolerance;
 
 /**
  * Fit the window to its display now, and again whenever it lands on another
@@ -89,7 +89,8 @@ function keepControlPanelOnScreen(win, screen, minimum, platform = process.platf
     if (display === fittedTo) return;
     fittedTo = display;
     const atStart = !lastArea;
-    const spread = !atStart && !holds(lastArea, bounds) && screen.getAllDisplays().length > 1;
+    const spread =
+      !atStart && !holds(lastArea, bounds, ROUNDING_PX) && screen.getAllDisplays().length > 1;
     const wasShrunk = Boolean(shrunkTo && sameSize(bounds, shrunkTo));
     lastArea = workArea;
 
