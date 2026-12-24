@@ -22,6 +22,8 @@ export const SHOWCASE_STATS = {
 /** Consecutive local days of activity, ending today, behind the "7 days" streak. */
 export const SHOWCASE_STREAK_DAYS = 7;
 
+type ShowcaseDictation = { text: string; daysAgo: number; hourUtc: number };
+
 /**
  * `daysAgo` is a LOCAL calendar offset; `hourUtc` is the UTC hour written to the
  * row. The app parses a bare "YYYY-MM-DD HH:MM:SS" as UTC and then reads the
@@ -30,7 +32,7 @@ export const SHOWCASE_STREAK_DAYS = 7;
  *
  * Grouping on the History page: 0 is Today, 1 is Yesterday, 2-6 are This Week.
  */
-export const SHOWCASE_DICTATIONS: { text: string; daysAgo: number; hourUtc: number }[] = [
+export const SHOWCASE_DICTATIONS: ShowcaseDictation[] = [
   {
     text: "Review the authentication flow, identify why the integration tests fail after token refresh, fix the root cause, and run the smallest relevant test suite before committing.",
     daysAgo: 0,
@@ -104,8 +106,11 @@ const stamp = (daysAgo: number, hourUtc: number, minute: number) =>
  *
  * Call before the renderer reads the data, then reload the control panel.
  */
-export async function seedShowcaseDatabase(electronApp: ElectronApplication): Promise<void> {
-  const rows = SHOWCASE_DICTATIONS.map((entry, index) => ({
+export async function seedShowcaseDatabase(
+  electronApp: ElectronApplication,
+  dictations = SHOWCASE_DICTATIONS
+): Promise<void> {
+  const rows = dictations.map((entry, index) => ({
     text: entry.text,
     timestamp: stamp(entry.daysAgo, entry.hourUtc, (index * 7) % 60),
   }));
