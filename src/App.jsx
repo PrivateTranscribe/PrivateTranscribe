@@ -15,6 +15,7 @@ import {
   Play,
   Pause,
   Square,
+  Trash2,
 } from "lucide-react";
 import { useToast } from "./components/ui/Toast";
 import { useWindowDrag } from "./hooks/useWindowDrag";
@@ -1348,6 +1349,11 @@ export default function App() {
     [toast, closeContextMenu]
   );
 
+  const handleDiscardRecording = useCallback(() => {
+    cancelRecording();
+    closeContextMenu();
+  }, [cancelRecording, closeContextMenu]);
+
   const openAudioInputSettings = useCallback(async () => {
     await window.electronAPI?.openSoundInputSettings?.();
     closeContextMenu();
@@ -2032,6 +2038,19 @@ export default function App() {
 
             {activeSubmenu === "root" && (
               <>
+                {/* What Escape does, for a hand on the mouse and for Linux,
+                    where the overlay never hears a key. */}
+                {isRecording && (
+                  <>
+                    <MenuRow
+                      icon={Trash2}
+                      label="Discard recording"
+                      onClick={handleDiscardRecording}
+                    />
+                    <div className="h-px bg-white/10 mx-1 my-1.5" />
+                  </>
+                )}
+
                 <MenuRow
                   icon={EyeOff}
                   label="Hide overlay"
