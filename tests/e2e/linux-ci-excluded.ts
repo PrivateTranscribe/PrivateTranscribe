@@ -1,14 +1,22 @@
 /**
  * Spec files the Linux CI job leaves out (#185), with the reason for each.
  *
- * The job runs the e2e suite under Xvfb on a clean GitHub runner: no models
- * in ~/.cache, no keyring, no sound server. These files failed there in two
- * full runs on Ubuntu 24.04 at 25a7708; every other file passed both times.
+ * The job runs the e2e suite under Xvfb on a clean GitHub runner: no keyring,
+ * no sound server, and no model in ~/.cache but Whisper base. These files
+ * failed there in two full runs on Ubuntu 24.04 at 25a7708, before the job had
+ * that model; every other file passed both times.
  * The list only applies when PT_E2E_LINUX_CI is set, so local runs and
  * Windows runs still run everything.
  *
  * Remove a file from the list once it passes under `PT_E2E_LINUX_CI=1
  * xvfb-run -a npx playwright test <file>` on Linux.
+ *
+ * The job now has the Whisper base model, so try the files that name a Whisper
+ * model next. Eight of them need more: converse-voice and readaloud-then-dictation the
+ * Kokoro voice, dictation-during-file and transcribe-no-speaker-turns Whisper
+ * small-en-tdrz, dictation-first-run-feedback Whisper medium,
+ * dictation-trailing-credit Whisper turbo, and local-cleanup-under-load and
+ * local-model-download-away the local cleanup model.
  */
 export const LINUX_CI_EXCLUDED: Record<string, string> = {
   "agent-mode.spec.ts": "needs the Whisper base model, which the runner does not have",
