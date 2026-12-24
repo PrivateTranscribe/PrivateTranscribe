@@ -47,6 +47,23 @@ describe("Linux autostart entry", () => {
     expect(text).toContain("Type=Application");
   });
 
+  // Removing the package leaves the entry behind in the home folder (#222).
+  test("the entry is skipped when the app is no longer installed", () => {
+    const tryExec = (command: string[]) =>
+      autostart
+        .buildAutostartEntry({ command, launchMode: "tray" })
+        .split("\n")
+        .find((line: string) => line.startsWith("TryExec="));
+    expect(tryExec(["/opt/PrivateTranscribe/privatetranscribe"])).toBe(
+      "TryExec=/opt/PrivateTranscribe/privatetranscribe"
+    );
+    // A plain path, unlike Exec, which is a command line with quotes.
+    expect(tryExec(["/home/u/My Apps/Private$Transcribe.AppImage"])).toBe(
+      "TryExec=/home/u/My Apps/Private$Transcribe.AppImage"
+    );
+    expect(tryExec(["/e/electron", "/src/app"])).toBe("TryExec=/e/electron");
+  });
+
   test("turning it off removes the entry", () => {
     autostart.setAutostartEnabled(true, { ...options, launchMode: "tray", command: ["/x"] });
     expect(autostart.setAutostartEnabled(false, options)).toBe(false);
