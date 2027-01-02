@@ -160,6 +160,24 @@ describe("HotkeyManager GNOME hold state", () => {
     expect(manager.getGnomeHoldState().probed).toBe(true);
   });
 
+  it("binds the old key again when GNOME can't bind the one just chosen", async () => {
+    const mod = await loadHotkeyManager("linux");
+    const HotkeyManager = mod.default ?? mod;
+    const manager = new HotkeyManager();
+    const registerKeybinding = vi.fn(async (shortcut: string) => shortcut !== "<Control>num1");
+    manager.gnomeManager = { registerKeybinding };
+    manager.currentHotkey = "Control+Space";
+
+    expect(await manager.bindGnomeAfterCapture("Control+num1")).toBe(false);
+    expect(registerKeybinding.mock.calls).toEqual([["<Control>num1"], ["<Control>space"]]);
+    expect(manager.currentHotkey).toBe("Control+Space");
+
+    registerKeybinding.mockClear();
+    expect(await manager.bindGnomeAfterCapture("Alt+K")).toBe(true);
+    expect(registerKeybinding.mock.calls).toEqual([["<Alt>k"]]);
+    expect(manager.currentHotkey).toBe("Alt+K");
+  });
+
   it("leaves a mode change to the start-up bind until the saved key is read", async () => {
     const mod = await loadHotkeyManager("linux");
     const HotkeyManager = mod.default ?? mod;
@@ -210,7 +228,7 @@ describe("HotkeyManager without the app's D-Bus service on GNOME", () => {
       expect(await new HotkeyManager().initializeGnomeShortcuts(vi.fn())).toBe(false);
       expect(fallBackTo).toHaveBeenCalledTimes(1);
       // The argument is Electron's globalShortcut, which the electron mock can't
-    // reach inside a CommonJS helper; the registry's own test covers the move.
+      // reach inside a CommonJS helper; the registry's own test covers the move.
     }
   );
 });

@@ -75,6 +75,15 @@ describe("GNOME's custom shortcut list", () => {
     expect(gsettings.list()).toBe(`['${OURS}']`);
   });
 
+  it("never drops a modifier, which would bind a shorter key than the user chose", () => {
+    const convert = GnomeShortcutManager.convertToGnomeFormat;
+    expect(convert("CmdOrCtrl+Alt+K")).toBe("<Control><Alt>k");
+    expect(convert("CommandOrControl+Shift+Space")).toBe("<Control><Shift>space");
+    expect(convert("Super+K")).toBe("<Super>k");
+    expect(convert("AltGr+Ctrl+K")).toBe("");
+    expect(GnomeShortcutManager.isValidShortcut(convert("AltGr+Ctrl+K"))).toBe(false);
+  });
+
   it("binds Read Aloud's Linux playback keys, Ctrl+Alt+Comma and Period", () => {
     for (const [accelerator, gnome] of [
       ["Ctrl+Alt+,", "<Control><Alt>comma"],

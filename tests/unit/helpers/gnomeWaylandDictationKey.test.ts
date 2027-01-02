@@ -636,6 +636,42 @@ describe("GnomeWaylandDictationKey", () => {
     expect(timedOut).toBe(false);
   });
 
+  it.each(["<Control>num1", ""])(
+    "keeps the hold key working when GNOME can't bind the new one (%s)",
+    async (invalid) => {
+      const { key, steps } = keyWith({}, [], fakeDeclined(), ["dictation-control-space"]);
+      key.setWantsHold(true);
+      expect(await key.registerKeybinding("<Control>space")).toBe(true);
+      steps.length = 0;
+
+      expect(await key.updateKeybinding(invalid)).toBe(false);
+
+      expect(steps).toEqual([]);
+      expect(key.getHoldState()).toMatchObject({ active: true });
+      // The next mode change still binds the key that works.
+      key.setWantsHold(false);
+      await key.updateKeybinding("<Control>space");
+      expect(steps).toEqual(["portal:unregister", "tap:register <Control>space"]);
+    }
+  );
+
+  it("falls back to tap when the portal stops while an allowed key binds", async () => {
+    const { key, steps, lose } = keyWith(
+      { outcome: REGISTRATION.SUPERSEDED },
+      [],
+      fakeDeclined(),
+      ["dictation-control-space"]
+    );
+    key.setWantsHold(true);
+    const bound = key.registerKeybinding("<Control>space");
+    lose("the portal stopped");
+
+    expect(await bound).toBe(true);
+    expect(key.isRegistered).toBe(true);
+    expect(steps.at(-1)).toBe("tap:register <Control>space");
+    expect(key.getHoldState()).toMatchObject({ active: false, failed: true });
+  });
+
   it("takes away a dictation entry an earlier run left, before the hold binds", async () => {
     const { key, steps, tap, approved } = keyWithWindow({ releaseWaitMs: 40 });
     // A crash left the entry in GNOME's list; this run never registered it.

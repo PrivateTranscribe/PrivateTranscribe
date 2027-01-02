@@ -321,6 +321,22 @@ class HotkeyManager {
     return this.gnomeManager.updateKeybinding(gnomeHotkey);
   }
 
+  /**
+   * Bind the key again once the hotkey field has stopped listening, which took
+   * the GNOME binding away. When GNOME can't bind the new key, the old one comes
+   * back, or no key would start a dictation.
+   */
+  async bindGnomeAfterCapture(hotkey) {
+    const bind = (key) =>
+      this.gnomeManager.registerKeybinding(GnomeShortcutManager.convertToGnomeFormat(key));
+    if (await bind(hotkey)) {
+      this.currentHotkey = hotkey;
+      return true;
+    }
+    if (this.currentHotkey && this.currentHotkey !== hotkey) await bind(this.currentHotkey);
+    return false;
+  }
+
   /** Show GNOME's hold dialog again, after a decline or from setup. */
   async askGnomeHoldAgain() {
     if (!this.useGnome || !this.gnomeManager?.askAgain) return false;
