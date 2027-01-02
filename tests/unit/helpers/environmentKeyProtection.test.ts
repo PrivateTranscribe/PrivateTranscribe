@@ -84,6 +84,25 @@ describe("EnvironmentManager key protection", () => {
     expect(await manager.getKeyProtection()).toBe("plain");
   });
 
+  it.each(["win32", "linux"])(
+    "is plain on %s when encryption is gone and an older encrypted store is still there",
+    async (platform) => {
+      setPlatform(platform);
+      await new EnvironmentManager(runtime()).saveOpenAIKey("sk-test-only-old");
+      const store = path.join(userDataDir, "keys.enc");
+      const before = fs.readFileSync(store);
+
+      encryptionAvailable = false;
+      const manager = new EnvironmentManager(runtime());
+      expect(await manager.saveGroqKey("gsk-test-only-new")).toEqual({ success: true });
+
+      const plain = fs.readFileSync(path.join(userDataDir, ".env"), "utf8");
+      expect(plain).toContain("gsk-test-only-new");
+      expect(fs.readFileSync(store)).toEqual(before);
+      expect(await manager.getKeyProtection()).toBe("plain");
+    }
+  );
+
   it("is protected on Windows, where every store starts v10", async () => {
     setPlatform("win32");
     prefix = "v10";

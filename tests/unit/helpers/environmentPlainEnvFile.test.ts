@@ -7,7 +7,7 @@
  * own keys, so a rewrite must keep every other line.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -42,7 +42,11 @@ const TOUCHED_KEYS = [
   "PT_CONVERSE_CLAUDE_BIN",
 ];
 
-type Manager = { ready: Promise<void>; saveAllKeysToEnvFile: () => Promise<unknown> };
+type Manager = {
+  ready: Promise<void>;
+  saveAllKeysToEnvFile: () => Promise<unknown>;
+  saveOpenAIKey: (key: string) => Promise<unknown>;
+};
 
 let userDataDir = "";
 let encryptionAvailable = true;
@@ -102,6 +106,39 @@ describe("EnvironmentManager plain .env rewrite", () => {
     fs.rmSync(userDataDir, { recursive: true, force: true });
     clearTouchedKeys();
   });
+
+  it.each([true, false])(
+    "leaves a file it can't read as it is and says the save failed (encryption: %s)",
+    async (available) => {
+      encryptionAvailable = available;
+      const contents = "PRIVOCA_DISABLE_CONTEXT_CAPTURE=true\nDICTATION_KEY=F8\n";
+      writeEnvFile(contents);
+      const manager = await createManager();
+
+      // The fs object the manager itself reads through.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const nodeFs = require("fs") as typeof fs;
+      const read = nodeFs.readFileSync;
+      const spy = vi.spyOn(nodeFs, "readFileSync").mockImplementation(((
+        file: fs.PathOrFileDescriptor,
+        options: "utf8"
+      ) => {
+        if (file !== envPath()) return read(file, options);
+        throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      }) as typeof fs.readFileSync);
+      try {
+        process.env.DICTATION_KEY = "F9";
+        await expect(manager.saveAllKeysToEnvFile()).rejects.toThrow();
+        // Without encryption this file is where the key would have gone.
+        expect(await manager.saveOpenAIKey("sk-test-only-unreadable")).toMatchObject({
+          success: available,
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(readEnvFile()).toBe(contents);
+    }
+  );
 
   it("keeps the guides' debug and privacy lines, with their comments, when a setting changes", async () => {
     writeEnvFile(
