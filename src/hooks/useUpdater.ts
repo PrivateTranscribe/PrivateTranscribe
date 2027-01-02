@@ -63,6 +63,10 @@ const stateListeners = new Set<(state: UpdateState) => void>();
 let listenersRegistered = false;
 const cleanupFunctions: Array<() => void> = [];
 
+// True while a quiet check runs: its caller shows a failure in place, so the
+// shared error, which opens a toast or a dialog, stays clear.
+let quietCheck = false;
+
 /**
  * Notify all hook instances of state changes
  */
@@ -168,7 +172,7 @@ function registerEventListeners() {
         isChecking: false,
         isDownloading: false,
         isInstalling: false,
-        error: error instanceof Error ? error : new Error(String(error)),
+        ...(quietCheck ? {} : { error: error instanceof Error ? error : new Error(String(error)) }),
       });
     });
     if (dispose) cleanupFunctions.push(dispose);
@@ -236,9 +240,11 @@ export function useUpdater() {
   }, []);
 
   /**
-   * Check for updates manually
+   * Check for updates manually. A quiet check only throws on failure, for a
+   * caller that shows it in place.
    */
-  const checkForUpdates = useCallback(async () => {
+  const checkForUpdates = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    quietCheck = quiet;
     updateGlobalState({ isChecking: true, error: null });
     try {
       const result = await window.electronAPI.checkForUpdates();
@@ -247,9 +253,11 @@ export function useUpdater() {
     } catch (error) {
       updateGlobalState({
         isChecking: false,
-        error: error instanceof Error ? error : new Error(String(error)),
+        ...(quiet ? {} : { error: error instanceof Error ? error : new Error(String(error)) }),
       });
       throw error;
+    } finally {
+      quietCheck = false;
     }
   }, []);
 
