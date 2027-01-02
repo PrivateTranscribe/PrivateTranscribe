@@ -1079,7 +1079,7 @@ This is the app's production dependency tree for Windows x64, taken from `packag
 - `is-hexadecimal@2.0.1`: `MIT`, <https://github.com/wooorm/is-hexadecimal>, licence text 27
 - `is-plain-obj@4.1.0`: `MIT`, <https://github.com/sindresorhus/is-plain-obj>, licence text 46
 - `isarray@1.0.0`: `MIT`, by Julian Gruber, <https://github.com/juliangruber/isarray>, no licence file in the package
-- `js-yaml@4.3.2`: `MIT`, <https://github.com/nodeca/js-yaml>, licence text 72
+- `js-yaml@4.3.3`: `MIT`, <https://github.com/nodeca/js-yaml>, licence text 72
 - `json-stringify-safe@5.0.1`: `ISC`, <https://github.com/isaacs/json-stringify-safe>, licence text 73
 - `jsonfile@6.2.0`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 74
 - `jsonfile@6.2.1`: `MIT`, <https://github.com/jprichardson/node-jsonfile>, licence text 74
@@ -3929,7 +3929,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #### Licence text 72
 
-Used by `js-yaml@4.3.2`.
+Used by `js-yaml@4.3.3`.
 
 ```text
 (The MIT License)

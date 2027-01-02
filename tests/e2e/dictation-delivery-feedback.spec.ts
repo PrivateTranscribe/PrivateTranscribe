@@ -215,6 +215,7 @@ test.describe("dictation delivery feedback", () => {
     electronApp,
     overlayWindow,
   }) => {
+    test.skip(process.platform !== "linux", "only Linux asks which paste tool it has");
     await configureDictation(overlayWindow);
     await breakDelivery(electronApp, "gnome-no-reason");
     await dictate(electronApp, overlayWindow);

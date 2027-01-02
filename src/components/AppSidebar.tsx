@@ -6,6 +6,7 @@ import { navGroups, visibleNavGroups } from "./sidebarNav";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { formatHotkeyLabel } from "../utils/hotkeys";
 import FeedbackDialog from "./FeedbackDialog";
+import SidebarVersion from "./SidebarVersion";
 
 export type PageId =
   | "home"
@@ -322,28 +323,7 @@ export default function AppSidebar({
           }
         />
 
-        {/* Version, plus a marker when a development or unpacked copy runs. */}
-        {currentVersion && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <p
-              style={{
-                fontSize: "10px",
-                color: "var(--color-border-hover)",
-                margin: 0,
-              }}
-            >
-              v{currentVersion}
-            </p>
-            <span
-              style={{
-                fontSize: "9px",
-                color: "var(--color-muted-foreground)",
-              }}
-            >
-              {buildLabel}
-            </span>
-          </div>
-        )}
+        {currentVersion && <SidebarVersion version={currentVersion} buildLabel={buildLabel} />}
       </div>
     </div>
   );
