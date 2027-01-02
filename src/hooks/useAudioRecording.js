@@ -719,9 +719,12 @@ export const useAudioRecording = (toast, options = {}) => {
             // Only report a fallback when dispatch itself failed. Unconfirmed
             // attempts still keep the transcript on the clipboard and in History.
             const reason = delivery.pasteFallbackReason;
+            const platform = window.electronAPI?.getPlatform?.() ?? "win32";
             // A paste that failed before GNOME's portal ran has no reason,
-            // but on GNOME Wayland the keys are still GNOME's.
+            // but on GNOME Wayland the keys are still GNOME's. Only Linux asks:
+            // the next dictation can't start until this has been answered.
             const gnomeSession =
+              platform === "linux" &&
               !reason &&
               (await window.electronAPI
                 ?.checkPasteTools?.()
@@ -730,7 +733,7 @@ export const useAudioRecording = (toast, options = {}) => {
             const description = pasteFallbackDescription({
               reason,
               gnomeSession,
-              platform: window.electronAPI?.getPlatform?.() ?? "win32",
+              platform,
             });
             toastRef.current?.({
               title: "Text copied",
