@@ -55,7 +55,12 @@ import {
   pickSetupWhisperModel,
 } from "../utils/setupModelChoice";
 import { describeDownloadError, describeGpuCheckFailure } from "../utils/gpuSetupMessages";
-import { canHoldToTalk, setGnomeHoldAvailable } from "../utils/holdToTalk";
+import {
+  canHoldToTalk,
+  setGnomeHoldAvailable,
+  setupDoneHint,
+  workingActivationMode,
+} from "../utils/holdToTalk";
 import type { GnomeHoldState } from "../types/electron";
 import type { HardwareDetectionResult } from "../types/electron";
 
@@ -846,6 +851,10 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     if (currentStep === 2) setSkippedModelSetup(false);
   }, [currentStep]);
 
+  const setupKey = { activationMode, tapOnly: isUsingGnomeHotkeys, gnomeHold };
+  const workingMode = workingActivationMode(setupKey);
+  const doneHint = setupDoneHint(setupKey);
+
   const renderStep = () => {
     switch (currentStep) {
       case 0: // Welcome
@@ -1398,9 +1407,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               <div className="flex items-center gap-2">
                 <SectionLabel as="span">Test</SectionLabel>
                 <span className="text-xs text-muted-foreground/60">
-                  {activationMode === "tap" || isUsingGnomeHotkeys
+                  {workingMode === "tap"
                     ? `${readableHotkey} to start/stop`
-                    : activationMode === "tapHold"
+                    : workingMode === "tapHold"
                       ? `Tap or hold ${readableHotkey}`
                       : `Hold ${readableHotkey}`}
                 </span>
@@ -1434,15 +1443,11 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   You&apos;re all set!
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  {activationMode === "push" ? "Hold" : "Press"}{" "}
+                  {doneHint.before}{" "}
                   <kbd className="px-1.5 py-0.5 rounded border border-border bg-muted/50 text-foreground font-mono text-xs">
                     {readableHotkey}
                   </kbd>{" "}
-                  {activationMode === "push"
-                    ? "while speaking, then release to transcribe."
-                    : activationMode === "tapHold"
-                      ? "to start dictating, or hold it while speaking."
-                      : "to start dictating into any app."}
+                  {doneHint.after}
                 </p>
                 {useLocalWhisper && skippedModelSetup && (
                   <p className="text-xs text-muted-foreground">
