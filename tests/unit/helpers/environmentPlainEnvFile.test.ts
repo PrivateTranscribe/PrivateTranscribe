@@ -108,7 +108,7 @@ describe("EnvironmentManager plain .env rewrite", () => {
   });
 
   it.each([true, false])(
-    "leaves a file it can't read as it is and says the save failed (encryption: %s)",
+    "leaves a file it can't read as it is, and says so only when a key is lost (encryption: %s)",
     async (available) => {
       encryptionAvailable = available;
       const contents = "PRIVOCA_DISABLE_CONTEXT_CAPTURE=true\nDICTATION_KEY=F8\n";
@@ -128,11 +128,15 @@ describe("EnvironmentManager plain .env rewrite", () => {
       }) as typeof fs.readFileSync);
       try {
         process.env.DICTATION_KEY = "F9";
-        await expect(manager.saveAllKeysToEnvFile()).rejects.toThrow();
+        // No key is at stake yet, so setup can finish.
+        await expect(manager.saveAllKeysToEnvFile()).resolves.toMatchObject({ success: true });
         // Without encryption this file is where the key would have gone.
         expect(await manager.saveOpenAIKey("sk-test-only-unreadable")).toMatchObject({
           success: available,
         });
+        const bulkSave = manager.saveAllKeysToEnvFile();
+        if (available) await expect(bulkSave).resolves.toMatchObject({ success: true });
+        else await expect(bulkSave).rejects.toThrow("could not be written");
       } finally {
         spy.mockRestore();
       }

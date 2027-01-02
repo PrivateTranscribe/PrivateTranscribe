@@ -501,11 +501,16 @@ class EnvironmentManager {
   /**
    * Persist all current keys.  Called by IPC handlers that bulk-save settings.
    * Replaces the old saveAllKeysToEnvFile().
+   *
+   * Rejects only when a key was lost: setup stays open on a failure, and a
+   * settings file that can't be written must not keep anyone out of the app.
    */
   async saveAllKeysToEnvFile() {
     await this.ready;
     await this._persistEncryptedStore();
-    if (!this._persistPlainEnvFile()) throw new Error("The settings file could not be written");
+    const written = this._persistPlainEnvFile();
+    const holdsKeys = this._encryptionChecked && !this._encryptionAvailable && this._hasSavedKey();
+    if (!written && holdsKeys) throw new Error("The API keys could not be written to disk");
     return { success: true, path: this._plainEnvPath };
   }
 
