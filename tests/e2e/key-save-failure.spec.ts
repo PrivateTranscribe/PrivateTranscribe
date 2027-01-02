@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { catchInstance } from "./fixtures/app-drive";
 import { expect, test } from "./fixtures/electron-app";
 import { unlockTesterAccess } from "./fixtures/tester-access";
 
@@ -107,6 +108,44 @@ test("a key that cannot be written shows a notice and still works until the app 
     await expect(page.getByText("API key not saved", { exact: true })).toHaveCount(0);
   } finally {
     if (process.platform === "win32") fs.chmodSync(storePath, 0o666);
+  }
+});
+
+test("a key saved without encryption says so, beside an older encrypted store", async ({
+  controlPanel: page,
+  electronApp,
+  userDataDir,
+}) => {
+  const field = await openOpenAIKeyField(page);
+  await field.fill("sk-e2e-made-up-encrypted");
+  await expect(page.getByText("API key saved", { exact: true })).toBeVisible();
+  const note = page.getByTestId("key-protection-note");
+  await page.waitForTimeout(1500);
+  if (process.platform === "win32") await expect(note).toHaveCount(0);
+
+  // The state the app is in when Windows or the keyring can't encrypt at start.
+  await catchInstance(electronApp, {
+    key: "environment",
+    modulePath: "src/helpers/environment.js",
+    method: "getKeyProtection",
+  });
+  await page.evaluate(() => window.electronAPI.getKeyProtection?.());
+  await electronApp.evaluate(() => {
+    const live = (globalThis as unknown as { __ptE2eLive: Record<string, any> }).__ptE2eLive;
+    live.environment._encryptionAvailable = false;
+  });
+
+  await field.fill("sk-e2e-made-up-plain");
+  await expect(note).toHaveText(
+    "This PC couldn't encrypt the key, so it is saved unencrypted in PrivateTranscribe's settings folder."
+  );
+  expect(fs.existsSync(path.join(userDataDir, "keys.enc"))).toBe(true);
+  if (proofDir) {
+    fs.mkdirSync(proofDir, { recursive: true });
+    await page.screenshot({
+      path: path.join(proofDir, "key-saved-unencrypted.png"),
+      animations: "disabled",
+    });
   }
 });
 

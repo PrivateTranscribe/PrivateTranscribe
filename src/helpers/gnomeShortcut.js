@@ -14,6 +14,20 @@ const KEYBINDING_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys.custom-k
 const VALID_SHORTCUT_PATTERN =
   /^(<(Control|Alt|Shift|Super)>)*(F([1-9]|1[0-9]|2[0-4])|[a-z0-9]|space|escape|tab|backspace|grave|pause|scroll_lock|insert|delete|home|end|page_up|page_down|up|down|left|right|return|print|comma|period)$/i;
 
+// Map Electron modifier names to GNOME's
+const ELECTRON_TO_GNOME_MODIFIER_MAP = {
+  commandorcontrol: "<Control>",
+  cmdorctrl: "<Control>",
+  control: "<Control>",
+  ctrl: "<Control>",
+  alt: "<Alt>",
+  option: "<Alt>",
+  shift: "<Shift>",
+  super: "<Super>",
+  meta: "<Super>",
+  win: "<Super>",
+};
+
 // Map Electron key names to GNOME keysym names
 const ELECTRON_TO_GNOME_KEY_MAP = {
   pageup: "page_up",
@@ -277,17 +291,10 @@ class GnomeShortcutManager {
     }
 
     const key = parts.pop();
-    const modifiers = parts
-      .map((mod) => {
-        const m = mod.toLowerCase();
-        if (m === "commandorcontrol" || m === "control" || m === "ctrl") return "<Control>";
-        if (m === "alt") return "<Alt>";
-        if (m === "shift") return "<Shift>";
-        if (m === "super" || m === "meta") return "<Super>";
-        return "";
-      })
-      .filter(Boolean)
-      .join("");
+    const modifiers = parts.map((mod) => ELECTRON_TO_GNOME_MODIFIER_MAP[mod.toLowerCase()]);
+    // Left out, a modifier GNOME doesn't have would bind a shorter key than the
+    // one the user chose.
+    if (modifiers.includes(undefined)) return "";
 
     let gnomeKey = key.toLowerCase();
 
@@ -301,7 +308,7 @@ class GnomeShortcutManager {
       gnomeKey = ELECTRON_TO_GNOME_KEY_MAP[gnomeKey];
     }
 
-    return modifiers + gnomeKey;
+    return modifiers.join("") + gnomeKey;
   }
 
   close() {

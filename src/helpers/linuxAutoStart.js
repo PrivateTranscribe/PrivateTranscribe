@@ -75,6 +75,9 @@ function buildAutostartEntry({ command, launchMode }) {
     "Type=Application",
     "Name=PrivateTranscribe",
     "Comment=Start PrivateTranscribe when you log in",
+    // Removing the app leaves this file in the user's home folder. The desktop
+    // skips an entry whose TryExec is gone. It is a plain path, not quoted as Exec is.
+    `TryExec=${String(command[0]).replace(/\\/g, "\\\\")}`,
     `Exec=${args.map(quoteExecArg).join(" ")}`,
     "Icon=privatetranscribe",
     "Terminal=false",

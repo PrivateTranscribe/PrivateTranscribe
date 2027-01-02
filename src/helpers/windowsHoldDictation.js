@@ -1,3 +1,5 @@
+const { watchLinuxScreenLock } = require("./linuxScreenLock");
+
 /**
  * The Windows hotkey's tap and hold callbacks for ActivationGestureController,
  * turned into dictation messages for the overlay.
@@ -87,6 +89,19 @@ function discardDictationOnLock({ powerMonitor, gestureController, windowManager
   return () => powerMonitor.removeListener("lock-screen", onLock);
 }
 
+/**
+ * The same on GNOME, where Electron reports no lock. The unlock is passed on
+ * too: the overlay keeps its "PC locked" notice until it hears of one.
+ */
+function discardDictationOnLinuxLock({ gestureController, windowManager, logger, ...watch }) {
+  return watchLinuxScreenLock({
+    ...watch,
+    logger,
+    onLock: () => discardHeldDictation({ gestureController, windowManager, logger }),
+    onUnlock: () => windowManager.notifyScreenUnlocked(),
+  });
+}
+
 /** Discard the dictation the screen lock interrupted. */
 function discardHeldDictation({ gestureController, windowManager, logger }) {
   // The overlay hears of the lock first, while it still knows which hold
@@ -98,4 +113,8 @@ function discardHeldDictation({ gestureController, windowManager, logger }) {
   }
 }
 
-module.exports = { createWindowsHoldDictation, discardDictationOnLock, discardHeldDictation };
+module.exports = {
+  createWindowsHoldDictation,
+  discardDictationOnLock,
+  discardDictationOnLinuxLock,
+};

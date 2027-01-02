@@ -138,8 +138,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 class GnomeWaylandDictationKey {
   /**
    * @param {object} [options]
-   * @param {(phase: "down"|"up"|"locked") => void} [options.onKey] the portal
-   *   reported the key; "locked" is a held key the screen lock interrupted
+   * @param {(phase: "down"|"up") => void} [options.onKey] the portal reported
+   *   the key
    * @param {GnomeShortcutManager} [options.tap] the custom-shortcut binder
    * @param {(onLost: Function) => LinuxGlobalShortcutsPortal} [options.createPortal]
    */
@@ -282,6 +282,11 @@ class GnomeWaylandDictationKey {
    * bind opened GNOME's window, once the user has answered it.
    */
   async _bind(shortcut) {
+    // Refused before anything changes, so the key that works now stays bound.
+    if (!GnomeShortcutManager.isValidShortcut(shortcut)) {
+      this.logger.warn(`[GnomeWaylandKey] GNOME can't bind "${shortcut}"`);
+      return false;
+    }
     this.shortcut = shortcut;
     this.wanted = true;
     const token = ++this.token;
@@ -313,7 +318,6 @@ class GnomeWaylandDictationKey {
     else if (this.holdDeferred) reason = "setup has not explained GNOME's dialog yet";
     else if (this.declined.has(id)) reason = "the user declined the hold shortcut";
     else if (this.failed.has(id)) reason = "the hold shortcut failed this run";
-    else if (!GnomeShortcutManager.isValidShortcut(shortcut)) reason = "GNOME can't bind the key";
     else if (!(await this.probeHold().catch(() => false))) reason = "no shortcuts portal";
     if (reason) {
       if (this.wantsHold) this.logger.log(`[GnomeWaylandKey] Hold stays on tap: ${reason}`);
@@ -371,9 +375,15 @@ class GnomeWaylandDictationKey {
     if (held) await wait(this.releaseWaitMs);
     if (token !== this.token) return true;
     const outcome = await this._portalBind(shortcut, id);
-    // An unregister or a lost session took over: the queued bind behind it
-    // applies the newest state.
-    if (outcome === REGISTRATION.SUPERSEDED) return true;
+    if (outcome === REGISTRATION.SUPERSEDED) {
+      // An unregister or a newer bind took over: it applies the newest state.
+      if (token !== this.token) return true;
+      // The portal went away during the bind. The custom shortcut is gone too,
+      // so without this no key would be left.
+      this.failed.add(id);
+      this.logger.warn("[GnomeWaylandKey] The portal stopped during the bind, back to tap");
+      return this._tapOn(shortcut);
+    }
     if (outcome === REGISTRATION.BOUND) {
       this.holdActive = true;
       this.holdId = id;

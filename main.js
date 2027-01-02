@@ -155,7 +155,7 @@ const ActivationGestureController = require("./src/helpers/activationGestureCont
 const {
   createWindowsHoldDictation,
   discardDictationOnLock,
-  discardHeldDictation,
+  discardDictationOnLinuxLock,
 } = require("./src/helpers/windowsHoldDictation");
 const {
   normalizeActivationMode,
@@ -920,11 +920,9 @@ function setUpLinuxHoldModes() {
     ...createWindowsHoldDictation({ windowManager, logger: debugLogger }),
   });
   hotkeyManager.setGnomeHoldHandler(gestureController);
-  // Electron reports no screen lock on Linux, and GNOME sends no key-up for a
-  // key held across one, so the portal client reports the lock itself.
-  hotkeyManager.setGnomeLockHandler(() =>
-    discardHeldDictation({ gestureController, windowManager, logger: debugLogger })
-  );
+  // Not part of the hold modes: a hands-free dictation a tap started, on any
+  // GNOME session, has to end at the lock as well.
+  discardDictationOnLinuxLock({ gestureController, windowManager, logger: debugLogger });
   windowManager
     .getActivationMode()
     .then((mode) => gestureController.setMode(mode))

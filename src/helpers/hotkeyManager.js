@@ -297,20 +297,11 @@ class HotkeyManager {
     this.gnomeHoldHandler = handler;
   }
 
-  /** GNOME locked the screen while the held key was down. */
-  setGnomeLockHandler(handler) {
-    this.gnomeLockHandler = handler;
-  }
-
   // GNOME on Wayland, in a hold mode: the portal reports the key going down
   // and up. A key-up always goes through, so a press that started before the
   // key was paused cannot leave a hold running.
   _handleGnomeHoldKey(phase) {
     const handler = this.gnomeHoldHandler;
-    if (phase === "locked") {
-      this.gnomeLockHandler?.();
-      return;
-    }
     if (phase === "up") {
       handler?.keyUp();
       return;
@@ -328,6 +319,22 @@ class HotkeyManager {
     if (!this.sessionHotkeyEnabled || this.isListeningMode) return false;
     const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(this.currentHotkey);
     return this.gnomeManager.updateKeybinding(gnomeHotkey);
+  }
+
+  /**
+   * Bind the key again once the hotkey field has stopped listening, which took
+   * the GNOME binding away. When GNOME can't bind the new key, the old one comes
+   * back, or no key would start a dictation.
+   */
+  async bindGnomeAfterCapture(hotkey) {
+    const bind = (key) =>
+      this.gnomeManager.registerKeybinding(GnomeShortcutManager.convertToGnomeFormat(key));
+    if (await bind(hotkey)) {
+      this.currentHotkey = hotkey;
+      return true;
+    }
+    if (this.currentHotkey && this.currentHotkey !== hotkey) await bind(this.currentHotkey);
+    return false;
   }
 
   /** Show GNOME's hold dialog again, after a decline or from setup. */

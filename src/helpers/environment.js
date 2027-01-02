@@ -334,6 +334,7 @@ class EnvironmentManager {
     }
 
     const kept = this._readUnmanagedPlainEnvLines(header);
+    if (!kept) return false;
     if (kept.length > 0) lines.push("", ...kept);
 
     try {
@@ -345,12 +346,15 @@ class EnvironmentManager {
     }
   }
 
+  /** Null when the file is there but can't be read: writing it then would drop its lines. */
   _readUnmanagedPlainEnvLines(header) {
     let contents;
     try {
       contents = fs.readFileSync(this._plainEnvPath, "utf8");
-    } catch {
-      return [];
+    } catch (err) {
+      if (err.code === "ENOENT") return [];
+      console.error("Failed to read the plain env file, so it is left as it is:", err.message);
+      return null;
     }
     const appHeaders = new Set([
       header,
@@ -400,8 +404,9 @@ class EnvironmentManager {
     // The keyring was left alone at start because no key existed. It is asked
     // before the key enters memory, so nothing written while GNOME's window is
     // open can hold the key; a save made meanwhile waits for the same answer.
-    // A cleared key leaves nothing to write.
-    if (key || this._hasSavedKey()) await this._checkEncryption();
+    // A cleared key leaves nothing to write, but a save still waiting for that
+    // answer would put its key back after the clear, so the clear waits too.
+    if (key || this._encryptionCheck || this._hasSavedKey()) await this._checkEncryption();
     this._secrets.set(envVarName, key);
     if (!this._encryptionChecked) return { success: true };
     // Without encryption the plain file is the store.
@@ -472,10 +477,14 @@ class EnvironmentManager {
    * Chromium's fixed fallback key, which only obfuscates. Such a store starts
    * "v10", where a keyring key writes "v11". Windows and macOS write "v10"
    * for every store, so the prefix means something only on Linux.
+   *
+   * Without encryption a key goes to the plain file on every platform, even
+   * when an older encrypted store is still on disk.
    */
   async getKeyProtection() {
     await this.ready;
     if (!this._hasSavedKey()) return "none";
+    if (this._encryptionChecked && !this._encryptionAvailable) return "plain";
     if (process.platform !== "linux") return "protected";
     if (!fs.existsSync(this._encryptedStorePath)) return "plain";
     try {
@@ -492,11 +501,16 @@ class EnvironmentManager {
   /**
    * Persist all current keys.  Called by IPC handlers that bulk-save settings.
    * Replaces the old saveAllKeysToEnvFile().
+   *
+   * Rejects only when a key was lost: setup stays open on a failure, and a
+   * settings file that can't be written must not keep anyone out of the app.
    */
   async saveAllKeysToEnvFile() {
     await this.ready;
     await this._persistEncryptedStore();
-    this._persistPlainEnvFile();
+    const written = this._persistPlainEnvFile();
+    const holdsKeys = this._encryptionChecked && !this._encryptionAvailable && this._hasSavedKey();
+    if (!written && holdsKeys) throw new Error("The API keys could not be written to disk");
     return { success: true, path: this._plainEnvPath };
   }
 

@@ -91,16 +91,16 @@ function useWaitingForKeyring(saving: boolean): boolean {
 type KeyProtection = "none" | "protected" | "obfuscated" | "plain";
 
 /**
- * Linux only: with no keyring, or a locked one, keys are encrypted with
- * Chromium's fixed fallback key, and where Chromium can't encrypt at all they
- * stay in a plain file. The field says so. It names no way to protect the key,
- * because none has been tested (#251).
+ * On Linux with no keyring, or a locked one, keys are encrypted with Chromium's
+ * fixed fallback key. Where the system can't encrypt at all, which can happen on
+ * Windows too, they stay in a plain file. The field says so. It names no way to
+ * protect the key, because none has been tested (#251).
  */
 const PROTECTION_NOTES: Partial<Record<KeyProtection, string>> = {
   obfuscated:
     "The key is saved, but this PC has no unlocked keyring, so it is only lightly protected.",
   plain:
-    "This PC has no keyring, so the key is saved unencrypted in PrivateTranscribe's settings folder.",
+    "This PC couldn't encrypt the key, so it is saved unencrypted in PrivateTranscribe's settings folder.",
 };
 
 /** Asks the main process how the saved keys are kept, once a save has settled. */

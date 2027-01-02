@@ -240,6 +240,11 @@ class WindowManager {
     }
   }
 
+  /** GNOME unlocked the screen; Electron itself reports that only on Windows and macOS. */
+  notifyScreenUnlocked() {
+    this._notifySystemResumed("unlock-screen");
+  }
+
   _getPositionFile() {
     if (!this._positionFile) {
       this._positionFile = path.join(app.getPath("userData"), "overlay-position.json");

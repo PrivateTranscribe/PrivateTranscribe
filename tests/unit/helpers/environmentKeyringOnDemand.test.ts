@@ -133,6 +133,26 @@ describe("the key store and the desktop keyring", () => {
     expect(fs.readFileSync(plainPath(), "utf8")).not.toContain("sk-test-only-while-asking");
   });
 
+  it("keeps a key cleared that was cleared while its save waited for the keyring", async () => {
+    let answer: (available: boolean) => void = () => {};
+    const slowKeyring = runtime();
+    slowKeyring.safeStorage.isAsyncEncryptionAvailable = () =>
+      new Promise<boolean>((resolve) => (answer = resolve));
+    const manager = new EnvironmentManager(slowKeyring);
+    await manager.ready;
+
+    const save = manager.saveOpenAIKey("sk-test-only-cleared");
+    await new Promise((r) => setTimeout(r, 10));
+    const clear = manager.saveOpenAIKey("");
+    await new Promise((r) => setTimeout(r, 10));
+    answer(true);
+    expect(await save).toEqual({ success: true });
+    expect(await clear).toEqual({ success: true });
+
+    expect(await manager.getOpenAIKey()).toBe("");
+    expect(await new EnvironmentManager(runtime()).getOpenAIKey()).toBe("");
+  });
+
   it("keeps the key in the plain file when the user cancels the keyring window", async () => {
     const noKeyring = runtime();
     noKeyring.safeStorage.isAsyncEncryptionAvailable = async () => {
